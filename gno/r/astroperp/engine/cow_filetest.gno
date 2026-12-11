@@ -88,14 +88,14 @@ func main(cur realm) {
 		250_000, 150, 6, 50,
 		1_000_000*fp.UsdScale, 10_000, 3_000,
 		100_000*fp.UsdScale, 100_000*fp.UsdScale,
-		10*fp.UsdScale, 1, 25, 180,
+		10*fp.UsdScale, 1, 6, 180,
 	)
 	engine.RegisterMarket(
 		cross(cur), "GNOT-USD", "GNOT/USD",
 		50_000, 800, 10, 150,
 		1_000_000*fp.UsdScale, 20_000, 5_000,
 		100_000*fp.UsdScale, 100_000*fp.UsdScale,
-		10*fp.UsdScale, 1, 25, 180,
+		10*fp.UsdScale, 1, 6, 180,
 	)
 
 	ausdc.AdminMint(cross(cur), lp, 200_000*int64(fp.TokenScale))
@@ -116,12 +116,12 @@ func main(cur realm) {
 	// 1. Balanced 100% CoW match + reversed/duplicated CSV ("2,1,1"):
 	// Individually LONG $10k would fill at $50,250 (> $50,050 cap), SHORT $10k at $49,750 (< $49,950 floor).
 	// CoW nets both cleanly at exact $50,000.00 mid and charges $3.00 each (50% CoW discount).
-	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o1 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 50_050*fp.PriceScale)
 
-	setCtx(trader2, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o2 := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 49_950*fp.PriceScale)
 
 	setCtx(keeper, 102, 1700000112, nil)
@@ -147,16 +147,16 @@ func main(cur realm) {
 	// 2. Asymmetric match + phantom under-margined order anti-griefing (obsBtc120 @ $49,000):
 	// trader3 LONG $20k (acceptable=$49,500) + trader4 SHORT $10k + trader5 phantom LONG $100k (100 aUSDC margin).
 	// Phantom order fails hard leverage check first, so valid trader3 fills with trader4 at $49,245.00 (+50 bps).
-	setCtx(trader3, 103, 1700000115, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 103, 1700000115, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o3 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 2_000*fp.TokenScale, 20_000*fp.UsdScale, 0, 49_500*fp.PriceScale)
 
-	setCtx(trader4, 103, 1700000116, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader4, 103, 1700000116, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o4 := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 48_800*fp.PriceScale)
 
-	setCtx(trader5, 103, 1700000117, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader5, 103, 1700000117, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oPhantom := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 100*fp.TokenScale, 100_000*fp.UsdScale, 0, 60_000*fp.PriceScale)
 
 	setCtx(keeper, 104, 1700000122, nil)
@@ -188,15 +188,15 @@ func main(cur realm) {
 		250_000, 150, 6, 50,
 		1_000_000*fp.UsdScale, 10_000, 3_000,
 		30_000*fp.UsdScale, 100_000*fp.UsdScale,
-		10*fp.UsdScale, 1, 25, 180,
+		10*fp.UsdScale, 1, 6, 180,
 	)
 
-	setCtx(trader1, 104, 1700000195, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 104, 1700000195, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oClose1 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", true, "ausdc", 0, 10_000*fp.UsdScale, 0, 52_000*fp.PriceScale)
 
-	setCtx(trader5, 104, 1700000196, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader5, 104, 1700000196, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oOpen5 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 54_000*fp.PriceScale)
 
 	setCtx(keeper, 105, 1700000202, nil)
@@ -231,15 +231,15 @@ func main(cur realm) {
 		250_000, 150, 6, 50,
 		1_000_000*fp.UsdScale, 10_000, 3_000,
 		100_000*fp.UsdScale, 100_000*fp.UsdScale,
-		10*fp.UsdScale, 1, 25, 180,
+		10*fp.UsdScale, 1, 6, 180,
 	)
 
-	setCtx(trader1, 105, 1700003795, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 105, 1700003795, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oSolo1 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 56_000*fp.PriceScale)
 
-	setCtx(trader2, 105, 1700003796, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 105, 1700003796, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oBadShort := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 60_000*fp.PriceScale)
 
 	setCtx(keeper, 106, 1700003802, nil)
@@ -256,12 +256,12 @@ func main(cur realm) {
 
 	// 5. Same-PositionKey deferral on GNOT-USD (obsGnot4010 @ $0.04):
 	// Two LONG $50 orders from trader1 in one batch: first enters uniform clearing, second defers and executes sequentially.
-	setCtx(trader1, 110, 1700004005, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 110, 1700004005, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	og1 := engine.CreateOrder(cross(cur), "GNOT-USD", "LONG", "MARKET", false, "ausdc", 250*fp.TokenScale, 50*fp.UsdScale, 0, 4_200_000)
 
-	setCtx(trader1, 110, 1700004006, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 110, 1700004006, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	og2 := engine.CreateOrder(cross(cur), "GNOT-USD", "LONG", "MARKET", false, "ausdc", 250*fp.TokenScale, 50*fp.UsdScale, 0, 4_200_000)
 
 	setCtx(keeper, 111, 1700004012, nil)

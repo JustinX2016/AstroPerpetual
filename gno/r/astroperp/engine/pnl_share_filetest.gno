@@ -99,7 +99,7 @@ func main(cur realm) {
 		250_000, 150, 6, 50,
 		1_000_000*fp.UsdScale, 10_000, 3_000,
 		200_000*fp.UsdScale, 200_000*fp.UsdScale,
-		10*fp.UsdScale, 1, 25, 180,
+		10*fp.UsdScale, 1, 6, 180,
 	)
 
 	ausdc.AdminMint(cross(cur), lp, 200_000*int64(fp.TokenScale))
@@ -116,24 +116,24 @@ func main(cur realm) {
 	lp_vault.SeedInsurance(cross(cur), 5_000*fp.TokenScale)
 
 	// 1. Open PNL_SHARE ($0 upfront) alongside FLAT ($3 CoW discounted) in one balanced batch @ $50,000
-	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o1 := engine.CreateOrderWithFeeMode(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 51_000*fp.PriceScale, "PNL_SHARE")
 
-	setCtx(trader2, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o2 := engine.CreateOrderWithFeeMode(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 49_000*fp.PriceScale, "PNL_SHARE")
 
-	setCtx(trader3, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o3 := engine.CreateOrderWithFeeMode(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 51_000*fp.PriceScale, "PNL_SHARE")
 
-	setCtx(trader4, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader4, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o4 := engine.CreateOrderWithFeeMode(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 49_000*fp.PriceScale, "FLAT")
 
-	setCtx(trader5, 101, 1700000108, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader5, 101, 1700000108, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o5 := engine.CreateOrderWithFeeMode(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 48_000*fp.PriceScale, "PNL_SHARE")
 
 	setCtx(keeper, 102, 1700000112, nil)
@@ -157,8 +157,8 @@ func main(cur realm) {
 	}
 
 	// Mixing fee modes or invalid mode MUST panic
-	setCtx(trader1, 102, 1700000113, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 102, 1700000113, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	assertPanics("FLAT increase on PNL_SHARE position", func() {
 		engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 100*fp.TokenScale, 1_000*fp.UsdScale, 0, 51_000*fp.PriceScale)
 	})
@@ -171,8 +171,8 @@ func main(cur realm) {
 
 	// 2. Early-close anti-spam guard (obsBtc120 @ $49,000, heldSec = 10 < 60):
 	// Losing LONG close still pays round-trip fallback fee (2 * 6 bps > $11).
-	setCtx(trader3, 103, 1700000115, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 103, 1700000115, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oEarlyClose := engine.CreateOrderWithFeeMode(cross(cur), "BTC-USD", "LONG", "MARKET", true, "ausdc", 0, 10_000*fp.UsdScale, 0, 45_000*fp.PriceScale, "")
 
 	setCtx(keeper, 104, 1700000122, nil)
@@ -193,12 +193,12 @@ func main(cur realm) {
 	setCtx(admin, 104, 1700000180, nil)
 	engine.SetPnLShareConfig(cross(cur), "BTC-USD", 4000, 60, 0)
 
-	setCtx(trader1, 104, 1700000195, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 104, 1700000195, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oCloseWin := engine.CreateOrderWithFeeMode(cross(cur), "BTC-USD", "LONG", "MARKET", true, "ausdc", 0, 10_000*fp.UsdScale, 0, 50_500*fp.PriceScale, "")
 
-	setCtx(trader2, 104, 1700000196, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 104, 1700000196, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oCloseLoss := engine.CreateOrderWithFeeMode(cross(cur), "BTC-USD", "SHORT", "MARKET", true, "ausdc", 0, 10_000*fp.UsdScale, 0, 54_000*fp.PriceScale, "")
 
 	_, stBeforeWin, _ := engine.GetMarket("BTC-USD")
@@ -226,8 +226,8 @@ func main(cur realm) {
 	setCtx(admin, 105, 1700003780, nil)
 	engine.SetPnLShareConfig(cross(cur), "BTC-USD", 2500, 60, 0)
 
-	setCtx(trader5, 105, 1700003795, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader5, 105, 1700003795, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oUpgrade5 := engine.CreateOrderWithFeeMode(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 500*fp.TokenScale, 5_000*fp.UsdScale, 0, 50_000*fp.PriceScale, "PNL_SHARE")
 
 	setCtx(keeper, 106, 1700003802, nil)
@@ -243,8 +243,8 @@ func main(cur realm) {
 	setCtx(admin, 106, 1700003790, nil)
 	engine.SetPnLShareConfig(cross(cur), "BTC-USD", 1500, 60, 500)
 
-	setCtx(trader1, 106, 1700003796, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 106, 1700003796, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oSkewBlocked := engine.CreateOrderWithFeeMode(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 10_000*fp.TokenScale, 60_000*fp.UsdScale, 0, 48_000*fp.PriceScale, "PNL_SHARE")
 
 	setCtx(keeper, 107, 1700003802, nil)
@@ -271,8 +271,8 @@ func main(cur realm) {
 	})
 
 	// Queue a conditional PNL_SHARE LIMIT order while still enabled (before obsBtc3800 ts=1700003801 for causality), then disable PNL_SHARE before settlement.
-	setCtx(trader1, 107, 1700003799, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 107, 1700003799, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oLimitDis := engine.CreateOrderWithFeeMode(cross(cur), "BTC-USD", "LONG", "LIMIT", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 55_000*fp.PriceScale, 56_000*fp.PriceScale, "PNL_SHARE")
 
 	setCtx(admin, 107, 1700003800, nil)

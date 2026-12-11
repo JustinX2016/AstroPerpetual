@@ -17,16 +17,16 @@ import (
 )
 
 const (
-	s1Pub = "952be0d1eb247f2eb231adbd705dda45026eab3bdadb9ae95c2caed5af8e38dd"
-	s2Pub = "f10a368264284a88eb120991a244d15752032c9cde47ab8cbcc3121bc5f41e89"
-	s3Pub = "dd51b4f959b1aac84bb9173142a8710632284073797ce6fd464b3c6191f2e57d"
+	s1Pub = "a4d3b150b43b390f02fde077d9eb4654aed23003596c099cdcffd7036bb8b4a5"
+	s2Pub = "8b4780cda57a35061043f9f56b4a61a39c7dd5327ace9a14e45fbae7d4c5ee16"
+	s3Pub = "cf046d835b73c83fea00cd26410a0ffadeb637bcc87ad7fa536a79bbcc5a23ed"
 
-	obsBtcInit  = "5000000000000,1700000100,952be0d1eb247f2eb231adbd705dda45026eab3bdadb9ae95c2caed5af8e38dd,815c2353a5ce18fd807c601bb17b364869069355ef502b79cb617061186f44983333f7917db0ea2221195670da7dc7e21596d63d64860604f8ae1d8989f86004;5000000000000,1700000101,f10a368264284a88eb120991a244d15752032c9cde47ab8cbcc3121bc5f41e89,e2f9d677af39d7fd55a066bdb7c1aa0c933a8280567b081a3fa93428b21bcb0f667bf14b5f9d549aed981363269e2ddf69dc4a04b11a50745281b8cf9023230a;5000000000000,1700000102,dd51b4f959b1aac84bb9173142a8710632284073797ce6fd464b3c6191f2e57d,74f06287451adae817309163ef0fcca749b9ebcf57de5f11f60939ad7b15137c055a45c16968957081f349251f7dc837121919aaa2c15eaabf48c27da497de01"
-	obsGnotInit = "4000000,1700000100,952be0d1eb247f2eb231adbd705dda45026eab3bdadb9ae95c2caed5af8e38dd,ab99325e0fd45857d28bad8ee0e6475610035ed9ce66464e8ffe524d1496dd04b41870a95bfbf2322da2d97aad2234263230abb7228c9204de1facbd40016d05;4000000,1700000101,f10a368264284a88eb120991a244d15752032c9cde47ab8cbcc3121bc5f41e89,fd4392111bfc6d10110f391c2dcd49f3551fde25b0a15fc2a43b9a3019ee0deb495c3988c230796eae4530aeafd3f26f012345306dc32ecb8b7750b0996f6902;4000000,1700000102,dd51b4f959b1aac84bb9173142a8710632284073797ce6fd464b3c6191f2e57d,e7384715078a2940717b0826efb22841a02cb10584f5613a61272ceea434499e8bc5739ac77a3d55aed48c3d7c4fb8ae4bc8080409ed362c534227dc6c82ca04"
-	obsBtc3900  = "4550000000000,1700003900,952be0d1eb247f2eb231adbd705dda45026eab3bdadb9ae95c2caed5af8e38dd,864085ffcf62f392749532d09c0d5f4031b77673c02eb6fc526cdf4f5a1297d92547cfe7ff5653fda15d3f543c0a23db7fe4e569433070aaf6530c3078217704;4550000000000,1700003901,f10a368264284a88eb120991a244d15752032c9cde47ab8cbcc3121bc5f41e89,f19845485ef923685fa02b6bf0e86ea95c6c01f65989c7726eb4490658cf29aaf7f9a21b9e48c90664677451dfcec4d5db87c85a10fe21443bd1715919f24a02;4550000000000,1700003902,dd51b4f959b1aac84bb9173142a8710632284073797ce6fd464b3c6191f2e57d,0b457b2003a3fc5ae65116b1c62dd0e8551c2e8367e32ec07b6c6a59963b6e833fb87126a0f151bc1afe2b6c55d343a0e8c91f97ef44ee4794e7a7f04753f90a"
-	obsBtc4000  = "4150000000000,1700004000,952be0d1eb247f2eb231adbd705dda45026eab3bdadb9ae95c2caed5af8e38dd,d14c19f55ae6e32a3c6d7e027798afdc6004ae733885e5a95029015974842bc987eba8b4374ae9300f0089c8a452724c50ccd6b4b7cfcc3defea7b656204640b;4150000000000,1700004001,f10a368264284a88eb120991a244d15752032c9cde47ab8cbcc3121bc5f41e89,2c0de2e3c67862ccd4b60969cbe5e4d61f9b1bf946c9acd6e7cf885c6c4cb226b509d578e9d2cd34d5c2eee955cdcd511a6ea2b180d064f1f50d55191678e304;4150000000000,1700004002,dd51b4f959b1aac84bb9173142a8710632284073797ce6fd464b3c6191f2e57d,8654c77e1d9f689e9e9b830e7c3ac98356c458b31a1ba1340598d191456ce260bebbe095d0bdccf4b6d4fa2c74475b71d51f17971ce4604c4e4b6300ab2e050a"
-	obsGnot4010 = "4000000,1700004010,952be0d1eb247f2eb231adbd705dda45026eab3bdadb9ae95c2caed5af8e38dd,a88216837a610ce23db8427701d25fa6f721a00fec9b9f0816fb8c270493d58ac55b744be3990befa39a811d559de7438275849957c2dd674333e93e1a64d80d;4000000,1700004011,f10a368264284a88eb120991a244d15752032c9cde47ab8cbcc3121bc5f41e89,98560e146a453afb12c6be46d7e9b2ee028ece39f1cd17b96f672d80fa6a5e69b195dc2df45a6aea114eb3c336d32599c99653e8cdecf24d9038859aa2037f0a;4000000,1700004012,dd51b4f959b1aac84bb9173142a8710632284073797ce6fd464b3c6191f2e57d,dc726518c796c88b854580977d1515bb4a9c28265d4c3c8fedda51639f57271ff4844430766ad901697ac58738aecaa1acb927b4078c66f0fcb0c36afe04ea0d"
-	obsGnot4020 = "3700000,1700004020,952be0d1eb247f2eb231adbd705dda45026eab3bdadb9ae95c2caed5af8e38dd,adacd6457ec959a0b667a1098c071e72512afc391ab1439ca2839a46ab0175e31b52d5aff84f795880be0f3a84b4cf83b59c79d1d58d6d9ace49e13ac671160e;3700000,1700004021,f10a368264284a88eb120991a244d15752032c9cde47ab8cbcc3121bc5f41e89,0c46393db98c6629e54cfb3cdda991c6f811967556438f5bb2bec3ff05644dcd1c00b41cb2255ac91156f7b50d388716bcd4dd48456a9352cff5249527228c0b;3700000,1700004022,dd51b4f959b1aac84bb9173142a8710632284073797ce6fd464b3c6191f2e57d,3f38ead0f15b2ff250dfddfb1927288f6dc255ad41f5f5c3e97c0bd4a5f039712c6587c17d886032267ff1197f32695c09543dbbf12c61c9725551834c275804"
+	obsBtcInit  = "5000000000000,1700000100,a4d3b150b43b390f02fde077d9eb4654aed23003596c099cdcffd7036bb8b4a5,17c956144affbac309e982445afcc343407103703bffbcba4c995607eb85afeb10e4e9ce4054b5ea6af4db0013232c51a7944fee206127dd8496bebec9791b09;5000000000000,1700000101,8b4780cda57a35061043f9f56b4a61a39c7dd5327ace9a14e45fbae7d4c5ee16,a27aba08f35a7e312e9a28d72802adf8e4a80e1016e0b6cd0e7da2abc5c7ffeb6efe46aecd292b2fc89147884b50ab26ba722e1398699bc6f0fb54a9f293dc00;5000000000000,1700000102,cf046d835b73c83fea00cd26410a0ffadeb637bcc87ad7fa536a79bbcc5a23ed,5aadcb93d0440a4260b5dafd7b61e461304556322e63576e68a05f3253c3f379db45827efbcfa3675a4955ab15ce0af4a958cb7c5397123a9d7c9763e29c2b0e"
+	obsGnotInit = "4000000,1700000100,a4d3b150b43b390f02fde077d9eb4654aed23003596c099cdcffd7036bb8b4a5,300e27e8a41ac4403400651818b77e6731f06a0cd91dd8ab4a5e6e3da650a30fdf3672c1fac0871aac703b9b46617e0fa8922ecb7f259e6332e8a09693383408;4000000,1700000101,8b4780cda57a35061043f9f56b4a61a39c7dd5327ace9a14e45fbae7d4c5ee16,c6a5ac230b6cea252e844baf3e6e621ca0d51fde22d1d5c5388812c257704d0665dd9e9ca804d3579f0dbe030230b22b95fda6d1f6af2d54f62d5791245e4207;4000000,1700000102,cf046d835b73c83fea00cd26410a0ffadeb637bcc87ad7fa536a79bbcc5a23ed,7c88be40909579d16fe43b5fd3ff1daaa3a6c93235918972c5e06421b1052f75d5910586c38c0fb4e4590f521491bb95f0d431835b9e64e8e14989556de4c70d"
+	obsBtc3900  = "4550000000000,1700003900,a4d3b150b43b390f02fde077d9eb4654aed23003596c099cdcffd7036bb8b4a5,b3a533d29d278af8f2fc87c948508eb55bc7d680a1dd3b193eec9832e0605a05b1403420d923cc5c233583a753b6d11608c6b40bf6ff172aaaf0f795d4081507;4550000000000,1700003901,8b4780cda57a35061043f9f56b4a61a39c7dd5327ace9a14e45fbae7d4c5ee16,470475b83a06d8902114f2c40ae66cee15fadc03dc0c6020230a0db5bb1270bb88003e22b35f09767459e351206073313cd456f93292bfe7b46b1c7439f4f80b;4550000000000,1700003902,cf046d835b73c83fea00cd26410a0ffadeb637bcc87ad7fa536a79bbcc5a23ed,4875f75df15fb30d9ff8fc7ffcbcbb2e66a7760c6574741f064aec1d5ad35b051e0634fa443c9c443e9f2e0a6a3e21450658406b5f00fd8574d6cef83d11cd00"
+	obsBtc4000  = "4150000000000,1700004000,a4d3b150b43b390f02fde077d9eb4654aed23003596c099cdcffd7036bb8b4a5,67acae757abb96760ba60f2a13276a0f93e21ad6ede7a6ff260abe359cac926b38d2af787ab60ac69bd23b4c4a9560c155c396490cb7a1d894d4b4889e92db07;4150000000000,1700004001,8b4780cda57a35061043f9f56b4a61a39c7dd5327ace9a14e45fbae7d4c5ee16,a89690bc59b3d73d1e4690e00c353411e998f143cd957b6c331b4936d2dfc8f0c8688fa3e11a1ccaac27bc066e3bcddcb71cbf86e5ab5dfffe1df71a5ae90009;4150000000000,1700004002,cf046d835b73c83fea00cd26410a0ffadeb637bcc87ad7fa536a79bbcc5a23ed,1fb34d5a237c41c849dd8d7c49a61f80f4bdcd171a78cf3b92a67adf15c193b672d8eca645aabcbda460aced610b36a2351673b86820da97e1c35227761b340b"
+	obsGnot4003 = "4000000,1700004002,a4d3b150b43b390f02fde077d9eb4654aed23003596c099cdcffd7036bb8b4a5,732877b51a43213de7e2ddce533940af0505cc13ccacb964793d308ab0569955b375f3ccb3fd77f621b8f9d3247247a4635b6654cd75bd656a4357eb4ca9cd06;4000000,1700004003,8b4780cda57a35061043f9f56b4a61a39c7dd5327ace9a14e45fbae7d4c5ee16,c045414d339aba9f7620a00d59803079d006576f3deab171636cdbd64d56000e718908443d3bcaeb4c22bf04e261ec9e640a87c1c0cf35be5cf033bba57b1e03;4000000,1700004004,cf046d835b73c83fea00cd26410a0ffadeb637bcc87ad7fa536a79bbcc5a23ed,3a2fe1ee036dbbfc68015f5f81cf9367bbcdf1de0c901eecdde80527eed269c33752fc2486cd6c15de9fb34276aab82436e04bcf9966eb2b1034064b3ba66608"
+	obsGnot4005 = "3700000,1700004004,a4d3b150b43b390f02fde077d9eb4654aed23003596c099cdcffd7036bb8b4a5,da26e8e32379027e722ce74f51539fe1903c672d2d11c51d878ca350e5a63519184b4d08ec2dbbbcb556d157ed846ab8b4478cf244cf3badddbc7b2f4dc1b30b;3700000,1700004005,8b4780cda57a35061043f9f56b4a61a39c7dd5327ace9a14e45fbae7d4c5ee16,2b7ac78ee627e20161733d77208dda3cb7c70f5e2cccf78bcb7540c383839e246a11f7c3d886cac9df618428cd502add340265e0bbf00c88fcc6eca74e756e0e;3700000,1700004006,cf046d835b73c83fea00cd26410a0ffadeb637bcc87ad7fa536a79bbcc5a23ed,2ee3577706bfc4e36b948fd77f0361f87c611b8bdf1a4fe8a5b4d93a99f22cb4bb424715fc19fe650782fa65a2454dcf49a8d6ec461769d91d6af9754c074605"
 )
 
 func assertPanicsContains(label, substr string, fn func()) {
@@ -101,40 +101,40 @@ func main(cur realm) {
 		250_000, 150, 6, 50,
 		1_000_000*fp.UsdScale, 10_000, 3_000,
 		100_000*fp.UsdScale, 100_000*fp.UsdScale,
-		10*fp.UsdScale, 1, 30, 180,
+		10*fp.UsdScale, 1, 6, 180,
 	)
 
 	// Registration guard assertions
 	setCtx(trader1, 100, 1700000105, nil)
 	assertPanics("non-admin RegisterRatioMarket", func() {
-		engine.RegisterRatioMarket(cross(cur), "BTC-GNOT", "BTC/USD", "GNOT/USD", 10, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 30, 180)
+		engine.RegisterRatioMarket(cross(cur), "BTC-GNOT", "BTC/USD", "GNOT/USD", 3, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 6, 180)
 	})
 	setCtx(admin, 100, 1700000105, nil)
 	assertPanics("duplicate market ID", func() {
-		engine.RegisterRatioMarket(cross(cur), "BTC-USD", "BTC/USD", "GNOT/USD", 10, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 30, 180)
+		engine.RegisterRatioMarket(cross(cur), "BTC-USD", "BTC/USD", "GNOT/USD", 3, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 6, 180)
 	})
 	assertPanics("empty quote feed", func() {
-		engine.RegisterRatioMarket(cross(cur), "BAD1", "BTC/USD", "", 10, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 30, 180)
+		engine.RegisterRatioMarket(cross(cur), "BAD1", "BTC/USD", "", 3, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 6, 180)
 	})
 	assertPanics("identical base/quote feed", func() {
-		engine.RegisterRatioMarket(cross(cur), "BAD2", "BTC/USD", "BTC/USD", 10, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 30, 180)
+		engine.RegisterRatioMarket(cross(cur), "BAD2", "BTC/USD", "BTC/USD", 3, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 6, 180)
 	})
 	assertPanics("delimiter in feed", func() {
-		engine.RegisterRatioMarket(cross(cur), "BAD3", "BTC:USD", "GNOT/USD", 10, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 30, 180)
+		engine.RegisterRatioMarket(cross(cur), "BAD3", "BTC:USD", "GNOT/USD", 3, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 6, 180)
 	})
 	assertPanics("maxLegSkewSec == 0", func() {
-		engine.RegisterRatioMarket(cross(cur), "BAD4", "BTC/USD", "GNOT/USD", 0, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 30, 180)
+		engine.RegisterRatioMarket(cross(cur), "BAD4", "BTC/USD", "GNOT/USD", 0, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 6, 180)
 	})
 	assertPanics("maxLegSkewSec > MaxAllowedLegSkewSec", func() {
-		engine.RegisterRatioMarket(cross(cur), "BAD5", "BTC/USD", "GNOT/USD", 121, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 30, 180)
+		engine.RegisterRatioMarket(cross(cur), "BAD5", "BTC/USD", "GNOT/USD", 6, 100_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 100_000*fp.UsdScale, 100_000*fp.UsdScale, 10*fp.UsdScale, 1, 6, 180)
 	})
 
 	engine.RegisterRatioMarket(
-		cross(cur), "BTC-GNOT", "BTC/USD", "GNOT/USD", 10,
+		cross(cur), "BTC-GNOT", "BTC/USD", "GNOT/USD", 3,
 		200_000, 200, 6, 50,
 		1_000_000*fp.UsdScale, 10_000, 3_000,
 		100_000*fp.UsdScale, 100_000*fp.UsdScale,
-		10*fp.UsdScale, 1, 30, 180,
+		10*fp.UsdScale, 1, 6, 180,
 	)
 
 	// Mint LP & traders
@@ -155,30 +155,30 @@ func main(cur realm) {
 	setCtx(oracle_v2.Admin(), 100, 1700003902, nil)
 	oracle_v2.UpdatePricePacked(cross(cur), "BTC/USD", obsBtc3900)
 
-	// pairObs1: BTC/USD=$41,500 @ 1700004001, GNOT/USD=$0.04 @ 1700004011 (skew=10s <= 10, ratio=1,037,500e8)
-	pairObs1 := "BTC/USD|" + obsBtc4000 + "\nGNOT/USD|" + obsGnot4010
+	// pairObs1: BTC/USD=$41,500 @ 1700004001, GNOT/USD=$0.04 @ 1700004003 (skew=2s <= 3, ratio=1,037,500e8)
+	pairObs1 := "BTC/USD|" + obsBtc4000 + "\nGNOT/USD|" + obsGnot4003
 
 	// 1. Commit CoW pair orders + ugnot collateral + causality guard order
-	setCtx(trader1, 101, 1700003995, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 101, 1700003999, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o1 := engine.CreateOrder(cross(cur), "BTC-GNOT", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 105_000_000_000_000)
 
-	setCtx(trader2, 101, 1700003996, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 101, 1700004000, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o2 := engine.CreateOrder(cross(cur), "BTC-GNOT", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 102_000_000_000_000)
 
 	// Native ugnot collateral on BTC-GNOT (tests GNOT/USD verification reuse when packedGnotObs == "")
-	setCtx(trader3, 101, 1700003996, chain.Coins{{Denom: "ugnot", Amount: 1_000_100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_000_100_000}})
+	setCtx(trader3, 101, 1700004000, chain.Coins{{Denom: "ugnot", Amount: 1_001_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_001_200_000}})
 	oUgnot := engine.CreateOrder(cross(cur), "BTC-GNOT", "LONG", "MARKET", false, "ugnot", 1_000_000_000, 100*fp.UsdScale, 0, 106_000_000_000_000)
 
-	// Committed AFTER BTC/USD ts (4001) but BEFORE GNOT/USD ts (4011) -> MUST fail causality on base leg!
-	setCtx(trader3, 101, 1700004005, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	// Committed AT BTC/USD ts (4001) and BEFORE GNOT/USD ts (4003) -> MUST fail causality on base leg!
+	setCtx(trader3, 101, 1700004001, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oPreCommit := engine.CreateOrder(cross(cur), "BTC-GNOT", "SHORT", "MARKET", false, "ausdc", 100*fp.TokenScale, 100*fp.UsdScale, 0, 90_000_000_000_000)
 
 	// Verify single-leg obs rejection and FeedKey isolation
-	setCtx(keeper, 102, 1700004012, nil)
+	setCtx(keeper, 102, 1700004005, nil)
 	assertPanicsContains("single-leg obs on ratio market", "missing packed price", func() {
 		engine.ExecuteOrder(cross(cur), o1, obsBtc4000, "")
 	})
@@ -220,36 +220,36 @@ func main(cur realm) {
 	assertInvariants("after pairObs1 settlements")
 
 	// 2. Quote leg drops $0.04 -> $0.037 (BTC flat at $41,500) -> pair ratio rises ~+8.11%!
-	// Skew between 4001 and 4021 is 20s > MaxLegSkewSec (10s).
+	// Skew between 4001 and 4005 is 4s > MaxLegSkewSec (3s).
 	// Commit before obsBtc4000 (ts=1700004001) so both legs satisfy strict post-commit causality.
-	setCtx(trader1, 103, 1700004000, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 103, 1700004000, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oCloseTP := engine.CreateOrder(cross(cur), "BTC-GNOT", "LONG", "TP", true, "ausdc", 0, 10_000*fp.UsdScale, 105_000_000_000_000, 104_000_000_000_000)
 
-	pairObs2 := "BTC/USD|" + obsBtc4000 + "\nGNOT/USD|" + obsGnot4020
-	setCtx(keeper, 104, 1700004022, nil)
+	pairObs2 := "BTC/USD|" + obsBtc4000 + "\nGNOT/USD|" + obsGnot4005
+	setCtx(keeper, 104, 1700004008, nil)
 	assertPanicsContains("ratio leg skew exceeded", "max timestamp skew", func() {
 		engine.ExecuteOrder(cross(cur), oCloseTP, pairObs2, "")
 	})
 
-	// Test SetRatioMaxLegSkew governance guards, then raise BTC-GNOT skew bound to 20s
+	// Test SetRatioMaxLegSkew governance guards, then raise BTC-GNOT skew bound to 5s
 	assertPanics("non-admin SetRatioMaxLegSkew", func() {
-		engine.SetRatioMaxLegSkew(cross(cur), "BTC-GNOT", 20)
+		engine.SetRatioMaxLegSkew(cross(cur), "BTC-GNOT", 5)
 	})
-	setCtx(admin, 104, 1700004022, nil)
+	setCtx(admin, 104, 1700004008, nil)
 	assertPanics("SetRatioMaxLegSkew on single-leg market", func() {
-		engine.SetRatioMaxLegSkew(cross(cur), "BTC-USD", 20)
+		engine.SetRatioMaxLegSkew(cross(cur), "BTC-USD", 5)
 	})
 	assertPanics("SetRatioMaxLegSkew == 0", func() {
 		engine.SetRatioMaxLegSkew(cross(cur), "BTC-GNOT", 0)
 	})
 	assertPanics("SetRatioMaxLegSkew > MaxAllowedLegSkewSec", func() {
-		engine.SetRatioMaxLegSkew(cross(cur), "BTC-GNOT", 121)
+		engine.SetRatioMaxLegSkew(cross(cur), "BTC-GNOT", 6)
 	})
-	engine.SetRatioMaxLegSkew(cross(cur), "BTC-GNOT", 20)
+	engine.SetRatioMaxLegSkew(cross(cur), "BTC-GNOT", 5)
 
 	// DepositLP & ExportSolvencyStatelessJSON MUST price open BTC-GNOT ratio positions from pairObs2
-	setCtx(lp, 104, 1700004022, nil)
+	setCtx(lp, 104, 1700004008, nil)
 	assertPanicsContains("DepositLP missing quote leg", "missing packed price", func() {
 		engine.DepositLP(cross(cur), 1_000*fp.TokenScale, "BTC/USD|"+obsBtc4000)
 	})
@@ -264,9 +264,9 @@ func main(cur realm) {
 
 	// Execute trader1 TP close at pairObs2 -> profit realized purely from GNOT quote depreciation!
 	balBefore := ausdc.BalanceOf(trader1)
-	setCtx(keeper, 104, 1700004022, nil)
+	setCtx(keeper, 104, 1700004008, nil)
 	if !engine.ExecuteOrder(cross(cur), oCloseTP, pairObs2, "") {
-		panic("expected ratio TP close to execute after raising MaxLegSkewSec to 20")
+		panic("expected ratio TP close to execute after raising MaxLegSkewSec to 5")
 	}
 	balAfter := ausdc.BalanceOf(trader1)
 	if balAfter <= balBefore+1_700*int64(fp.TokenScale) {
@@ -274,7 +274,7 @@ func main(cur realm) {
 	}
 
 	// RemoveMargin on trader3's open ugnot-collateralized BTC-GNOT position using pairObs2 (reusing quote leg)
-	setCtx(trader3, 104, 1700004022, nil)
+	setCtx(trader3, 104, 1700004008, nil)
 	engine.RemoveMargin(cross(cur), "BTC-GNOT", "LONG", 200_000_000, pairObs2, "")
 
 	// Cancel expired oPreCommit cleanly
@@ -283,7 +283,7 @@ func main(cur realm) {
 
 	mktsJSON := engine.ExportMarketsJSON()
 	if !strings.Contains(mktsJSON, `"quote_feed_id":"GNOT/USD"`) ||
-		!strings.Contains(mktsJSON, `"max_leg_skew_sec":20`) ||
+		!strings.Contains(mktsJSON, `"max_leg_skew_sec":5`) ||
 		!strings.Contains(mktsJSON, `"is_ratio":true`) ||
 		!strings.Contains(mktsJSON, `"feed_key":"BTC/USD:GNOT/USD"`) {
 		panic("missing ratio metadata in ExportMarketsJSON: " + mktsJSON)

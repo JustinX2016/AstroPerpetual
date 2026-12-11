@@ -47,7 +47,7 @@ export function TerminalStatusBar({
         type="button"
         className="tstatus-left"
         onClick={onOpenStatus}
-        title="Inspect RPC, Engine v2 Telemetry & Oracle feeds"
+        title="Inspect RPC, Engine v3 Telemetry & Oracle feeds"
       >
         <span className={`live-dot ${dotClass}`} />
         <span style={{ fontWeight: 600, color: engineState?.paused ? "var(--short)" : "var(--long)" }}>

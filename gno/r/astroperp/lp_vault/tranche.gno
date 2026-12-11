@@ -83,7 +83,7 @@ func creditLPWithShare(amount, seniorShareBps uint64) {
 		insuranceAusdc += amount
 		return
 	}
-	srAmt, jrAmt := math.SplitTrancheAmount(amount, seniorShareBps, hasSenior, hasJunior)
+	srAmt, jrAmt := math.SplitTrancheWeighted(amount, seniorPoolAusdc, juniorPoolAusdc, seniorShareBps, minJuniorRatioBps, hasSenior, hasJunior)
 	seniorPoolAusdc += srAmt
 	juniorPoolAusdc += jrAmt
 	lpPoolAusdc += amount
@@ -94,6 +94,11 @@ func creditLPFee(amount uint64) {
 }
 
 func creditLPPnL(amount uint64) {
+	if amount == 0 {
+		return
+	}
+	funded := fundUnpaidClaims(amount)
+	amount -= funded
 	if amount == 0 {
 		return
 	}
@@ -151,7 +156,7 @@ func estimateLPFeeSplit(fee uint64, hasSenior, hasJunior bool) (srFee, jrFee uin
 		panic(ErrInvalidAmount)
 	}
 	lpFee := fee - ins - prot - reb
-	return math.SplitTrancheAmount(lpFee, seniorFeeShareBps, hasSenior, hasJunior)
+	return math.SplitTrancheWeighted(lpFee, seniorPoolAusdc, juniorPoolAusdc, seniorFeeShareBps, minJuniorRatioBps, hasSenior, hasJunior)
 }
 
 func juniorRatioSatisfied(juniorAmt, seniorAmt uint64) bool {
@@ -207,7 +212,7 @@ func SeniorTransfer(cur realm, to address, amount int64) {
 		assertSeniorTransferCooldownElapsed(from)
 	}
 	checkErr(alpSenior.Transfer(from, to, amount))
-	if alpSenior.BalanceOf(from) == 0 {
+	if alpSenior.BalanceOf(from) == 0 && escrowedLPSharesOf(from, true) == 0 {
 		lastDepositAtSenior.Remove(from.String())
 	}
 }
@@ -221,7 +226,7 @@ func SeniorTransferFrom(cur realm, from, to address, amount int64) {
 		assertSeniorTransferCooldownElapsed(from)
 	}
 	checkErr(alpSenior.TransferFrom(cur.Previous().Address(), from, to, amount))
-	if alpSenior.BalanceOf(from) == 0 {
+	if alpSenior.BalanceOf(from) == 0 && escrowedLPSharesOf(from, true) == 0 {
 		lastDepositAtSenior.Remove(from.String())
 	}
 }
@@ -267,7 +272,7 @@ func MintLPTranche(cur realm, provider address, tranche string, amountAusdc uint
 	if norm == "" {
 		panic(ErrInvalidTranche)
 	}
-	return mintLPInternal(cur, provider, norm, amountAusdc, netTraderUPnLUSD)
+	return mintLPInternal(cur, provider, norm, amountAusdc, 0, netTraderUPnLUSD, false)
 }
 
 func BurnLPTranche(
@@ -280,11 +285,14 @@ func BurnLPTranche(
 	totalReservedUSD uint64,
 ) uint64 {
 	assertEngine(cur)
+	if totalUnpaidClaimsAusdc > claimableAusdc {
+		panic(ErrUnpaidClaimsPending)
+	}
 	norm := types.NormalizeTranche(tranche)
 	if norm == "" {
 		panic(ErrInvalidTranche)
 	}
-	return burnLPInternal(cur, provider, norm, shares, minOutAusdc, netTraderUPnLUSD, totalReservedUSD)
+	return burnLPInternal(cur, provider, norm, shares, minOutAusdc, netTraderUPnLUSD, totalReservedUSD, false)
 }
 
 func mintLPInternal(
@@ -292,13 +300,18 @@ func mintLPInternal(
 	provider address,
 	tranche string,
 	amountAusdc uint64,
+	minSharesOut uint64,
 	netTraderUPnLUSD types_v2.I128,
+	fromEscrow bool,
 ) uint64 {
 	if paused || closeOnly {
 		panic(ErrPaused)
 	}
 	if !provider.IsValid() || amountAusdc == 0 {
 		panic(ErrInvalidAmount)
+	}
+	if fromEscrow && pendingLPDepositAusdc < amountAusdc {
+		panic(ErrInsufficientPend)
 	}
 
 	isSenior := tranche == types.TrancheSenior
@@ -329,6 +342,9 @@ func mintLPInternal(
 	if !ok || shares == 0 {
 		panic(ErrInsufficientPool)
 	}
+	if shares < minSharesOut {
+		panic(ErrSlippageExceeded)
+	}
 
 	if isSenior {
 		_, hasJunior := activeTranches()
@@ -344,7 +360,11 @@ func mintLPInternal(
 	}
 
 	// Execute transfer & mutations only after all validations pass.
-	ausdc.TransferFrom(cross(cur), provider, selfAddr, int64(amountAusdc))
+	if fromEscrow {
+		pendingLPDepositAusdc -= amountAusdc
+	} else {
+		ausdc.TransferFrom(cross(cur), provider, selfAddr, int64(amountAusdc))
+	}
 	if fee > 0 {
 		splitAusdcFee(fee)
 	}
@@ -379,11 +399,12 @@ func burnLPInternal(
 	minOutAusdc uint64,
 	netTraderUPnLUSD types_v2.I128,
 	totalReservedUSD uint64,
+	fromEscrow bool,
 ) uint64 {
 	if paused {
 		panic(ErrPaused)
 	}
-	if !provider.IsValid() || shares == 0 {
+	if !provider.IsValid() || shares == 0 || shares > uint64(1<<62) {
 		panic(ErrInvalidAmount)
 	}
 
@@ -408,6 +429,18 @@ func burnLPInternal(
 		}
 	}
 
+	holder := provider
+	if fromEscrow {
+		holder = selfAddr
+		if isSenior {
+			if pendingLPSharesSenior < shares || escrowedLPSharesOf(provider, true) < shares {
+				panic(ErrInsufficientPend)
+			}
+		} else if pendingLPSharesJunior < shares || escrowedLPSharesOf(provider, false) < shares {
+			panic(ErrInsufficientPend)
+		}
+	}
+
 	burnUPnL := netTraderUPnLUSD
 	if burnUPnL.IsNeg() {
 		burnUPnL = types_v2.I128Zero()
@@ -421,7 +454,7 @@ func burnLPInternal(
 	}
 	trancheEqAusdc := fp.Usd8ToTokens6Floor(trancheEqUSD)
 	totalShares := uint64(targetLedger.TotalSupply())
-	if shares > totalShares || targetLedger.BalanceOf(provider) < int64(shares) {
+	if shares > totalShares || targetLedger.BalanceOf(holder) < int64(shares) {
 		panic(ErrInsufficientPool)
 	}
 
@@ -476,8 +509,16 @@ func burnLPInternal(
 	}
 
 	// Execute burn & transfers only after all validations pass.
-	checkErr(targetLedger.Burn(provider, int64(shares)))
-	if targetLedger.BalanceOf(provider) == 0 {
+	checkErr(targetLedger.Burn(holder, int64(shares)))
+	if fromEscrow {
+		subEscrowedLPShares(provider, isSenior, shares)
+		if isSenior {
+			pendingLPSharesSenior -= shares
+		} else {
+			pendingLPSharesJunior -= shares
+		}
+	}
+	if targetLedger.BalanceOf(provider) == 0 && escrowedLPSharesOf(provider, isSenior) == 0 {
 		if isSenior {
 			lastDepositAtSenior.Remove(provider.String())
 		} else {

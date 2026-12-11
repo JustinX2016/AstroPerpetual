@@ -90,14 +90,14 @@ func main(cur realm) {
 		250_000, 150, 6, 50,
 		50_000_000*fp.UsdScale, 10_000, 3_000,
 		400_000*fp.UsdScale, 400_000*fp.UsdScale,
-		10*fp.UsdScale, 1, 25, 180,
+		10*fp.UsdScale, 1, 6, 180,
 	)
 	engine.RegisterMarket(
 		cross(cur), "GNOT-USD", "GNOT/USD",
 		50_000, 800, 10, 150,
 		1_000_000*fp.UsdScale, 20_000, 5_000,
 		100_000*fp.UsdScale, 100_000*fp.UsdScale,
-		10*fp.UsdScale, 1, 25, 180,
+		10*fp.UsdScale, 1, 6, 180,
 	)
 
 	// 1. Faucet + LP Seed + ALP Cooldown + Cooldown Propagation on ALP Transfer
@@ -135,13 +135,13 @@ func main(cur realm) {
 	assertInvariants("after step 1")
 
 	// 2. Commit 2 Market orders + anti-free-option + same-block reject
-	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 200_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 200_000}})
+	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	ausdc.Approve(cross(cur), vaultAddr, 50_000*int64(fp.TokenScale))
 	o1 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 52_000*fp.PriceScale)
 
-	setCtx(trader2, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 200_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 200_000}})
+	setCtx(trader2, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	ausdc.Approve(cross(cur), vaultAddr, 50_000*int64(fp.TokenScale))
 	o2 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 2_000*fp.TokenScale, 20_000*fp.UsdScale, 0, 52_000*fp.PriceScale)
 	_ = o2
@@ -171,16 +171,16 @@ func main(cur realm) {
 	assertInvariants("after step 3")
 
 	// 4. Slippage auto-cancel still pays keeper execFeeUgnot + Limit / TP / SL lifecycle
-	setCtx(trader1, 103, 1700000115, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 103, 1700000115, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	// LONG with tight acceptablePrice $48,000 while oracle is $49,000 -> auto-cancels & pays keeper
 	oBadSlip := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 500*fp.TokenScale, 2_000*fp.UsdScale, 0, 48_000*fp.PriceScale)
 
 	// Conditional TP on trader1 LONG ($52,000) & LIMIT SHORT for trader2 ($52,000) & SL for trader1 ($47,000)
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oTP := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "TP", true, "ausdc", 0, 5_000*fp.UsdScale, 52_000*fp.PriceScale, 51_500*fp.PriceScale)
-	setCtx(trader2, 103, 1700000116, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 103, 1700000116, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oLimitShort := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "LIMIT", false, "ausdc", 1_000*fp.TokenScale, 5_000*fp.UsdScale, 52_000*fp.PriceScale, 51_500*fp.PriceScale)
 	_ = oLimitShort
 
@@ -191,8 +191,8 @@ func main(cur realm) {
 	}
 
 	// Trader1 creates & early-cancels a LIMIT SL order
-	setCtx(trader1, 104, 1700000123, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 104, 1700000123, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oSLCancel := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "SL", true, "ausdc", 0, 5_000*fp.UsdScale, 47_000*fp.PriceScale, 46_000*fp.PriceScale)
 	engine.CancelOrder(cross(cur), oSLCancel)
 
@@ -225,8 +225,8 @@ func main(cur realm) {
 		panic("expected trader2 LONG liquidated")
 	}
 	// Close trader2's remaining SHORT at $41,500 (profitable short!)
-	setCtx(trader2, 108, 1700003995, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 108, 1700003995, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oCloseShort := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", true, "ausdc", 0, 5_000*fp.UsdScale, 0, 43_000*fp.PriceScale)
 	setCtx(keeper, 109, 1700004002, nil)
 	if !engine.ExecuteOrder(cross(cur), oCloseShort, obsBtc4000, "") {
@@ -245,8 +245,8 @@ func main(cur realm) {
 	}
 
 	// Price drops $0.04 -> $0.037 -> trader1 closes at loss -> seized into treasuryUgnot
-	setCtx(trader1, 113, 1700004015, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 113, 1700004015, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oGnotCloseLoss := engine.CreateOrder(cross(cur), "GNOT-USD", "LONG", "MARKET", true, "ugnot", 0, 100*fp.UsdScale, 0, 3_500_000)
 
 	setCtx(keeper, 114, 1700004022, nil)
@@ -274,8 +274,8 @@ func main(cur realm) {
 		panic("expected ugnot win open")
 	}
 	ausdcBeforeWin := ausdc.BalanceOf(trader1)
-	setCtx(trader1, 118, 1700004045, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 118, 1700004045, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oGnotWinClose := engine.CreateOrder(cross(cur), "GNOT-USD", "LONG", "MARKET", true, "ugnot", 0, 100*fp.UsdScale, 0, 3_900_000)
 
 	setCtx(keeper, 119, 1700004052, nil)

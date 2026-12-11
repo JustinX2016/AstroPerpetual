@@ -70,7 +70,7 @@ func main() {
 	chainID := flag.String("chain-id", envOr("ASTROPERP_CHAIN_ID", "onyx-1"), "Gno chain ID")
 	porRealm := flag.String("por-realm", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por", "AstroOracle PoR realm")
 	reserveID := flag.String("reserve-id", "ASTROPERP-LP-VAULT", "Reserve ID for ASTRO_POR_V1")
-	engineRealm := flag.String("engine", envOr("ASTROPERP_ENGINE_REALM", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/engine"), "AstroPerp engine realm")
+	engineRealm := flag.String("engine", envOr("ASTROPERP_ENGINE_REALM", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/engine"), "AstroPerp engine realm")
 	boltURL := flag.String("bolt-url", envOr("ASTRO_BOLT_URL", "https://astro-oracle-six.vercel.app/api/bolt"), "AstroOracle Bolt URL")
 	aggURL := flag.String("agg-url", envOr("ASTRO_AGGREGATOR_URL", "https://astro-oracle-six.vercel.app/api/pull"), "AstroOracle Pull URL")
 	flag.Parse()

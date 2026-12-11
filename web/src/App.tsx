@@ -42,6 +42,7 @@ import type {
   CandleBar,
   EngineState,
   LeaderboardEntry,
+  LPRequestInfo,
   MarketInfo,
   NetworkConfig,
   NetworkConfigFile,
@@ -105,7 +106,7 @@ function resolveIndexerUrl(raw: string): string {
 
 const FALLBACK_NETWORK: NetworkConfig = {
   id: "onyx",
-  label: "Gno.land Onyx Testnet",
+  label: "Gno.land Onyx Testnet (v3)",
   chainId: "onyx-1",
   rpcUrl: "https://rpc.onyx.testnets.gno.land:443",
   proxyRpcPath: "/api/onyx-rpc",
@@ -118,11 +119,12 @@ const FALLBACK_NETWORK: NetworkConfig = {
   faucetUrl: "https://onyx.testnets.gno.land/faucet",
   boltUrl: "https://astro-oracle-six.vercel.app/api/bolt",
   aggregatorUrl: "https://astro-oracle-six.vercel.app/api/pull",
-  indexerUrl: "http://127.0.0.1:8092",
-  engineRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/engine",
-  vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/lp_vault",
-  ausdcRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/ausdc",
-  adapterRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/oracle_adapter",
+  indexerUrl: "/api/indexer",
+  rfqUrl: "/api/rfq",
+  engineRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/engine",
+  vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/lp_vault",
+  ausdcRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/ausdc",
+  adapterRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/oracle_adapter",
   oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
   porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
 };
@@ -182,6 +184,8 @@ export function App() {
   const [oracleState, setOracleState] = useState<OracleState>();
   const [positions, setPositions] = useState<PositionInfo[]>([]);
   const [pendingOrders, setPendingOrders] = useState<PendingOrderInfo[]>([]);
+  const [lpRequests, setLpRequests] = useState<LPRequestInfo[]>([]);
+  const [userUnpaidClaimAusdc, setUserUnpaidClaimAusdc] = useState(0);
   const [recentTrades, setRecentTrades] = useState<TradeRecordInfo[]>([]);
   const [ticksByFeed, setTicksByFeed] = useState<Record<string, BoltTickFrame>>({});
   const [priceDirByFeed, setPriceDirByFeed] = useState<Record<string, { dir: PriceDirection; nonce: number }>>({});
@@ -274,6 +278,8 @@ export function App() {
     setOracleState(undefined);
     setPositions([]);
     setPendingOrders([]);
+    setLpRequests([]);
+    setUserUnpaidClaimAusdc(0);
     setAusdcBal(0);
     setUgnotBal(0);
     setRecentTrades([]);
@@ -408,7 +414,21 @@ export function App() {
       if (reqId !== reqIdRef.current) return;
 
       if (oraRes.status === "fulfilled") setOracleState(oraRes.value);
-      if (stRes.status === "fulfilled") setEngineState(stRes.value);
+      if (stRes.status === "fulfilled") {
+        setEngineState(stRes.value);
+        if (stRes.value.lp_commit_required !== undefined) {
+          void qevalJSON<{ total: number; requests: LPRequestInfo[] }>(
+            selectedNet,
+            `${selectedNet.engineRealm}.ExportPendingLPRequestsJSON(0,100)`
+          )
+            .then((lpRes) => {
+              if (reqId === reqIdRef.current) setLpRequests(lpRes.requests ?? []);
+            })
+            .catch(() => {});
+        } else {
+          setLpRequests([]);
+        }
+      }
       if (mktsRes.status === "fulfilled") setMarkets(mktsRes.value.markets ?? []);
       if (ordsRes.status === "fulfilled") setPendingOrders(ordsRes.value.orders ?? []);
       if (vRes.status === "fulfilled") setVaultState(vRes.value);
@@ -419,22 +439,28 @@ export function App() {
       }
 
       if (account) {
-        const [posRes, aBalRes, gBalRes] = await Promise.allSettled([
+        const hasUnpaid = vRes.status === "fulfilled" && (vRes.value.total_unpaid_claims_ausdc ?? 0) > 0;
+        const [posRes, aBalRes, gBalRes, claimRes] = await Promise.allSettled([
           qevalJSON<{ positions: PositionInfo[] }>(
             selectedNet,
             `${selectedNet.engineRealm}.ExportPositionsJSON(${JSON.stringify(account)})`
           ),
           qevalNumber(selectedNet, `${selectedNet.ausdcRealm}.BalanceOf(${JSON.stringify(account)})`),
           queryNativeUgnotBalance(selectedNet, account),
+          hasUnpaid
+            ? qevalNumber(selectedNet, `${selectedNet.vaultRealm}.UnpaidClaimOf(${JSON.stringify(account)})`)
+            : Promise.resolve(0),
         ]);
         if (reqId !== reqIdRef.current) return;
         if (posRes.status === "fulfilled") setPositions(posRes.value.positions ?? []);
         if (aBalRes.status === "fulfilled") setAusdcBal(aBalRes.value);
         if (gBalRes.status === "fulfilled") setUgnotBal(gBalRes.value);
+        if (claimRes.status === "fulfilled") setUserUnpaidClaimAusdc(claimRes.value);
       } else {
         setPositions([]);
         setAusdcBal(0);
         setUgnotBal(0);
+        setUserUnpaidClaimAusdc(0);
       }
 
       setRpcTelemetry(getRpcTelemetry(selectedNet.id));
@@ -707,7 +733,7 @@ export function App() {
                     ticksByFeed={ticksByFeed}
                     blockHeight={engineState?.block_height ?? 0}
                     blockTime={engineState?.block_time ?? Math.floor(Date.now() / 1000)}
-                    minExecFeeUgnot={engineState?.min_exec_fee_ugnot ?? 100_000}
+                    minExecFeeUgnot={engineState?.min_exec_fee_ugnot ?? 1_200_000}
                     ausdcBalance={ausdcBal}
                     ugnotBalance={ugnotBal}
                     flashPresetsVersion={flashPresetsVersion}
@@ -744,7 +770,7 @@ export function App() {
                   positions={positions}
                   tick={activeTick}
                   gnotTick={ticksByFeed["GNOT/USD"]}
-                  minExecFeeUgnot={engineState?.min_exec_fee_ugnot ?? 100_000}
+                  minExecFeeUgnot={engineState?.min_exec_fee_ugnot ?? 1_200_000}
                   suggestedNotionalUsd={suggestedNotionalUsd}
                   onConnect={handleConnect}
                   onFlashPresetSaved={() => setFlashPresetsVersion((v) => v + 1)}
@@ -789,6 +815,11 @@ export function App() {
               vault={vaultState}
               engineState={engineState}
               solvency={solvency}
+              lpRequests={lpRequests}
+              userUnpaidClaimAusdc={userUnpaidClaimAusdc}
+              minExecFeeUgnot={engineState?.min_exec_fee_ugnot ?? 1_200_000}
+              blockHeight={engineState?.block_height ?? 0}
+              blockTime={engineState?.block_time ?? Math.floor(Date.now() / 1000)}
               ticksByFeed={ticksByFeed}
               onActionDone={(m) => {
                 pushToast("ok", m);

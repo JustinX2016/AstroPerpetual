@@ -83,7 +83,7 @@ func main(cur realm) {
 		250_000, 150, 6, 50,
 		1_000_000*fp.UsdScale, 10_000, 3_000,
 		200_000*fp.UsdScale, 200_000*fp.UsdScale,
-		1_000*fp.UsdScale, 1, 25, 180,
+		1_000*fp.UsdScale, 1, 6, 180,
 	)
 
 	traders := []address{trader1, trader2, trader3, trader4, trader5, trader6}
@@ -135,15 +135,15 @@ func main(cur realm) {
 	// Activate valid soft partial liquidation: 2.0x MMR (300 bps), 25% slice per step, 20 bps bonus
 	engine.SetSoftLiqConfig(cross(cur), "BTC-USD", 20_000, 2_500, 20)
 	assertPanics("UpdateMarketConfig raises MaintMarginBps into soft >= init collision", func() {
-		engine.UpdateMarketConfig(cross(cur), "BTC-USD", 250_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 200_000*fp.UsdScale, 200_000*fp.UsdScale, 1_000*fp.UsdScale, 1, 25, 180)
+		engine.UpdateMarketConfig(cross(cur), "BTC-USD", 250_000, 200, 6, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 200_000*fp.UsdScale, 200_000*fp.UsdScale, 1_000*fp.UsdScale, 1, 6, 180)
 	})
 	assertPanics("UpdateMarketConfig lowers LiqBonusBps below SoftLiqBonusBps", func() {
-		engine.UpdateMarketConfig(cross(cur), "BTC-USD", 250_000, 150, 6, 19, 1_000_000*fp.UsdScale, 10_000, 3_000, 200_000*fp.UsdScale, 200_000*fp.UsdScale, 1_000*fp.UsdScale, 1, 25, 180)
+		engine.UpdateMarketConfig(cross(cur), "BTC-USD", 250_000, 150, 6, 19, 1_000_000*fp.UsdScale, 10_000, 3_000, 200_000*fp.UsdScale, 200_000*fp.UsdScale, 1_000*fp.UsdScale, 1, 6, 180)
 	})
 
 	// Anti-instant-soft-liq check: $10,000 LONG with only 300 aUSDC (eq after fees/close fee <= $300) auto-cancels!
-	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oInstantSoft := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 300*fp.TokenScale, 10_000*fp.UsdScale, 0, 52_000*fp.PriceScale)
 	setCtx(keeper, 102, 1700000112, nil)
 	if engine.ExecuteOrder(cross(cur), oInstantSoft, obsBtc110, "") {
@@ -151,28 +151,28 @@ func main(cur realm) {
 	}
 
 	// 2. Open balanced CoW batch @ $50,000 (obsBtc110): total Long = $21,200, total Short = $21,200 (spot price, 3 bps CoW fee)
-	setCtx(trader1, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o1 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 500*fp.TokenScale, 10_000*fp.UsdScale, 0, 51_000*fp.PriceScale)
 
-	setCtx(trader2, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o2 := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 500*fp.TokenScale, 10_000*fp.UsdScale, 0, 49_000*fp.PriceScale)
 
-	setCtx(trader3, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o3 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 60*fp.TokenScale, 1_200*fp.UsdScale, 0, 51_000*fp.PriceScale)
 
-	setCtx(trader4, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader4, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o4 := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 200*fp.TokenScale, 1_200*fp.UsdScale, 0, 49_000*fp.PriceScale)
 
-	setCtx(trader5, 101, 1700000108, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader5, 101, 1700000108, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o5 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 420*fp.TokenScale, 10_000*fp.UsdScale, 0, 51_000*fp.PriceScale)
 
-	setCtx(trader6, 101, 1700000108, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader6, 101, 1700000108, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o6 := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 2_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 49_000*fp.PriceScale)
 
 	setCtx(keeper, 102, 1700000112, nil)

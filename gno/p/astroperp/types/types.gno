@@ -31,6 +31,9 @@ const (
 	TrancheJunior = "JUNIOR"
 	TrancheSenior = "SENIOR"
 
+	LPActionDeposit  = "DEPOSIT"
+	LPActionWithdraw = "WITHDRAW"
+
 	MaxRecentTrades = 32
 	MaxBatchSize    = 32
 )
@@ -66,6 +69,13 @@ type MarketConfig struct {
 	SoftLiqFactorBps           uint64 // 0 disables; otherwise 10001..30000 multiple of MaintMarginBps in bps
 	SoftLiqCloseBps            uint64 // 500..5000 fraction of SizeUSD/SizeBase trimmed per soft step
 	SoftLiqBonusBps            uint64 // 0..LiqBonusBps keeper bonus bps on closedUSD during soft liquidation
+	CowTraderWindowSec         int64  // rolling anti-wash CoW discount window per (trader, market); 0 disables
+	CowTraderWindowCapUSD      uint64 // max CoW fee-discount matched volume per trader per window; 0 uncapped
+	CowTraderCooldownSec       int64  // min seconds between discounted CoW matches per (trader, market); 0 disables
+	CowFlipCooldownSec         int64  // min seconds before opposing side CoW discount per (trader, market); 0 disables
+	CowPairCooldownSec         int64  // min seconds between repeat 2-party CoW discounts on same pair; 0 disables
+	MaxUgnotLongOIUSD          uint64 // per-market ugnot-collateral LONG OI cap (1e8 USD; 0 uncapped)
+	MaxUgnotShortOIUSD         uint64 // per-market ugnot-collateral SHORT OI cap (1e8 USD; 0 uncapped)
 	Paused                     bool
 	ReduceOnly                 bool
 }
@@ -103,6 +113,10 @@ type MarketState struct {
 	TotalLossRebatesUSD   uint64
 	TotalSoftLiqCount     uint64
 	TotalSoftLiqClosedUSD uint64
+	LongUgnotSizeUSD      uint64
+	ShortUgnotSizeUSD     uint64
+	TotalRfqVolumeUSD     uint64
+	TotalRfqCount         uint64
 }
 
 // Position represents an isolated-margin perpetual position for (Trader, MarketID, Side).
@@ -122,6 +136,8 @@ type Position struct {
 	PnLShareBps        uint64 // snapshot locked at open/upgrade
 	OpenedAtTime       int64  // anchor for PNL_SHARE / LossRebate min-hold guards
 	SkewRebateEligible bool   // true if opened/increased strictly counter-skew in FLAT mode
+	OpenFeesPaidUSD    uint64 // cumulative open/increase fees paid on this position (1e8 USD)
+	MakerRebatesUSD    uint64 // cumulative counter-skew maker rebates credited on opens (1e8 USD)
 	LastUpdatedTime    int64
 	LastUpdatedBlock   int64
 }
@@ -145,6 +161,20 @@ type Order struct {
 	CommitTime      int64
 	ExpireTime      int64
 	Status          string
+}
+
+// LPRequest captures a queued 2-phase commit-reveal LP deposit or withdrawal request.
+type LPRequest struct {
+	RequestID    uint64
+	Provider     address
+	Action       string // DEPOSIT | WITHDRAW
+	Tranche      string // JUNIOR | SENIOR
+	Amount       uint64 // aUSDC (DEPOSIT) or LP shares (WITHDRAW)
+	MinOut       uint64 // min ALP shares (DEPOSIT) or min aUSDC payout (WITHDRAW)
+	ExecFeeUgnot uint64
+	CommitHeight int64
+	CommitTime   int64
+	Status       string
 }
 
 // TradeRecord captures a recently settled trade for the bounded ring buffer and GnoWeb Render().
@@ -252,6 +282,11 @@ func OrderKey(orderID uint64) string {
 		return s
 	}
 	return strings.Repeat("0", 20-len(s)) + s
+}
+
+// LPRequestKey formats a deterministic 20-digit zero-padded AVL key for requestID.
+func LPRequestKey(requestID uint64) string {
+	return "lpreq:" + OrderKey(requestID)
 }
 
 // PositionKey formats the unique isolated-margin AVL key for (trader, marketID, side).
@@ -363,7 +398,54 @@ func WriteMarketJSON(b *strings.Builder, cfg MarketConfig, st MarketState) {
 	b.WriteString(strconv.FormatUint(st.TotalSoftLiqCount, 10))
 	b.WriteString(`,"total_soft_liq_closed_usd":`)
 	b.WriteString(strconv.FormatUint(st.TotalSoftLiqClosedUSD, 10))
+	b.WriteString(`,"cow_trader_window_sec":`)
+	b.WriteString(strconv.FormatInt(cfg.CowTraderWindowSec, 10))
+	b.WriteString(`,"cow_trader_window_cap_usd":`)
+	b.WriteString(strconv.FormatUint(cfg.CowTraderWindowCapUSD, 10))
+	b.WriteString(`,"cow_trader_cooldown_sec":`)
+	b.WriteString(strconv.FormatInt(cfg.CowTraderCooldownSec, 10))
+	b.WriteString(`,"cow_flip_cooldown_sec":`)
+	b.WriteString(strconv.FormatInt(cfg.CowFlipCooldownSec, 10))
+	b.WriteString(`,"cow_pair_cooldown_sec":`)
+	b.WriteString(strconv.FormatInt(cfg.CowPairCooldownSec, 10))
+	b.WriteString(`,"max_ugnot_long_oi_usd":`)
+	b.WriteString(strconv.FormatUint(cfg.MaxUgnotLongOIUSD, 10))
+	b.WriteString(`,"max_ugnot_short_oi_usd":`)
+	b.WriteString(strconv.FormatUint(cfg.MaxUgnotShortOIUSD, 10))
+	b.WriteString(`,"long_ugnot_size_usd":`)
+	b.WriteString(strconv.FormatUint(st.LongUgnotSizeUSD, 10))
+	b.WriteString(`,"short_ugnot_size_usd":`)
+	b.WriteString(strconv.FormatUint(st.ShortUgnotSizeUSD, 10))
+	b.WriteString(`,"total_rfq_volume_usd":`)
+	b.WriteString(strconv.FormatUint(st.TotalRfqVolumeUSD, 10))
+	b.WriteString(`,"total_rfq_count":`)
+	b.WriteString(strconv.FormatUint(st.TotalRfqCount, 10))
 	b.WriteByte('}')
+}
+
+// WriteLPRequestJSON appends JSON for an LP queue request r into b.
+func WriteLPRequestJSON(b *strings.Builder, r LPRequest) {
+	b.WriteString(`{"request_id":`)
+	b.WriteString(strconv.FormatUint(r.RequestID, 10))
+	b.WriteString(`,"provider":"`)
+	b.WriteString(types_v2.EscapeJSON(r.Provider.String()))
+	b.WriteString(`","action":"`)
+	b.WriteString(types_v2.EscapeJSON(r.Action))
+	b.WriteString(`","tranche":"`)
+	b.WriteString(types_v2.EscapeJSON(r.Tranche))
+	b.WriteString(`","amount":`)
+	b.WriteString(strconv.FormatUint(r.Amount, 10))
+	b.WriteString(`,"min_out":`)
+	b.WriteString(strconv.FormatUint(r.MinOut, 10))
+	b.WriteString(`,"exec_fee_ugnot":`)
+	b.WriteString(strconv.FormatUint(r.ExecFeeUgnot, 10))
+	b.WriteString(`,"commit_height":`)
+	b.WriteString(strconv.FormatInt(r.CommitHeight, 10))
+	b.WriteString(`,"commit_time":`)
+	b.WriteString(strconv.FormatInt(r.CommitTime, 10))
+	b.WriteString(`,"status":"`)
+	b.WriteString(types_v2.EscapeJSON(r.Status))
+	b.WriteString(`"}`)
 }
 
 // WritePositionJSON appends JSON for p into b.
@@ -400,6 +482,10 @@ func WritePositionJSON(b *strings.Builder, p Position) {
 	b.WriteString(strconv.FormatInt(p.OpenedAtTime, 10))
 	b.WriteString(`,"skew_rebate_eligible":`)
 	b.WriteString(strconv.FormatBool(p.SkewRebateEligible))
+	b.WriteString(`,"open_fees_paid_usd":`)
+	b.WriteString(strconv.FormatUint(p.OpenFeesPaidUSD, 10))
+	b.WriteString(`,"maker_rebates_usd":`)
+	b.WriteString(strconv.FormatUint(p.MakerRebatesUSD, 10))
 	b.WriteByte('}')
 }
 

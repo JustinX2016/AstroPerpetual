@@ -99,7 +99,7 @@ func main(cur realm) {
 		250_000, 150, 6, 50,
 		1_000_000*fp.UsdScale, 10_000, 3_000,
 		200_000*fp.UsdScale, 200_000*fp.UsdScale,
-		100*fp.UsdScale, 1, 25, 180,
+		100*fp.UsdScale, 1, 6, 180,
 	)
 
 	ausdc.AdminMint(cross(cur), lp, 200_000*int64(fp.TokenScale))
@@ -124,8 +124,8 @@ func main(cur realm) {
 	ausdc.Approve(cross(cur), vaultAddr, 50_000*int64(fp.TokenScale))
 
 	// L-7: lp_vault close-only auto-cancels pending MARKET open orders at settlement
-	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oVaultCloseOnly := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 52_000*fp.PriceScale)
 	setCtx(admin, 101, 1700000106, nil)
 	lp_vault.SetCloseOnly(cross(cur), true)
@@ -137,8 +137,8 @@ func main(cur realm) {
 	lp_vault.SetCloseOnly(cross(cur), false)
 
 	// C-2: queue both ausdc and ugnot LONG MARKET orders before position exists; second must auto-cancel on collateral_denom_mismatch
-	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oAusdc := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 52_000*fp.PriceScale)
 
 	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_100_000_000}})
@@ -146,13 +146,13 @@ func main(cur realm) {
 	oUgnotMismatch := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ugnot", 1_000_000_000, 100*fp.UsdScale, 0, 52_000*fp.PriceScale)
 
 	// Also queue a trader2 SHORT @ $50k for M-2 reduce-only LIMIT SHORT test
-	setCtx(trader2, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oShort2 := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 5_000*fp.UsdScale, 0, 48_000*fp.PriceScale)
 
 	// Queue a C-1 boundary order (sizeDeltaUSD = ^uint64(0)/2) that must cleanly auto-cancel against max_oi without wrapping
-	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oHuge := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, (^uint64(0))/2, 0, 80_000*fp.PriceScale)
 
 	setCtx(keeper, 102, 1700000112, nil)
@@ -175,28 +175,28 @@ func main(cur realm) {
 
 	// C-2 (ReduceOnly): stale ausdc reduce-only LIMIT close must auto-cancel (not run with gnotPrice==0 and seize ugnot margin)
 	// in both ExecuteOrder and ExecuteOrderBatch after trader3 closes ausdc LONG and reopens ugnot LONG.
-	setCtx(trader3, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oT3AusdcOpen := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 500*fp.TokenScale, 1_000*fp.UsdScale, 0, 52_000*fp.PriceScale)
 	setCtx(keeper, 102, 1700000112, nil)
 	if !engine.ExecuteOrder(cross(cur), oT3AusdcOpen, obsBtc110, "") {
 		panic("C-2 ReduceOnly setup: expected trader3 ausdc LONG open")
 	}
-	setCtx(trader3, 102, 1700000110, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 102, 1700000110, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oStaleSingle := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "LIMIT", true, "ausdc", 0, 500*fp.UsdScale, 48_000*fp.PriceScale, 47_000*fp.PriceScale)
-	setCtx(trader3, 102, 1700000110, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 102, 1700000110, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oStaleBatch := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "LIMIT", true, "ausdc", 0, 500*fp.UsdScale, 48_000*fp.PriceScale, 47_000*fp.PriceScale)
-	setCtx(trader3, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oT3AusdcClose := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", true, "ausdc", 0, 1_000*fp.UsdScale, 0, 48_000*fp.PriceScale)
 	setCtx(keeper, 102, 1700000112, nil)
 	if !engine.ExecuteOrder(cross(cur), oT3AusdcClose, obsBtc110, "") {
 		panic("C-2 ReduceOnly setup: expected trader3 ausdc LONG close")
 	}
-	setCtx(trader3, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_000_100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_000_100_000}})
+	setCtx(trader3, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_001_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_001_200_000}})
 	oT3UgnotOpen := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ugnot", 1_000_000_000, 100*fp.UsdScale, 0, 52_000*fp.PriceScale)
 	setCtx(keeper, 102, 1700000112, nil)
 	if !engine.ExecuteOrder(cross(cur), oT3UgnotOpen, obsBtc110, obsGnotInit) {
@@ -226,8 +226,8 @@ func main(cur realm) {
 		panic("C-2 ReduceOnly: trader3 ugnot position altered or seized")
 	}
 	// Close trader3 ugnot LONG so subsequent checks start with clean book
-	setCtx(trader3, 102, 1700000109, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 102, 1700000109, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oT3UgnotClose := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", true, "ugnot", 0, 100*fp.UsdScale, 0, 47_000*fp.PriceScale)
 	setCtx(keeper, 103, 1700000112, nil)
 	if !engine.ExecuteOrder(cross(cur), oT3UgnotClose, obsBtc110, obsGnotInit) {
@@ -235,8 +235,8 @@ func main(cur realm) {
 	}
 
 	// M-2 & C-4: reduce-only LIMIT SHORT (trigger $49,500) must wait MinDelayBlocks, must NOT trigger at $50k, and MUST trigger at $49k (obsBtc120)
-	setCtx(trader2, 102, 1700000110, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 102, 1700000110, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oLimCloseShort := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "LIMIT", true, "ausdc", 0, 5_000*fp.UsdScale, 49_500*fp.PriceScale, 50_000*fp.PriceScale)
 	setCtx(keeper, 102, 1700000112, nil)
 	assertPanicsContains("C-4 conditional same-block settle", "min block delay", func() {
@@ -258,8 +258,8 @@ func main(cur realm) {
 	})
 
 	// M-2: reduce-only LIMIT LONG (trigger $52,000) must NOT trigger at $49k and MUST trigger at $52.5k (obsBtc200)
-	setCtx(trader1, 104, 1700000120, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 104, 1700000120, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oLimCloseLong := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "LIMIT", true, "ausdc", 0, 1_000*fp.UsdScale, 52_000*fp.PriceScale, 51_000*fp.PriceScale)
 	setCtx(keeper, 105, 1700000122, nil)
 	assertPanicsContains("M-2 reduce-only LIMIT LONG below trigger", "trigger price not met", func() {
@@ -296,8 +296,8 @@ func main(cur realm) {
 		panic("C-3: earlier partial close altered EntryFundingCum or EntryBorrowCum")
 	}
 	balBeforePart := ausdc.BalanceOf(trader1)
-	setCtx(trader1, 107, 1700003795, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 107, 1700003795, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oPart := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", true, "ausdc", 0, 1_800*fp.UsdScale, 0, 50_000*fp.PriceScale) // 20% of $9,000
 	setCtx(keeper, 108, 1700003802, nil)
 	if !engine.ExecuteOrder(cross(cur), oPart, obsBtc3800, "") {
@@ -324,8 +324,8 @@ func main(cur realm) {
 	}
 
 	// C-3 dust escalation: closing $7,150 of $7,200 leaves $50 < $100 MinOrderSizeUSD -> escalates to full close
-	setCtx(trader1, 108, 1700003796, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 108, 1700003796, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oDust := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", true, "ausdc", 0, 7_150*fp.UsdScale, 0, 50_000*fp.PriceScale)
 	setCtx(keeper, 109, 1700003802, nil)
 	if !engine.ExecuteOrder(cross(cur), oDust, obsBtc3800, "") {
@@ -347,15 +347,15 @@ func main(cur realm) {
 	}
 
 	// L-4: CreateOrder (without explicit feeMode) can place reduce-only close on PNL_SHARE position
-	setCtx(trader2, 109, 1700003797, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 109, 1700003797, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oPsOpen := engine.CreateOrderWithFeeMode(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 5_000*fp.UsdScale, 0, 55_000*fp.PriceScale, "PNL_SHARE")
 	setCtx(keeper, 110, 1700003802, nil)
 	if !engine.ExecuteOrder(cross(cur), oPsOpen, obsBtc3800, "") {
 		panic("L-4: expected PNL_SHARE open to execute")
 	}
-	setCtx(trader2, 110, 1700003798, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 110, 1700003798, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oPsClose := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", true, "ausdc", 0, 5_000*fp.UsdScale, 0, 50_000*fp.PriceScale)
 	setCtx(keeper, 111, 1700003802, nil)
 	if !engine.ExecuteOrder(cross(cur), oPsClose, obsBtc3800, "") {

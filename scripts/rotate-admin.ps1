@@ -18,6 +18,7 @@ param(
     [string]$RpcUrl = "https://gno.rpc.testnet.cumulo.me:443",
     [string]$ChainID = "onyx-1",
     [string]$Namespace = "g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x",
+    [string]$Prefix = "astroperp_v3",
     [bool]$DryRun = $true
 )
 
@@ -75,7 +76,7 @@ if (-not $DryRun) {
 }
 
 foreach ($r in $realms) {
-    $pkgPath = "gno.land/r/$Namespace/astroperp/$r"
+    $pkgPath = "gno.land/r/$Namespace/$Prefix/$r"
     $cmdArgs = @(
         "maketx", "call",
         "-pkgpath", $pkgPath,

@@ -532,6 +532,7 @@ export function previewCounterSkewFee(params: {
   notionalUsd8: bigint;
   isBuy: boolean;
   sizeDeltaUsd8: bigint;
+  isIncrease?: boolean;
 }): {
   baseFeeUsd8: bigint;
   feeUsd8: bigint;
@@ -540,7 +541,7 @@ export function previewCounterSkewFee(params: {
   reducingUsd8: bigint;
   fullCounterSkew: boolean;
 } {
-  const { market, feeMode, notionalUsd8, isBuy, sizeDeltaUsd8 } = params;
+  const { market, feeMode, notionalUsd8, isBuy, sizeDeltaUsd8, isIncrease = true } = params;
   const longOI = toSafeBigInt(market.long_size_usd);
   const shortOI = toSafeBigInt(market.short_size_usd);
   const skew = longOI - shortOI;
@@ -567,6 +568,17 @@ export function previewCounterSkewFee(params: {
 
   const takerBps = toSafeBigInt(market.taker_fee_bps);
   const baseFeeUsd8 = ceilDiv(notionalUsd8 * takerBps, BPS_SCALE);
+  // P1 hardening: close counter-skew fee waiver & maker rebate removed (opens only)
+  if (!isIncrease) {
+    return {
+      baseFeeUsd8,
+      feeUsd8: baseFeeUsd8,
+      feeWaivedUsd8: 0n,
+      makerRebateUsd8: 0n,
+      reducingUsd8,
+      fullCounterSkew: false,
+    };
+  }
   const discountBps = toSafeBigInt(Math.max(0, Math.min(market.counter_skew_fee_discount_bps ?? 0, 10_000)));
   const makerBps = toSafeBigInt(Math.max(0, market.counter_skew_maker_rebate_bps ?? 0));
 
@@ -600,6 +612,128 @@ export function previewCounterSkewFee(params: {
     reducingUsd8,
     fullCounterSkew: reducingUsd8 === sizeDeltaUsd8,
   };
+}
+
+export function splitTrancheWeighted(params: {
+  amount: bigint;
+  seniorPoolAmt: bigint;
+  juniorPoolAmt: bigint;
+  seniorWeightBps: bigint;
+  minJuniorRatioBps: bigint;
+  hasSenior: boolean;
+  hasJunior: boolean;
+}): { seniorAmt: bigint; juniorAmt: bigint; effWeightBps: bigint; recapThrottled: boolean; juniorOnly: boolean } {
+  const { amount, seniorPoolAmt, juniorPoolAmt, seniorWeightBps, minJuniorRatioBps, hasSenior, hasJunior } = params;
+  if (!hasSenior) {
+    return { seniorAmt: 0n, juniorAmt: amount, effWeightBps: 0n, recapThrottled: false, juniorOnly: true };
+  }
+  if (hasSenior && !hasJunior) {
+    return { seniorAmt: amount, juniorAmt: 0n, effWeightBps: BPS_SCALE, recapThrottled: false, juniorOnly: false };
+  }
+  if (seniorPoolAmt <= 0n) {
+    return { seniorAmt: 0n, juniorAmt: amount, effWeightBps: 0n, recapThrottled: false, juniorOnly: true };
+  }
+  if (juniorPoolAmt <= 0n) {
+    return { seniorAmt: amount, juniorAmt: 0n, effWeightBps: seniorWeightBps, recapThrottled: false, juniorOnly: false };
+  }
+
+  let effWeight = seniorWeightBps > BPS_SCALE ? BPS_SCALE : seniorWeightBps < 0n ? 0n : seniorWeightBps;
+  let recapThrottled = false;
+  let juniorOnly = false;
+
+  if (minJuniorRatioBps > 0n && effWeight > 0n) {
+    const total = seniorPoolAmt + juniorPoolAmt;
+    const jrScaled = juniorPoolAmt * BPS_SCALE;
+    const minScaled = total * minJuniorRatioBps;
+    if (jrScaled <= minScaled) {
+      effWeight = 0n;
+      recapThrottled = true;
+      juniorOnly = true;
+    } else {
+      const half = minJuniorRatioBps / 2n;
+      const bufBps = minJuniorRatioBps + half > BPS_SCALE ? BPS_SCALE : minJuniorRatioBps + half;
+      const bufScaled = total * bufBps;
+      if (jrScaled < bufScaled && bufScaled > minScaled) {
+        const above = jrScaled - minScaled;
+        const band = bufScaled - minScaled;
+        effWeight = floorDiv(above * effWeight, band);
+        recapThrottled = true;
+      }
+    }
+  }
+
+  if (amount <= 0n) {
+    const srW = seniorPoolAmt * effWeight;
+    const jrW = juniorPoolAmt * BPS_SCALE;
+    const totW = srW + jrW;
+    if (totW <= 0n) {
+      return { seniorAmt: 0n, juniorAmt: 0n, effWeightBps: effWeight, recapThrottled, juniorOnly };
+    }
+    return { seniorAmt: 0n, juniorAmt: 0n, effWeightBps: effWeight, recapThrottled, juniorOnly };
+  }
+
+  const srW = seniorPoolAmt * effWeight;
+  const jrW = juniorPoolAmt * BPS_SCALE;
+  const totW = srW + jrW;
+  if (totW <= 0n) {
+    return { seniorAmt: 0n, juniorAmt: amount, effWeightBps: effWeight, recapThrottled, juniorOnly };
+  }
+  let srAmt = floorDiv(srW * amount, totW);
+  if (srAmt > amount) srAmt = amount;
+  return { seniorAmt: srAmt, juniorAmt: amount - srAmt, effWeightBps: effWeight, recapThrottled, juniorOnly };
+}
+
+export function computeEffectiveTrancheShareBps(params: {
+  seniorPool: bigint;
+  juniorPool: bigint;
+  seniorWeightBps: bigint;
+  minJuniorRatioBps: bigint;
+  hasSenior: boolean;
+  hasJunior: boolean;
+}): { seniorEffBps: number; juniorEffBps: number; effWeightBps: number; recapThrottled: boolean; juniorOnly: boolean } {
+  const res = splitTrancheWeighted({
+    amount: 10_000n,
+    seniorPoolAmt: params.seniorPool,
+    juniorPoolAmt: params.juniorPool,
+    seniorWeightBps: params.seniorWeightBps,
+    minJuniorRatioBps: params.minJuniorRatioBps,
+    hasSenior: params.hasSenior,
+    hasJunior: params.hasJunior,
+  });
+  return {
+    seniorEffBps: Number(res.seniorAmt),
+    juniorEffBps: Number(res.juniorAmt),
+    effWeightBps: Number(res.effWeightBps),
+    recapThrottled: res.recapThrottled,
+    juniorOnly: res.juniorOnly,
+  };
+}
+
+export function computeVaultUtilization(
+  markets: MarketInfo[],
+  lpPoolAusdc: number,
+  maxUtilBps = 8000
+): {
+  netSkewUsd8: number;
+  grossOiUsd8: number;
+  netCapUsd8: number;
+  grossCapUsd8: number;
+  netPct: number;
+  grossPct: number;
+} {
+  let netSkewUsd8 = 0;
+  let grossOiUsd8 = 0;
+  for (const m of markets) {
+    netSkewUsd8 += Math.abs(m.long_size_usd - m.short_size_usd);
+    grossOiUsd8 += m.long_size_usd + m.short_size_usd;
+  }
+  const poolUsd8 = Math.max(0, lpPoolAusdc) * 100;
+  const maxRate = Math.max(0.01, maxUtilBps / 10_000);
+  const netCapUsd8 = poolUsd8 * maxRate;
+  const grossCapUsd8 = poolUsd8 * (maxRate * 2); // MaxGrossUtilizationFactor = 2 (e.g. 160%)
+  const netPct = poolUsd8 > 0 ? (netSkewUsd8 / poolUsd8) * 100 : 0;
+  const grossPct = poolUsd8 > 0 ? (grossOiUsd8 / poolUsd8) * 100 : 0;
+  return { netSkewUsd8, grossOiUsd8, netCapUsd8, grossCapUsd8, netPct, grossPct };
 }
 
 export function computeTrancheEquitiesUsd(params: {
@@ -636,8 +770,15 @@ export function computeTrancheEquitiesUsd(params: {
   }
   const gain = -netTraderUpnlUsd8;
   const bps = toSafeBigInt(Math.max(0, Math.min(seniorPnlGainShareBps, 10_000)));
-  const sGain = (gain * bps) / BPS_SCALE;
-  const jGain = gain - sGain;
+  const { seniorAmt: sGain, juniorAmt: jGain } = splitTrancheWeighted({
+    amount: gain,
+    seniorPoolAmt: seniorPoolUsd8,
+    juniorPoolAmt: juniorPoolUsd8,
+    seniorWeightBps: bps,
+    minJuniorRatioBps: 0n,
+    hasSenior: true,
+    hasJunior: true,
+  });
   return {
     seniorEqUsd8: seniorPoolUsd8 + sGain,
     juniorEqUsd8: juniorPoolUsd8 + jGain,

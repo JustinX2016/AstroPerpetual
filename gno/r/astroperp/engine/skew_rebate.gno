@@ -17,7 +17,7 @@ type skewFeeResult struct {
 }
 
 // applySkewFeeAdjustment layers counter-skew fee discounts and negative-fee maker rebates
-// onto FLAT trades without double-counting CoW fee discounts or granting rebates on matched flow.
+// onto FLAT opens without double-counting CoW fee discounts or granting rebates on matched flow.
 func applySkewFeeAdjustment(
 	cfg types.MarketConfig,
 	feeMode string,

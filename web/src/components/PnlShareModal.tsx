@@ -98,7 +98,7 @@ export function PnlShareModal({ card, onClose }: PnlShareModalProps) {
 
     ctx.fillStyle = "#60a5fa";
     ctx.font = "600 15px JetBrains Mono, monospace";
-    ctx.fillText(`ENGINE V2 · ${card.chainId.toUpperCase()}`, 84, 136);
+    ctx.fillText(`ASTROPERP V3 · ${card.chainId.toUpperCase()}`, 84, 136);
 
     ctx.fillStyle = "#ffffff";
     ctx.font = "800 46px Plus Jakarta Sans, Inter, sans-serif";
@@ -150,7 +150,7 @@ export function PnlShareModal({ card, onClose }: PnlShareModalProps) {
   async function handleCopySummary() {
     if (!card) return;
     const lines = [
-      `AstroPerp Engine v2 (${card.chainId}) — ${card.marketId} ${card.side} ${card.leverageLabel}`,
+      `AstroPerp v3 (${card.chainId}) — ${card.marketId} ${card.side} ${card.leverageLabel}`,
       `${card.isClosed ? "Realized" : "Unrealized"}: ${heroMetric}${showDollar && card.roiPct !== null ? ` (${signedUsd})` : ""}`,
       `Entry: ${card.entryPriceFormatted} | ${card.priceLabel}: ${card.markOrExitPriceFormatted} | Size: ${formatUsd8(card.sizeUsd8)}`,
     ];
@@ -204,7 +204,7 @@ export function PnlShareModal({ card, onClose }: PnlShareModalProps) {
                 <span className="brand-tag is-v2">V2</span>
               </div>
               <span className="mono text-muted" style={{ fontSize: 11 }}>
-                ENGINE V2 · {card.chainId.toUpperCase()}
+                ENGINE V3 · {card.chainId.toUpperCase()}
               </span>
             </div>
 

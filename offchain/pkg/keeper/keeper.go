@@ -10,6 +10,7 @@ import (
 	"log"
 	"math/big"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,31 +24,37 @@ import (
 )
 
 type Config struct {
-	EngineRealm string
-	VaultRealm  string
-	PollInterval time.Duration
-	DryRun       bool
+	EngineRealm               string
+	VaultRealm                string
+	PollInterval              time.Duration
+	MarketFailBackoff         time.Duration
+	FundingInterval           time.Duration
+	MinTreasuryRebalanceUgnot uint64
+	RebalanceSlippageBps      uint64
+	DryRun                    bool
 }
 
 type Market struct {
-	MarketID         string `json:"market_id"`
-	FeedID           string `json:"feed_id"`
-	QuoteFeedID      string `json:"quote_feed_id"`
-	MaxLegSkewSec    int64  `json:"max_leg_skew_sec"`
-	IsRatio          bool   `json:"is_ratio"`
-	FeedKey          string `json:"feed_key"`
-	MaxLeverageBps   uint64 `json:"max_leverage_bps"`
-	MaintMarginBps   uint64 `json:"maint_margin_bps"`
-	TakerFeeBps      uint64 `json:"taker_fee_bps"`
+	MarketID          string `json:"market_id"`
+	FeedID            string `json:"feed_id"`
+	QuoteFeedID       string `json:"quote_feed_id"`
+	MaxLegSkewSec     int64  `json:"max_leg_skew_sec"`
+	IsRatio           bool   `json:"is_ratio"`
+	FeedKey           string `json:"feed_key"`
+	MaxLeverageBps    uint64 `json:"max_leverage_bps"`
+	MaintMarginBps    uint64 `json:"maint_margin_bps"`
+	TakerFeeBps       uint64 `json:"taker_fee_bps"`
 	CowFeeDiscountBps uint64 `json:"cow_fee_discount_bps"`
-	PnLShareBps      uint64 `json:"pnl_share_bps"`
-	SoftLiqFactorBps uint64 `json:"soft_liq_factor_bps"`
-	SoftLiqCloseBps  uint64 `json:"soft_liq_close_bps"`
-	SoftLiqBonusBps  uint64 `json:"soft_liq_bonus_bps"`
-	MinDelayBlocks   int64  `json:"min_delay_blocks"`
+	PnLShareBps       uint64 `json:"pnl_share_bps"`
+	SoftLiqFactorBps  uint64 `json:"soft_liq_factor_bps"`
+	SoftLiqCloseBps   uint64 `json:"soft_liq_close_bps"`
+	SoftLiqBonusBps   uint64 `json:"soft_liq_bonus_bps"`
+	MinDelayBlocks    int64  `json:"min_delay_blocks"`
 	MaxTickOffset     int64  `json:"max_tick_offset_sec"`
 	MaxSettleWin      int64  `json:"max_settle_window_sec"`
 	Paused            bool   `json:"paused"`
+	LongSizeUSD       uint64 `json:"long_size_usd"`
+	ShortSizeUSD      uint64 `json:"short_size_usd"`
 	CumFundingLong    string `json:"cum_funding_long"`
 	CumFundingShort   string `json:"cum_funding_short"`
 	CumBorrowLong     string `json:"cum_borrow_long"`
@@ -131,9 +138,23 @@ type Position struct {
 }
 
 type ChainState struct {
-	BlockHeight int64 `json:"block_height"`
-	BlockTime   int64 `json:"block_time"`
-	Paused      bool  `json:"paused"`
+	BlockHeight          int64 `json:"block_height"`
+	BlockTime            int64 `json:"block_time"`
+	Paused               bool  `json:"paused"`
+	LPMinDelayBlocks     int64 `json:"lp_min_delay_blocks"`
+	LPMaxTickOffsetSec   int64 `json:"lp_max_tick_offset_sec"`
+	LPMaxSettleWindowSec int64 `json:"lp_max_settle_window_sec"`
+}
+
+type LPRequest struct {
+	RequestID    uint64 `json:"request_id"`
+	Provider     string `json:"provider"`
+	Action       string `json:"action"`
+	Tranche      string `json:"tranche"`
+	Amount       uint64 `json:"amount"`
+	MinOut       uint64 `json:"min_out"`
+	CommitHeight int64  `json:"commit_height"`
+	CommitTime   int64  `json:"commit_time"`
 }
 
 type Broadcaster interface {
@@ -150,41 +171,57 @@ type OracleClient interface {
 }
 
 const (
-	exportPageSize     = 200
-	exportMaxPages     = 50
-	defaultFailBackoff = 15 * time.Second
+	exportPageSize          = 200
+	exportMaxPages          = 50
+	defaultFailBackoff      = 15 * time.Second
+	defaultMarketFailBackoff = 2 * time.Second
 )
 
+var batchExecTupleRe = regexp.MustCompile(`\(\s*(\d+)\s+int\b`)
+
 type Service struct {
-	cfg              Config
-	rpc              RPCClient
-	ora              OracleClient
-	tx               Broadcaster
-	mu               sync.RWMutex
-	backoffUntil     map[string]time.Time
-	failBackoff      time.Duration
-	cycles           atomic.Uint64
-	execs            atomic.Uint64
-	liqs             atomic.Uint64
-	cancs            atomic.Uint64
-	errs             atomic.Uint64
-	lastOK           atomic.Int64
-	pendingCount     atomic.Int64
-	openPosCount     atomic.Int64
-	oldestPendingAge atomic.Int64
+	cfg               Config
+	rpc               RPCClient
+	ora               OracleClient
+	tx                Broadcaster
+	mu                sync.RWMutex
+	backoffUntil      map[string]time.Time
+	lastFundingAt     map[string]time.Time
+	failBackoff       time.Duration
+	marketFailBackoff time.Duration
+	cycles            atomic.Uint64
+	execs             atomic.Uint64
+	liqs              atomic.Uint64
+	cancs             atomic.Uint64
+	fundingSettled    atomic.Uint64
+	rebalances        atomic.Uint64
+	lpExecs           atomic.Uint64
+	lpCancs           atomic.Uint64
+	errs              atomic.Uint64
+	lastOK            atomic.Int64
+	pendingCount      atomic.Int64
+	pendingLPCount    atomic.Int64
+	openPosCount      atomic.Int64
+	oldestPendingAge  atomic.Int64
 }
 
 func NewService(cfg Config, rpc RPCClient, ora OracleClient, tx Broadcaster) *Service {
 	if cfg.PollInterval <= 0 {
 		cfg.PollInterval = 2 * time.Second
 	}
+	mktBackoff := cfg.MarketFailBackoff
+	if mktBackoff <= 0 {
+		mktBackoff = defaultMarketFailBackoff
+	}
 	return &Service{
-		cfg:          cfg,
-		rpc:          rpc,
-		ora:          ora,
-		tx:           tx,
-		backoffUntil: make(map[string]time.Time),
-		failBackoff:  defaultFailBackoff,
+		cfg:               cfg,
+		rpc:               rpc,
+		ora:               ora,
+		tx:                tx,
+		backoffUntil:      make(map[string]time.Time),
+		lastFundingAt:     make(map[string]time.Time),
+		failBackoff:       defaultFailBackoff,
+		marketFailBackoff: mktBackoff,
 	}
 }
 
@@ -196,6 +233,10 @@ func (s *Service) inBackoff(key string, now time.Time) bool {
 }
 
 func (s *Service) recordFailure(key string, now time.Time) {
+	s.recordFailureWith(key, now, s.failBackoff)
+}
+
+func (s *Service) recordFailureWith(key string, now time.Time, d time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.backoffUntil == nil {
@@ -208,11 +249,26 @@ func (s *Service) recordFailure(key string, now time.Time) {
 			}
 		}
 	}
-	d := s.failBackoff
 	if d <= 0 {
 		d = defaultFailBackoff
 	}
 	s.backoffUntil[key] = now.Add(d)
+}
+
+func parseBatchExecutedCount(out string) uint64 {
+	trimmed := strings.TrimSpace(out)
+	if trimmed == "" || strings.HasPrefix(trimmed, "dry-run:") {
+		return 0
+	}
+	m := batchExecTupleRe.FindStringSubmatch(trimmed)
+	if len(m) < 2 {
+		return 0
+	}
+	v, err := strconv.ParseUint(m[1], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return v
 }
 
 func (s *Service) clearFailure(key string) {
@@ -340,7 +396,9 @@ func (s *Service) StepOnce(ctx context.Context) error {
 	}
 
 	var vaultCfg struct {
-		UgnotFactorBps uint64 `json:"ugnot_factor_bps"`
+		UgnotFactorBps       uint64 `json:"ugnot_factor_bps"`
+		TreasuryUgnot        uint64 `json:"treasury_ugnot"`
+		RebalanceDiscountBps uint64 `json:"rebalance_discount_bps"`
 	}
 	if err := s.rpc.QEvalJSON(ctx, s.cfg.VaultRealm+`.ExportVaultJSON("")`, &vaultCfg); err != nil {
 		log.Printf("keeper: ExportVaultJSON error (using default ugnot_factor_bps=8500): %v", err)
@@ -406,6 +464,12 @@ func (s *Service) StepOnce(ctx context.Context) error {
 				readyMarketByFeed[feedKey] = append(readyMarketByFeed[feedKey], ord)
 			}
 		} else {
+			if ord.ExpireTime > 0 && now > ord.ExpireTime {
+				continue
+			}
+			if st.BlockHeight < ord.CommitHeight+mkt.MinDelayBlocks {
+				continue
+			}
 			orderKey := "order:" + strconv.FormatUint(ord.OrderID, 10)
 			if s.inBackoff(orderKey, wallNow) {
 				continue
@@ -554,7 +618,7 @@ func (s *Service) StepOnce(ctx context.Context) error {
 			"",
 		); err != nil {
 			for _, id := range readyIDs {
-				s.recordFailure("order:"+id, wallNow)
+				s.recordFailureWith("order:"+id, wallNow, s.marketFailBackoff)
 			}
 			s.errs.Add(1)
 			log.Printf("keeper: ExecuteOrderBatch(market %s ids=[%s]) failed: %v", feedKey, csvIDs, err)
@@ -562,7 +626,7 @@ func (s *Service) StepOnce(ctx context.Context) error {
 			for _, id := range readyIDs {
 				s.clearFailure("order:" + id)
 			}
-			s.execs.Add(uint64(len(readyIDs)))
+			s.execs.Add(parseBatchExecutedCount(out))
 			log.Printf("keeper: ExecuteOrderBatch(market %s ids=[%s]) ok: %s", feedKey, csvIDs, out)
 		}
 	}
@@ -647,7 +711,7 @@ func (s *Service) StepOnce(ctx context.Context) error {
 			for _, id := range readyIDs {
 				s.clearFailure("order:" + id)
 			}
-			s.execs.Add(uint64(len(readyIDs)))
+			s.execs.Add(parseBatchExecutedCount(out))
 			log.Printf("keeper: ExecuteOrderBatch(cond %s ids=[%s]) ok: %s", feedKey, csvIDs, out)
 		}
 	}
@@ -771,8 +835,242 @@ func (s *Service) StepOnce(ctx context.Context) error {
 		}
 	}
 
+	// Process queued 2-phase commit-reveal LP requests
+	if st.LPMaxSettleWindowSec > 0 {
+		s.processLPRequests(ctx, st, mktsWrap.Markets, now, wallNow)
+	}
+
+	// Periodic SettleFunding on active markets with open OI
+	if s.cfg.FundingInterval > 0 {
+		for _, mkt := range mktsWrap.Markets {
+			if mkt.Paused || (mkt.LongSizeUSD == 0 && mkt.ShortSizeUSD == 0) {
+				continue
+			}
+			fKey := "funding:" + mkt.MarketID
+			if s.inBackoff(fKey, wallNow) {
+				continue
+			}
+			s.mu.RLock()
+			lastAt, seen := s.lastFundingAt[mkt.MarketID]
+			s.mu.RUnlock()
+			if seen && wallNow.Sub(lastAt) < s.cfg.FundingInterval {
+				continue
+			}
+			out, err := s.tx.Call(ctx, s.cfg.EngineRealm, "SettleFunding", []string{mkt.MarketID}, "")
+			if err != nil {
+				s.recordFailure(fKey, wallNow)
+				s.errs.Add(1)
+				log.Printf("keeper: SettleFunding(%s) failed: %v", mkt.MarketID, err)
+			} else {
+				s.clearFailure(fKey)
+				s.mu.Lock()
+				if s.lastFundingAt == nil {
+					s.lastFundingAt = make(map[string]time.Time)
+				}
+				s.lastFundingAt[mkt.MarketID] = wallNow
+				s.mu.Unlock()
+				s.fundingSettled.Add(1)
+				log.Printf("keeper: SettleFunding(%s) ok: %s", mkt.MarketID, out)
+			}
+		}
+	}
+
+	// Optional BuyTreasuryUgnot rebalance when seized ugnot exceeds configured threshold
+	if s.cfg.MinTreasuryRebalanceUgnot > 0 && vaultCfg.TreasuryUgnot >= s.cfg.MinTreasuryRebalanceUgnot {
+		const rebKey = "rebalance:ugnot"
+		if !s.inBackoff(rebKey, wallNow) {
+			gtk, err := getGnot()
+			if err != nil {
+				log.Printf("keeper: FetchLatest(GNOT/USD) error for treasury rebalance: %v", err)
+			} else if gnotPrice := gtk.EffectivePrice(); gnotPrice > 0 {
+				bpsScale := new(big.Int).SetUint64(mathfuzz.BpsScale)
+				discBps := mathfuzz.BpsScale
+				if vaultCfg.RebalanceDiscountBps < mathfuzz.BpsScale {
+					discBps = mathfuzz.BpsScale - vaultCfg.RebalanceDiscountBps
+				}
+				discPrice := ceilDivBig(new(big.Int).Mul(new(big.Int).SetUint64(gnotPrice), new(big.Int).SetUint64(discBps)), bpsScale)
+				if discPrice.Sign() > 0 {
+					denom := new(big.Int).Mul(new(big.Int).SetUint64(mathfuzz.TokenScale), big.NewInt(100))
+					ausdcBig := new(big.Int).Quo(new(big.Int).Mul(new(big.Int).SetUint64(vaultCfg.TreasuryUgnot), discPrice), denom)
+					if ausdcBig.Sign() > 0 && ausdcBig.IsUint64() {
+						ausdcIn := ausdcBig.Uint64()
+						usdIn := new(big.Int).Mul(ausdcBig, big.NewInt(100))
+						expUgnotBig := new(big.Int).Quo(new(big.Int).Mul(usdIn, new(big.Int).SetUint64(mathfuzz.TokenScale)), discPrice)
+						if expUgnotBig.IsUint64() {
+							expUgnot := expUgnotBig.Uint64()
+							if expUgnot > 0 && expUgnot <= vaultCfg.TreasuryUgnot {
+								slipBps := s.cfg.RebalanceSlippageBps
+								if slipBps == 0 {
+									slipBps = 50
+								}
+								if slipBps >= mathfuzz.BpsScale {
+									slipBps = mathfuzz.BpsScale - 1
+								}
+								minUgnotBig := new(big.Int).Quo(
+									new(big.Int).Mul(expUgnotBig, new(big.Int).SetUint64(mathfuzz.BpsScale-slipBps)),
+									bpsScale,
+								)
+								minUgnotOut := uint64(1)
+								if minUgnotBig.Sign() > 0 && minUgnotBig.IsUint64() {
+									minUgnotOut = minUgnotBig.Uint64()
+								}
+								out, callErr := s.tx.Call(
+									ctx,
+									s.cfg.VaultRealm,
+									"BuyTreasuryUgnot",
+									[]string{
+										strconv.FormatUint(ausdcIn, 10),
+										strconv.FormatUint(minUgnotOut, 10),
+										gtk.PackedObservations,
+									},
+									"",
+								)
+								if callErr != nil {
+									s.recordFailure(rebKey, wallNow)
+									s.errs.Add(1)
+									log.Printf("keeper: BuyTreasuryUgnot(ausdc=%d min=%d) failed: %v", ausdcIn, minUgnotOut, callErr)
+								} else {
+									s.clearFailure(rebKey)
+									s.rebalances.Add(1)
+									log.Printf("keeper: BuyTreasuryUgnot(ausdc=%d min=%d) ok: %s", ausdcIn, minUgnotOut, out)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
 	s.lastOK.Store(time.Now().Unix())
 	return nil
+}
+
+func (s *Service) processLPRequests(ctx context.Context, st ChainState, markets []Market, now int64, wallNow time.Time) {
+	var lpWrap struct {
+		Requests []LPRequest `json:"requests"`
+	}
+	if err := s.rpc.QEvalJSON(ctx, fmt.Sprintf("%s.ExportPendingLPRequestsJSON(0,100)", s.cfg.EngineRealm), &lpWrap); err != nil {
+		s.errs.Add(1)
+		log.Printf("keeper: ExportPendingLPRequestsJSON failed: %v", err)
+		return
+	}
+	s.pendingLPCount.Store(int64(len(lpWrap.Requests)))
+	if len(lpWrap.Requests) == 0 {
+		return
+	}
+
+	feedSet := make(map[string]struct{})
+	var activeRatios []Market
+	for _, mkt := range markets {
+		if mkt.LongSizeUSD == 0 && mkt.ShortSizeUSD == 0 {
+			continue
+		}
+		feedSet[mkt.FeedID] = struct{}{}
+		if mkt.IsRatioMarket() {
+			feedSet[mkt.QuoteFeedID] = struct{}{}
+			activeRatios = append(activeRatios, mkt)
+		}
+	}
+	feedIDs := make([]string, 0, len(feedSet))
+	for fid := range feedSet {
+		feedIDs = append(feedIDs, fid)
+	}
+	sort.Strings(feedIDs)
+
+	maxTickOff := st.LPMaxTickOffsetSec
+	if maxTickOff <= 0 {
+		maxTickOff = 10
+	}
+
+	type lpWinKey struct {
+		feedID     string
+		commitTime int64
+	}
+	type lpWinRes struct {
+		tick oracle.Tick
+		err  error
+	}
+	tickWinCache := make(map[lpWinKey]lpWinRes)
+	getWinTick := func(fid string, commitTime int64) (oracle.Tick, error) {
+		k := lpWinKey{feedID: fid, commitTime: commitTime}
+		if res, ok := tickWinCache[k]; ok {
+			return res.tick, res.err
+		}
+		tk, err := s.ora.FetchTickAfter(ctx, fid, commitTime+1, commitTime+maxTickOff)
+		tickWinCache[k] = lpWinRes{tick: tk, err: err}
+		return tk, err
+	}
+
+	for _, req := range lpWrap.Requests {
+		idStr := strconv.FormatUint(req.RequestID, 10)
+		if now > req.CommitTime+st.LPMaxSettleWindowSec {
+			cancKey := "lpcancel:" + idStr
+			if s.inBackoff(cancKey, wallNow) {
+				continue
+			}
+			out, err := s.tx.Call(ctx, s.cfg.EngineRealm, "CancelExpiredLPRequest", []string{idStr}, "")
+			if err != nil {
+				s.recordFailure(cancKey, wallNow)
+				s.errs.Add(1)
+				log.Printf("keeper: CancelExpiredLPRequest #%d failed: %v", req.RequestID, err)
+			} else {
+				s.clearFailure(cancKey)
+				s.lpCancs.Add(1)
+				log.Printf("keeper: CancelExpiredLPRequest #%d ok: %s", req.RequestID, out)
+			}
+			continue
+		}
+
+		if st.BlockHeight < req.CommitHeight+st.LPMinDelayBlocks {
+			continue
+		}
+		execKey := "lpexec:" + idStr
+		if s.inBackoff(execKey, wallNow) {
+			continue
+		}
+
+		ticksByFeed := make(map[string]oracle.Tick, len(feedIDs))
+		lines := make([]string, 0, len(feedIDs))
+		ready := true
+		for _, fid := range feedIDs {
+			tk, err := getWinTick(fid, req.CommitTime)
+			if err != nil {
+				log.Printf("keeper: FetchTickAfter(%s, commit=%d) for LP req #%d skipped: %v", fid, req.CommitTime, req.RequestID, err)
+				ready = false
+				break
+			}
+			ticksByFeed[fid] = tk
+			lines = append(lines, fid+"|"+tk.PackedObservations)
+		}
+		if !ready {
+			continue
+		}
+		for _, rm := range activeRatios {
+			baseTk := ticksByFeed[rm.FeedID]
+			quoteTk := ticksByFeed[rm.QuoteFeedID]
+			if !withinLegSkew(baseTk.Timestamp, quoteTk.Timestamp, rm.MaxLegSkewSec) {
+				log.Printf("keeper: LP req #%d skipped due to ratio leg skew %s", req.RequestID, rm.MarketID)
+				ready = false
+				break
+			}
+		}
+		if !ready {
+			continue
+		}
+
+		packedBatch := strings.Join(lines, "\n")
+		out, err := s.tx.Call(ctx, s.cfg.EngineRealm, "ExecuteLPRequest", []string{idStr, packedBatch}, "")
+		if err != nil {
+			s.recordFailureWith(execKey, wallNow, s.marketFailBackoff)
+			s.errs.Add(1)
+			log.Printf("keeper: ExecuteLPRequest #%d failed: %v", req.RequestID, err)
+		} else {
+			s.clearFailure(execKey)
+			s.lpExecs.Add(1)
+			log.Printf("keeper: ExecuteLPRequest #%d ok: %s", req.RequestID, out)
+		}
+	}
 }
 
 func checkTrigger(ord Order, markPrice uint64) bool {
@@ -781,7 +1079,8 @@ func checkTrigger(ord Order, markPrice uint64) bool {
 	}
 	switch ord.OrderType {
 	case "LIMIT":
-		if ord.Side == "LONG" {
+		isBuy := (ord.Side == "LONG") != ord.ReduceOnly
+		if isBuy {
 			return markPrice <= ord.TriggerPrice
 		}
 		return markPrice >= ord.TriggerPrice
@@ -940,9 +1239,14 @@ func (s *Service) Handler() http.Handler {
 			"executed":               s.execs.Load(),
 			"liquidated":             s.liqs.Load(),
 			"cancelled":              s.cancs.Load(),
+			"funding_settled":        s.fundingSettled.Load(),
+			"rebalances":             s.rebalances.Load(),
+			"lp_executed":            s.lpExecs.Load(),
+			"lp_cancelled":           s.lpCancs.Load(),
 			"errors":                 s.errs.Load(),
 			"last_ok_ts":             s.lastOK.Load(),
 			"pending_orders":         s.pendingCount.Load(),
+			"pending_lp_requests":    s.pendingLPCount.Load(),
 			"open_positions":         s.openPosCount.Load(),
 			"oldest_pending_age_sec": s.oldestPendingAge.Load(),
 			"engine":                 s.cfg.EngineRealm,
@@ -955,13 +1259,18 @@ func (s *Service) Handler() http.Handler {
 				"astroperp_keeper_executed_orders_total %d\n"+
 				"astroperp_keeper_liquidations_total %d\n"+
 				"astroperp_keeper_cancelled_orders_total %d\n"+
+				"astroperp_keeper_funding_settled_total %d\n"+
+				"astroperp_keeper_treasury_rebalances_total %d\n"+
+				"astroperp_keeper_lp_executed_total %d\n"+
+				"astroperp_keeper_lp_cancelled_total %d\n"+
 				"astroperp_keeper_errors_total %d\n"+
 				"astroperp_keeper_last_ok_timestamp %d\n"+
 				"astroperp_keeper_pending_orders %d\n"+
+				"astroperp_keeper_pending_lp_requests %d\n"+
 				"astroperp_keeper_open_positions %d\n"+
 				"astroperp_keeper_oldest_pending_age_seconds %d\n",
-			s.cycles.Load(), s.execs.Load(), s.liqs.Load(), s.cancs.Load(), s.errs.Load(), s.lastOK.Load(),
-			s.pendingCount.Load(), s.openPosCount.Load(), s.oldestPendingAge.Load(),
+			s.cycles.Load(), s.execs.Load(), s.liqs.Load(), s.cancs.Load(), s.fundingSettled.Load(), s.rebalances.Load(), s.lpExecs.Load(), s.lpCancs.Load(), s.errs.Load(), s.lastOK.Load(),
+			s.pendingCount.Load(), s.pendingLPCount.Load(), s.openPosCount.Load(), s.oldestPendingAge.Load(),
 		)
 	})
 	return mux

@@ -538,10 +538,10 @@ if ($Bootstrap) {
         }
     }
     $markets = @(
-        @("BTC-USD",  "BTC/USD",  "250000", "150", "6",  "50",  "5000000000000000", "10000", "3000", "40000000000000", "40000000000000", "1000000000", "1", "25", "180"),
-        @("ETH-USD",  "ETH/USD",  "200000", "200", "6",  "50",  "3000000000000000", "10000", "3000", "35000000000000", "35000000000000", "1000000000", "1", "25", "180"),
-        @("ATOM-USD", "ATOM/USD", "100000", "400", "8",  "100", "500000000000000",  "15000", "4000", "20000000000000", "20000000000000", "1000000000", "1", "25", "180"),
-        @("GNOT-USD", "GNOT/USD", "50000",  "800", "10", "150", "100000000000000",  "20000", "5000", "10000000000000", "10000000000000", "1000000000", "1", "25", "180")
+        @("BTC-USD",  "BTC/USD",  "250000", "150", "6",  "50",  "800000000000000", "10000", "3000", "40000000000000", "40000000000000", "1000000000", "1", "6", "45"),
+        @("ETH-USD",  "ETH/USD",  "200000", "200", "6",  "50",  "500000000000000", "10000", "3000", "35000000000000", "35000000000000", "1000000000", "1", "6", "45"),
+        @("ATOM-USD", "ATOM/USD", "100000", "400", "8",  "100", "150000000000000", "15000", "4000", "20000000000000", "20000000000000", "1000000000", "1", "6", "45"),
+        @("GNOT-USD", "GNOT/USD", "50000",  "800", "10", "150", "50000000000000",  "20000", "5000", "10000000000000", "10000000000000", "1000000000", "1", "6", "45")
     )
     foreach ($m in $markets) {
         if ($existingMarketIds -contains $m[0]) {
@@ -556,9 +556,9 @@ if ($Bootstrap) {
     if ($isV2Vault) {
         Write-Host "=== Bootstrapping Engine v2 modules (Ratio, Skew Incentives, Soft Liq, Two-Tranche) ===" -ForegroundColor Cyan
         $ratioMarkets = @(
-            @("ETH-BTC",   "ETH/USD",  "BTC/USD",  "30", "200000", "200", "6",  "50",  "2000000000000000", "10000", "3000", "25000000000000", "25000000000000", "1000000000", "1", "25", "180"),
-            @("GNOT-ATOM", "GNOT/USD", "ATOM/USD", "30", "50000",  "800", "10", "150", "100000000000000",  "15000", "4000", "10000000000000", "10000000000000", "1000000000", "1", "25", "180"),
-            @("BTC-GNOT",  "BTC/USD",  "GNOT/USD", "30", "50000",  "800", "10", "150", "200000000000000",  "15000", "4000", "10000000000000", "10000000000000", "1000000000", "1", "25", "180")
+            @("ETH-BTC",   "ETH/USD",  "BTC/USD",  "3", "200000", "200", "6",  "50",  "400000000000000", "10000", "3000", "25000000000000", "25000000000000", "1000000000", "1", "6", "45"),
+            @("GNOT-ATOM", "GNOT/USD", "ATOM/USD", "3", "50000",  "800", "10", "150", "50000000000000",  "15000", "4000", "10000000000000", "10000000000000", "1000000000", "1", "6", "45"),
+            @("BTC-GNOT",  "BTC/USD",  "GNOT/USD", "3", "50000",  "800", "10", "150", "75000000000000",  "15000", "4000", "10000000000000", "10000000000000", "1000000000", "1", "6", "45")
         )
         $ratioAdded = $false
         foreach ($rm in $ratioMarkets) {
@@ -586,7 +586,7 @@ if ($Bootstrap) {
         foreach ($mid in $allMarketIds) {
             $curMkt = $mktMap[$mid]
             if ([int64](Get-JsonProp $curMkt "loss_rebate_bps" 0) -eq 0) {
-                Invoke-RealmCall -PkgPath $EnginePath -Func "SetSkewIncentives" -CallArgs @($mid, "10000", "2", "2000", "60", "2000")
+                Invoke-RealmCall -PkgPath $EnginePath -Func "SetSkewIncentives" -CallArgs @($mid, "5000", "0", "2000", "300", "1000")
             } else {
                 Write-Host "[SKIP] Skew incentives already configured: $mid" -ForegroundColor Yellow
             }
@@ -608,6 +608,29 @@ if ($Bootstrap) {
             } else {
                 Write-Host "[SKIP] Soft partial liquidation already configured: $($sc[0])" -ForegroundColor Yellow
             }
+        }
+
+        Write-Host "=== Configuring P2 Commercial Growth modules (CoW Guard, ugnot Caps, RFQ, Reserve) ===" -ForegroundColor Cyan
+        foreach ($mid in $allMarketIds) {
+            $curMkt = $mktMap[$mid]
+            if ($null -ne $curMkt) {
+                if ($null -ne $curMkt.PSObject.Properties["cow_trader_window_sec"] -and [int64](Get-JsonProp $curMkt "cow_trader_window_sec" 0) -eq 0) {
+                    Invoke-RealmCall -PkgPath $EnginePath -Func "SetCowDiscountGuard" -CallArgs @($mid, "3600", "25000000000000", "30", "120", "120")
+                }
+                if ($null -ne $curMkt.PSObject.Properties["max_ugnot_long_oi_usd"] -and [int64](Get-JsonProp $curMkt "max_ugnot_long_oi_usd" 0) -eq 0) {
+                    $maxLongCap  = [int64]([decimal](Get-JsonProp $curMkt "max_long_oi_usd" 0) / 4)
+                    $maxShortCap = [int64]([decimal](Get-JsonProp $curMkt "max_short_oi_usd" 0) / 4)
+                    if ($maxLongCap -gt 0 -and $maxShortCap -gt 0) {
+                        Invoke-RealmCall -PkgPath $EnginePath -Func "SetMarketUgnotOICaps" -CallArgs @($mid, "$maxLongCap", "$maxShortCap")
+                    }
+                }
+            }
+        }
+        if ($null -ne $vaultState.PSObject.Properties["max_ugnot_oi_bps"] -and [int64](Get-JsonProp $vaultState "max_ugnot_oi_bps" 0) -eq 0) {
+            Invoke-RealmCall -PkgPath $VaultPath -Func "SetUgnotRiskConfig" -CallArgs @("2000", "10000000000", "250000000000")
+        }
+        if ($null -ne $engineState.PSObject.Properties["rfq_enabled"] -and -not [bool]$engineState.rfq_enabled) {
+            Invoke-RealmCall -PkgPath $EnginePath -Func "SetRFQConfig" -CallArgs @("true", "2", "1", "100")
         }
     }
 
@@ -647,6 +670,21 @@ if ($Bootstrap) {
             Invoke-RealmCall -PkgPath $VaultPath -Func "SeedLossRebate" -CallArgs @("5000000000")
         } else {
             Write-Host "[SKIP] Skew Loss Rebate Pool already seeded (loss_rebate_ausdc=$rebatePool)" -ForegroundColor Yellow
+        }
+
+        if ($null -ne $vaultState.PSObject.Properties["ugnot_reserve_ausdc"]) {
+            $ugnotReserve = [int64](Get-JsonProp $vaultState "ugnot_reserve_ausdc" 0)
+            if ($ugnotReserve -lt 1000000000) {
+                Invoke-RealmCall -PkgPath $AusdcPath -Func "AdminMint"        -CallArgs @($DeployerAddr, "5000000000")
+                Invoke-RealmCall -PkgPath $AusdcPath -Func "Approve"          -CallArgs @($VaultAddr, "5000000000")
+                Invoke-RealmCall -PkgPath $VaultPath -Func "SeedUgnotReserve" -CallArgs @("5000000000")
+            } else {
+                Write-Host "[SKIP] ugnot Reserve already seeded (ugnot_reserve_ausdc=$ugnotReserve)" -ForegroundColor Yellow
+            }
+        }
+
+        if ($null -ne $engineState.PSObject.Properties["lp_commit_required"] -and -not [bool]$engineState.lp_commit_required) {
+            Invoke-RealmCall -PkgPath $EnginePath -Func "SetLPQueueConfig" -CallArgs @("true", "1", "6", "45")
         }
     }
 

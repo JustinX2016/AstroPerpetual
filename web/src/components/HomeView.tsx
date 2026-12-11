@@ -25,6 +25,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
 import { useI18n } from "../lib/i18n";
 import {
+  computeEffectiveTrancheShareBps,
   deriveMarketTick,
   deriveMarketTickHistory,
   filterContinuousTicks,
@@ -33,6 +34,7 @@ import {
   formatToken6,
   formatUsd8,
   isRatioMarket,
+  toSafeBigInt,
 } from "../lib/perpMath";
 import { safeHttpUrl } from "../lib/url";
 import type {
@@ -144,6 +146,7 @@ export function HomeView({
   }, []);
 
   const isV2Engine = engineState?.total_cow_matched_usd !== undefined;
+  const isV3Engine = engineState?.lp_commit_required !== undefined;
   const gnowebBase = network.gnowebUrl.trim().replace(/\/+$/, "");
   const stripGnoDomain = (pkg: string) => pkg.replace(/^gno\.land/, "");
   const safeFaucetUrl = safeHttpUrl(network.faucetUrl);
@@ -200,17 +203,27 @@ export function HomeView({
   const seniorPct = totalPoolAusdc > 0 ? Math.max(0, Math.min(100, (seniorPoolAusdc / totalPoolAusdc) * 100)) : 0;
   const juniorPct = totalPoolAusdc > 0 ? Math.max(0, 100 - seniorPct) : 100;
   const minJuniorPct = (vaultState?.min_junior_ratio_bps ?? 2000) / 100;
-  const seniorFeePct = ((vaultState?.senior_fee_share_bps ?? 3000) / 100).toFixed(0);
-  const juniorFeePct = ((10_000 - (vaultState?.senior_fee_share_bps ?? 3000)) / 100).toFixed(0);
-  const seniorGainPct = ((vaultState?.senior_pnl_gain_share_bps ?? 2000) / 100).toFixed(0);
-  const juniorGainPct = ((10_000 - (vaultState?.senior_pnl_gain_share_bps ?? 2000)) / 100).toFixed(0);
+  const seniorFeeWeightBps = vaultState?.senior_fee_share_bps ?? 5000;
+  const seniorGainWeightBps = vaultState?.senior_pnl_gain_share_bps ?? 3000;
+  const feeEff = computeEffectiveTrancheShareBps({
+    seniorPool: toSafeBigInt(Math.round(seniorPoolAusdc)),
+    juniorPool: toSafeBigInt(Math.round(juniorPoolAusdc)),
+    seniorWeightBps: toSafeBigInt(seniorFeeWeightBps),
+    minJuniorRatioBps: toSafeBigInt(vaultState?.min_junior_ratio_bps ?? 2000),
+    hasSenior: (vaultState?.salp_total_supply ?? 0) > 0,
+    hasJunior: (vaultState?.alp_total_supply ?? 0) > 0,
+  });
+  const seniorFeeMult = (seniorFeeWeightBps / 10_000).toFixed(1);
+  const seniorGainMult = (seniorGainWeightBps / 10_000).toFixed(1);
+  const juniorFeePct = (feeEff.juniorEffBps / 100).toFixed(0);
+  const seniorFeePct = (feeEff.seniorEffBps / 100).toFixed(0);
 
-  // Interactive Calculator figures (deterministic from Engine v2 default BTC-USD parameters)
+  // Interactive Calculator figures (deterministic from Engine v3 BTC-USD parameters)
   const calcFlatOpen = (calcNotional * 6) / 10_000;
   const calcGrossWin = calcNotional * 0.2;
   const calcGrossLoss = calcNotional * 0.1;
-  const calcPnlShareClose = calcScenario === "win" ? calcGrossWin * 0.15 : 0;
   const calcFlatTotal = calcFlatOpen * 2;
+  const calcPnlShareClose = calcScenario === "win" ? Math.max(calcFlatTotal, calcGrossWin * 0.15) : 0;
   const calcCowTotal = calcFlatTotal * 0.5;
   const calcMakerRebate = (calcNotional * 2) / 10_000;
   const calcLossRebate = calcGrossLoss * 0.2;
@@ -261,7 +274,7 @@ export function HomeView({
     },
     {
       icon: Sparkles,
-      tag: "0% Taker · +2 bps Maker · 20% Pool",
+      tag: "0% Open Fee · +2 bps · 300s",
       title: mh.bentoSkewTitle,
       body: mh.bentoSkewDesc,
     },
@@ -286,13 +299,13 @@ export function HomeView({
       name: "engine",
       path: network.engineRealm,
       addr: engineState?.self_address,
-      role: "CoW batch netting, Ratio Perps, PNL_SHARE, Skew Rebate & Soft Partial Liquidation",
+      role: "CoW anti-wash auctions, Ratio Perps, PNL_SHARE, 2-Phase LP Queue & Ed25519 RFQ",
     },
     {
       name: "lp_vault",
       path: network.vaultRealm,
       addr: vaultState?.self_address,
-      role: "Two-Tranche Senior/Junior (sALP/ALP) custody, Rebate Pool, InsuranceFund & PoR",
+      role: "TVL-weighted Senior/Junior (sALP/ALP), ugnot Reserve, Claim Queue & PoR",
     },
     {
       name: "oracle_adapter",
@@ -817,8 +830,8 @@ export function HomeView({
             </div>
             <div className="home-table-foot mono">
               <span>
-                Timing bounds: Min Delay 1 block (~3.6s) · Max Tick Offset 25s · Settle Window 180s · Min Order
-                $10 · Exec Bounty 0.10 GNOT
+                Timing bounds: Min Delay 1 block (~3.6s) · Causal Tick ≤6s (≤10s) · Settle Window 45s · Min Order
+                $10 · Exec Bounty {(engineState?.min_exec_fee_ugnot ?? 1_200_000) / 1e6} GNOT
               </span>
             </div>
           </div>
@@ -920,8 +933,8 @@ export function HomeView({
                   </strong>
                   <span className="text-secondary">
                     {calcScenario === "win"
-                      ? `15% · $${calcGrossWin.toLocaleString("en-US")} (≥60s)`
-                      : "$0.00 (≥60s)"}
+                      ? `15% (min 12 bp) · $${calcGrossWin.toLocaleString("en-US")} (≥300s)`
+                      : "$0.00 (≥300s)"}
                   </span>
                 </div>
 
@@ -930,7 +943,7 @@ export function HomeView({
                   <strong className="mono" style={{ color: "var(--cyan)" }}>
                     +${calcMakerRebate.toFixed(2)}{" "}
                     <span className="text-secondary">
-                      {calcScenario === "loss" ? `+ $${calcLossRebate.toFixed(2)}` : "+2 bps"}
+                      {calcScenario === "loss" ? `+ $${calcLossRebate.toFixed(2)}` : "+2 bps open"}
                     </span>
                   </strong>
                   <span className="text-secondary">{mh.calcRebateDesc}</span>
@@ -946,7 +959,7 @@ export function HomeView({
                 {vaultState ? `${formatToken6(vaultState.loss_rebate_ausdc ?? 0)} aUSDC` : "—"}
               </div>
               <p className="text-secondary" style={{ margin: 0, fontSize: 12 }}>
-                <strong>{((vaultState?.loss_rebate_share_bps ?? 1000) / 100).toFixed(0)}%</strong> aUSDC fees +{" "}
+                <strong>{((vaultState?.loss_rebate_share_bps ?? 500) / 100).toFixed(1)}%</strong> aUSDC fees +{" "}
                 <strong>20%</strong> funding
               </p>
               <button
@@ -1095,13 +1108,13 @@ export function HomeView({
                 <span className="home-icon-box">
                   <Zap size={15} />
                 </span>
-                <span className="mono home-bento-tag">-50% Fee Discount · Uniform Batch Clear</span>
+                <span className="mono home-bento-tag">-50% Anti-Wash Cap · Batch Netting</span>
               </div>
               <h3>{mh.bentoCowTitle}</h3>
               <p>{mh.bentoCowDesc}</p>
               <div className="hv2-micro-diagram mono">
                 <span className="pos-long">LONG Batch</span>
-                <span className="text-muted">⇄ CoW (-50%) ⇄</span>
+                <span className="text-muted">⇄ CoW (-50% · $250K/h) ⇄</span>
                 <span className="pos-short">SHORT Batch</span>
               </div>
             </SpotlightCard>
@@ -1111,13 +1124,13 @@ export function HomeView({
                 <span className="home-icon-box" style={{ borderColor: "rgba(16,185,129,0.4)", color: "#34d399" }}>
                   <Percent size={15} />
                 </span>
-                <span className="mono home-bento-tag">$0 Open · 15% Win Share · 60s Guard</span>
+                <span className="mono home-bento-tag">$0 Open · 15% Win (Flat Floor) · 300s</span>
               </div>
               <h3>{mh.bentoPnlTitle}</h3>
               <p>{mh.bentoPnlDesc}</p>
               <div className="hv2-micro-diagram mono">
                 <span className="pos-long">$0.00 Entry</span>
-                <span className="text-muted">→ +PnL: 15% · -PnL: $0.00</span>
+                <span className="text-muted">→ +PnL: 15% · -PnL ≥300s: $0</span>
               </div>
             </SpotlightCard>
           </div>
@@ -1138,6 +1151,44 @@ export function HomeView({
                 </SpotlightCard>
               );
             })}
+          </div>
+
+          <div className="hv2-bento-sub" style={{ marginTop: 10 }}>
+            <SpotlightCard className="home-bento-card" delay={0.18}>
+              <div className="home-bento-head">
+                <span className="home-icon-box"><Lock size={15} /></span>
+                <span className="mono home-bento-tag">≥1 blk · ≤6s Causal Tick · 45s Win</span>
+              </div>
+              <h3>2-Phase Commit–Reveal LP Queue</h3>
+              <p>Eliminates toxic LP front-running on deposits and redemptions via RequestLPDeposit / RequestLPWithdraw with post-commit oracle settlement.</p>
+            </SpotlightCard>
+
+            <SpotlightCard className="home-bento-card" delay={0.22}>
+              <div className="home-bento-head">
+                <span className="home-icon-box"><Terminal size={15} /></span>
+                <span className="mono home-bento-tag">Ed25519 · 0% Skew · 2 bp Taker</span>
+              </div>
+              <h3>Signed Off-Chain RFQ Execution</h3>
+              <p>Atomic FillRFQQuote settles ASTROPERP_RFQ_V1 maker quotes inside a ±1.00% oracle collar with zero net skew impact and solvency checks.</p>
+            </SpotlightCard>
+
+            <SpotlightCard className="home-bento-card" delay={0.26}>
+              <div className="home-bento-head">
+                <span className="home-icon-box"><ShieldCheck size={15} /></span>
+                <span className="mono home-bento-tag">5K/10K Target · 20% Global Cap</span>
+              </div>
+              <h3>Isolated ugnot Collateral Buffer</h3>
+              <p>Dedicated ugnotReserveAusdc absorbs GNOT-margined trader profits ahead of LP &amp; Insurance, guarded by per-market &amp; 250K GNOT treasury caps.</p>
+            </SpotlightCard>
+
+            <SpotlightCard className="home-bento-card" delay={0.3}>
+              <div className="home-bento-head">
+                <span className="home-icon-box"><Layers size={15} /></span>
+                <span className="mono home-bento-tag">55% LP · 25% Treas · 15% Ins · 5% Reb</span>
+              </div>
+              <h3>Recapitalization &amp; Claim Queue</h3>
+              <p>TVL-weighted Senior/Junior fee splits linearly throttle toward 100% Junior near cushion floor, with prioritized unpaid profit claim settlement.</p>
+            </SpotlightCard>
           </div>
         </section>
 
@@ -1176,7 +1227,7 @@ export function HomeView({
               <div className="hv2-tranche-mini is-junior">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                   <strong>{mh.vaultJuniorTitle}</strong>
-                  <span className="v2-pill pnl">{juniorFeePct}% / {juniorGainPct}%</span>
+                  <span className="v2-pill pnl">1.0x Weight · {juniorFeePct}% Eff.</span>
                 </div>
                 <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
                   {formatToken6(juniorPoolAusdc, 2)} aUSDC
@@ -1189,7 +1240,7 @@ export function HomeView({
               <div className="hv2-tranche-mini is-senior">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                   <strong>{mh.vaultSeniorTitle}</strong>
-                  <span className="v2-pill cow">{seniorFeePct}% / {seniorGainPct}%</span>
+                  <span className="v2-pill cow">{seniorFeeMult}x/{seniorGainMult}x · {seniorFeePct}% Eff.</span>
                 </div>
                 <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
                   {formatToken6(seniorPoolAusdc, 2)} aUSDC
@@ -1287,7 +1338,7 @@ export function HomeView({
                   <tr>
                     <th>{mh.compCap}</th>
                     <th className="home-compare-col" style={{ color: "var(--brand-tint)" }}>
-                      AstroPerp Engine v2 (Onyx)
+                      AstroPerp Engine v3 (Onyx)
                     </th>
                     <th>{mh.compLegacy}</th>
                     <th>{mh.compCex}</th>
@@ -1353,9 +1404,9 @@ export function HomeView({
                 <div className="home-stack-layer">
                   <span className="badge-soft badge-long">Execution</span>
                   <div>
-                    <strong>engine Realm (Engine v2)</strong>
+                    <strong>engine Realm (AstroPerp v3)</strong>
                     <span className="text-secondary">
-                      CoW netting, Ratio Perps, PNL_SHARE, Skew Rebates &amp; Soft Partial Liq
+                      CoW anti-wash netting, Ratio Perps, PNL_SHARE, 2-Phase LP Queue &amp; Ed25519 RFQ
                     </span>
                   </div>
                 </div>
@@ -1367,15 +1418,15 @@ export function HomeView({
                   <div>
                     <strong>lp_vault Realm (Two-Tranche)</strong>
                     <span className="text-secondary">
-                      Senior sALP + Junior ALP custody, Loss Rebate Pool &amp; InsuranceFund
+                      TVL-weighted Senior/Junior custody, ugnot Reserve, Claim Queue &amp; InsuranceFund
                     </span>
                   </div>
                 </div>
               </div>
 
               <div className="home-chip-strip mono">
-                <span>p/astroperp_v2/&#123;fp, ledger, types, math&#125;</span>
-                <span>offchain/&#123;keeper, indexer, solvency&#125;</span>
+                <span>p/astroperp_v3/&#123;fp, ledger, types, math&#125;</span>
+                <span>offchain/&#123;keeper, indexer, solvency, rfq-quoter&#125;</span>
                 <span>@astroperp/sdk</span>
               </div>
             </div>
@@ -1387,7 +1438,9 @@ export function HomeView({
                 <Terminal size={14} color="var(--brand-tint)" />
                 <strong>{mh.realmsTitle} ({network.chainId})</strong>
               </div>
-              <span className="badge-soft badge-long">{isV2Engine ? "ENGINE V2 LIVE" : "ACTIVE"}</span>
+              <span className="badge-soft badge-long">
+                {isV3Engine ? "ENGINE V3 LIVE" : isV2Engine ? "ENGINE V2 LIVE" : "ACTIVE"}
+              </span>
             </div>
 
             <div className="card-panel-body">
@@ -1620,8 +1673,8 @@ export function HomeView({
                 {account ? <Check size={12} /> : <Lock size={12} />} {mh.ctaStep1}
               </span>
               <span>→</span>
-              <span className={ugnotBalance >= 100_000 ? "pos-long" : ""}>
-                {ugnotBalance >= 100_000 ? <Check size={12} /> : null} {mh.ctaStep2}
+              <span className={ugnotBalance >= 1_200_000 ? "pos-long" : ""}>
+                {ugnotBalance >= 1_200_000 ? <Check size={12} /> : null} {mh.ctaStep2}
               </span>
               <span>→</span>
               <span className={ausdcBalance > 0 ? "pos-long" : ""}>
@@ -1658,7 +1711,7 @@ export function HomeView({
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <AstroLogo size={17} />
                 <strong style={{ fontSize: 15 }}>AstroPerp</strong>
-                <span className="brand-tag is-v2">v2</span>
+                <span className="brand-tag is-v2">v3</span>
               </div>
               <p className="text-secondary" style={{ margin: 0, fontSize: 12, lineHeight: 1.55 }}>
                 {mh.footerTagline}
@@ -1695,7 +1748,7 @@ export function HomeView({
               <button type="button" onClick={onOpenOnboarding}>{mh.footerFaucetGuide}</button>
               {safeEngineGnowebUrl && (
                 <a href={safeEngineGnowebUrl} target="_blank" rel="noopener noreferrer">
-                  Engine v2 gnoweb ↗
+                  Engine v3 gnoweb ↗
                 </a>
               )}
               {safeVaultGnowebUrl && (

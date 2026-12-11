@@ -84,15 +84,19 @@ func trySoftPartialLiquidate(
 	if !ok {
 		return false
 	}
+	sliceFundOwed, sliceBorrowOwed, aOk := computeSliceAccrual(rec, pos, closeUSD, closeBase)
+	if !aOk {
+		return false
+	}
 	sliceNotional, ok := fp.MulDiv64Ceil(closeBase, feedPD.Price, fp.PriceScale)
 	if !ok {
 		return false
 	}
-	preFeePnL, ok := sliceGrossPnL.Sub(eval.FundingOwed)
+	pnlExclFee, ok := sliceGrossPnL.Sub(sliceFundOwed)
 	if !ok {
 		return false
 	}
-	preFeePnL, ok = preFeePnL.Sub(types_v2.I128FromUint64(eval.BorrowOwed))
+	preFeePnL, ok := pnlExclFee.Sub(types_v2.I128FromUint64(sliceBorrowOwed))
 	if !ok {
 		return false
 	}
@@ -100,8 +104,12 @@ func trySoftPartialLiquidate(
 	if !ok {
 		return false
 	}
-	sliceNetPnL, ok := preFeePnL.Sub(types_v2.I128FromUint64(sliceCloseFeeUSD))
+	totalSliceFeeUSD, ok := addU64(sliceBorrowOwed, sliceCloseFeeUSD)
 	if !ok {
+		return false
+	}
+	sliceNetPnL, ok := preFeePnL.Sub(types_v2.I128FromUint64(sliceCloseFeeUSD))
+	if !ok || !sliceNetPnL.IsNeg() {
 		return false
 	}
 	bonusUSD, ok := fp.MulDiv64Ceil(closeUSD, rec.cfg.SoftLiqBonusBps, fp.BpsScale)
@@ -110,33 +118,26 @@ func trySoftPartialLiquidate(
 	}
 
 	var lossTokens, bonusTokens uint64
+	if sliceNetPnL.Mag.Hi != 0 {
+		return false
+	}
 	if pos.CollateralDenom == types.CollateralAUSDC {
 		bonusTokens, ok = fp.Usd8ToTokens6Ceil(bonusUSD)
 		if !ok {
 			return false
 		}
-		if sliceNetPnL.IsNeg() {
-			if sliceNetPnL.Mag.Hi != 0 {
-				return false
-			}
-			lossTokens, ok = fp.Usd8ToTokens6Ceil(sliceNetPnL.Mag.Lo)
-			if !ok {
-				return false
-			}
+		lossTokens, ok = fp.Usd8ToTokens6Ceil(sliceNetPnL.Mag.Lo)
+		if !ok {
+			return false
 		}
 	} else {
 		bonusTokens, ok = math.UsdToCollateralCeil(types.CollateralUGNOT, bonusUSD, gnotPriceUSD)
 		if !ok {
 			return false
 		}
-		if sliceNetPnL.IsNeg() {
-			if sliceNetPnL.Mag.Hi != 0 {
-				return false
-			}
-			lossTokens, ok = math.UsdToCollateralCeil(types.CollateralUGNOT, sliceNetPnL.Mag.Lo, gnotPriceUSD)
-			if !ok {
-				return false
-			}
+		lossTokens, ok = math.UsdToCollateralCeil(types.CollateralUGNOT, sliceNetPnL.Mag.Lo, gnotPriceUSD)
+		if !ok {
+			return false
 		}
 	}
 	if lossTokens > ^uint64(0)-bonusTokens {
@@ -151,12 +152,15 @@ func trySoftPartialLiquidate(
 	remPos.CollateralAmt = pos.CollateralAmt - totalDebit
 	remPos.SizeUSD = pos.SizeUSD - closeUSD
 	remPos.SizeBase = pos.SizeBase - closeBase
-	if pos.Side == types.SideLong {
-		remPos.EntryFundingCum = rec.state.CumFundingLong
-		remPos.EntryBorrowCum = rec.state.CumBorrowLong
-	} else {
-		remPos.EntryFundingCum = rec.state.CumFundingShort
-		remPos.EntryBorrowCum = rec.state.CumBorrowShort
+	if pos.SizeUSD > 0 {
+		if feeDrop, fOk := fp.MulDiv64Ceil(pos.OpenFeesPaidUSD, closeUSD, pos.SizeUSD); fOk {
+			remPos.OpenFeesPaidUSD = subSat64(pos.OpenFeesPaidUSD, feeDrop)
+		} else {
+			remPos.OpenFeesPaidUSD = 0
+		}
+		if rebDrop, rOk := fp.MulDiv64Floor(pos.MakerRebatesUSD, closeUSD, pos.SizeUSD); rOk {
+			remPos.MakerRebatesUSD = subSat64(pos.MakerRebatesUSD, rebDrop)
+		}
 	}
 	remPos.LastUpdatedTime = now
 	remPos.LastUpdatedBlock = height
@@ -167,19 +171,13 @@ func trySoftPartialLiquidate(
 	}
 
 	if pos.CollateralDenom == types.CollateralAUSDC {
-		lp_vault.SettlePnLAusdc(cross(cur), pos.Trader, totalDebit, sliceNetPnL, true, bonusTokens, keeper)
+		lp_vault.SettlePnLAusdcWithFee(cross(cur), pos.Trader, totalDebit, pnlExclFee, totalSliceFeeUSD, true, bonusTokens, keeper)
 	} else {
-		lp_vault.SettlePnLUgnot(cross(cur), pos.Trader, totalDebit, sliceNetPnL, gnotPriceUSD, true, bonusTokens, keeper)
+		lp_vault.SettlePnLUgnotWithFee(cross(cur), pos.Trader, totalDebit, pnlExclFee, totalSliceFeeUSD, gnotPriceUSD, true, bonusTokens, keeper)
 	}
 
 	*pos = remPos
-	if pos.Side == types.SideLong {
-		rec.state.LongSizeUSD -= closeUSD
-		rec.state.LongSizeBase -= closeBase
-	} else {
-		rec.state.ShortSizeUSD -= closeUSD
-		rec.state.ShortSizeBase -= closeBase
-	}
+	subMarketOI(rec, pos.Side == types.SideLong, pos.CollateralDenom, closeUSD, closeBase)
 	rec.state.TotalSoftLiqCount = satAdd64(rec.state.TotalSoftLiqCount, 1)
 	rec.state.TotalSoftLiqClosedUSD = satAdd64(rec.state.TotalSoftLiqClosedUSD, closeUSD)
 

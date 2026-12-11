@@ -353,13 +353,19 @@ export function StatusView({
           <div className="card-panel">
             <div className="pane-bar">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <strong style={{ fontSize: 12 }}>Engine v2 Module Telemetry</strong>
+                <strong style={{ fontSize: 12 }}>
+                  {engineState?.lp_commit_required !== undefined ? "AstroPerp v3 Module Telemetry" : "Engine v2 Module Telemetry"}
+                </strong>
                 <span className={`v2-pill ${engineState?.total_cow_matched_usd !== undefined ? "v2" : "v1"}`}>
-                  {engineState?.total_cow_matched_usd !== undefined ? "Engine v2" : "Engine v1 (Live)"}
+                  {engineState?.lp_commit_required !== undefined
+                    ? "Engine v3 Live"
+                    : engineState?.total_cow_matched_usd !== undefined
+                      ? "Engine v2"
+                      : "Engine v1 (Live)"}
                 </span>
               </div>
               <span className="mono text-muted" style={{ fontSize: 11 }}>
-                CoW · PnL-Share · Skew Rebate · Soft Liq · Two-Tranche Vault
+                CoW · PnL-Share · Soft Liq · 2-Phase LP Queue · RFQ · ugnot Isolation
               </span>
             </div>
             <div className="card-panel-body">
@@ -443,6 +449,40 @@ export function StatusView({
                       : "Single-tranche v1 ALP"}
                   </span>
                 </div>
+
+                {engineState?.lp_commit_required !== undefined && (
+                  <>
+                    <div className="v2-telemetry-item">
+                      <span className="stat-label">2-Phase LP Queue</span>
+                      <strong className="mono">
+                        {engineState.pending_lp_request_count ?? 0} Pending
+                      </strong>
+                      <span className="text-muted">
+                        ≥{engineState.lp_min_delay_blocks ?? 1} blk · ≤{engineState.lp_max_tick_offset_sec ?? 6}s · {engineState.lp_max_settle_window_sec ?? 45}s win
+                      </span>
+                    </div>
+
+                    <div className="v2-telemetry-item">
+                      <span className="stat-label">Signed RFQ (ASTROPERP_RFQ_V1)</span>
+                      <strong className="mono">
+                        {engineState.total_rfq_volume_usd !== undefined ? formatCompactUsd8(engineState.total_rfq_volume_usd) : "$0"}
+                      </strong>
+                      <span className="text-muted">
+                        {engineState.rfq_enabled ? `Live (${engineState.rfq_taker_fee_bps ?? 2}/${engineState.rfq_maker_fee_bps ?? 1} bp · ${engineState.total_rfq_count ?? 0} fills)` : "RFQ Paused"}
+                      </span>
+                    </div>
+
+                    <div className="v2-telemetry-item">
+                      <span className="stat-label">ugnot Isolated Reserve &amp; OI</span>
+                      <strong className="mono">
+                        {formatToken6(vaultState?.ugnot_reserve_ausdc ?? engineState.ugnot_reserve_ausdc ?? 0, 0)} aUSDC
+                      </strong>
+                      <span className="text-muted">
+                        OI {formatCompactUsd8(engineState.total_ugnot_oi_usd ?? 0)} · Cap {(engineState.max_ugnot_oi_bps ?? 2000) / 100}% LP
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </div>

@@ -2419,6 +2419,12 @@ table.data-table.home-compare-table td:nth-child(2) {
   box-shadow: 0 0 14px rgba(8, 71, 247, 0.36);
 }
 
+.ticket-mode-pill.is-rfq {
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.34) 0%, rgba(8, 71, 247, 0.42) 100%);
+  border-color: rgba(34, 211, 238, 0.55);
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.25);
+}
+
 .pct-chip:disabled {
   opacity: 0.35;
   cursor: not-allowed;
@@ -5190,5 +5196,127 @@ table.data-table.home-compare-table td:nth-child(2) {
   .lang-nav-menu {
     right: auto;
     left: 0;
+  }
+}
+
+/* ============================================================================
+   AstroPerp v3: RFQ Ticket, Dual Utilization, Fee Waterfall & ugnot Risk Cards
+   ============================================================================ */
+.rfq-quote-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(34, 211, 238, 0.26);
+  background: linear-gradient(155deg, rgba(34, 211, 238, 0.08), rgba(8, 71, 247, 0.05));
+}
+
+.rfq-quote-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rfq-quote-price {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.rfq-ttl-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.rfq-ttl-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--cyan), var(--brand-light));
+  transition: width 250ms linear;
+}
+
+.rfq-paste-box {
+  width: 100%;
+  min-height: 76px;
+  padding: 8px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.45;
+  resize: vertical;
+  outline: none;
+}
+
+.rfq-paste-box:focus {
+  border-color: var(--cyan);
+}
+
+.fee-waterfall-bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  gap: 1px;
+}
+
+.fee-waterfall-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fee-waterfall-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 11.5px;
+}
+
+.dual-util-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ugnot-risk-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.unpaid-claim-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(12, 14, 20, 0.92));
+}
+
+@media (max-width: 720px) {
+  .fee-waterfall-legend,
+  .ugnot-risk-grid {
+    grid-template-columns: 1fr;
   }
 }

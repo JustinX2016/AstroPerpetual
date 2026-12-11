@@ -8,6 +8,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/astroperpetual/offchain/pkg/oracle"
 )
@@ -497,5 +498,310 @@ func TestKeeperPaginationNoHOLBlockingNegCacheAndBackoff(t *testing.T) {
 	}
 	if tx.calls != 1 {
 		t.Fatalf("expected order #2 to stay in backoff on second cycle, got %d calls", tx.calls)
+	}
+}
+
+func TestCheckTriggerLimitReduceOnly(t *testing.T) {
+	longClose := Order{OrderType: "LIMIT", Side: "LONG", ReduceOnly: true, TriggerPrice: 50_000_00000000}
+	if checkTrigger(longClose, 49_999_00000000) {
+		t.Fatal("reduce-only LONG limit must not trigger below triggerPrice")
+	}
+	if !checkTrigger(longClose, 50_000_00000000) {
+		t.Fatal("reduce-only LONG limit must trigger at markPrice >= triggerPrice")
+	}
+
+	shortClose := Order{OrderType: "LIMIT", Side: "SHORT", ReduceOnly: true, TriggerPrice: 50_000_00000000}
+	if checkTrigger(shortClose, 50_001_00000000) {
+		t.Fatal("reduce-only SHORT limit must not trigger above triggerPrice")
+	}
+	if !checkTrigger(shortClose, 50_000_00000000) {
+		t.Fatal("reduce-only SHORT limit must trigger at markPrice <= triggerPrice")
+	}
+}
+
+func TestConditionalLimitRespectsDelayAndExpiry(t *testing.T) {
+	rpc := &mockRPC{
+		state: ChainState{BlockHeight: 100, BlockTime: 1700000200},
+		markets: []Market{{
+			MarketID:       "BTC-USD",
+			FeedID:         "BTC/USD",
+			MaintMarginBps: 150,
+			TakerFeeBps:    6,
+			MinDelayBlocks: 2,
+			MaxTickOffset:  25,
+			MaxSettleWin:   180,
+		}},
+		orders: []Order{
+			// Delay not elapsed: CommitHeight(99) + MinDelayBlocks(2) = 101 > 100
+			{OrderID: 1, MarketID: "BTC-USD", Side: "LONG", OrderType: "LIMIT", CollateralDenom: "ausdc", TriggerPrice: 51_000_00000000, CommitHeight: 99, CommitTime: 1700000195},
+			// Delay elapsed (90 + 2 <= 100), but expired (ExpireTime 1700000150 < 1700000200)
+			{OrderID: 2, MarketID: "BTC-USD", Side: "LONG", OrderType: "LIMIT", CollateralDenom: "ausdc", TriggerPrice: 51_000_00000000, CommitHeight: 90, CommitTime: 1700000100, ExpireTime: 1700000150},
+			// Eligible triggerable limit order
+			{OrderID: 3, MarketID: "BTC-USD", Side: "LONG", OrderType: "LIMIT", CollateralDenom: "ausdc", TriggerPrice: 51_000_00000000, CommitHeight: 95, CommitTime: 1700000180, ExpireTime: 1700000500},
+		},
+	}
+	ora := &mockOracle{ticks: map[string]oracle.Tick{
+		"BTC/USD": {FeedID: "BTC/USD", MarkPrice: 50_000_00000000, Timestamp: 1700000199, QuorumMet: true, PackedObservations: "obs-btc"},
+	}}
+	tx := &mockBroadcaster{}
+	svc := NewService(Config{EngineRealm: "gno.land/r/astroperp/engine", VaultRealm: "gno.land/r/astroperp/lp_vault"}, rpc, ora, tx)
+	if err := svc.StepOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(tx.calls) != 1 || tx.calls[0].fn != "ExecuteOrderBatch" || len(tx.calls[0].args) < 2 || tx.calls[0].args[1] != "3" {
+		t.Fatalf("expected only eligible conditional order #3 in single ExecuteOrderBatch (skipping #1 delay and #2 expired), got calls=%+v", tx.calls)
+	}
+}
+
+type failingMarketBroadcaster struct {
+	errToReturn error
+	retOut      string
+	calls       int
+}
+
+func (b *failingMarketBroadcaster) Call(_ context.Context, _, fn string, _ []string, _ string) (string, error) {
+	b.calls++
+	if fn == "ExecuteOrderBatch" && b.errToReturn != nil {
+		return "", b.errToReturn
+	}
+	return b.retOut, nil
+}
+
+func TestMarketFailBackoffAndParseBatchExecutedCount(t *testing.T) {
+	if got := parseBatchExecutedCount("(1 int,2 int)"); got != 1 {
+		t.Fatalf("expected 1 from tuple, got %d", got)
+	}
+	if got := parseBatchExecutedCount("dry-run:r/engine.ExecuteOrderBatch(4 args)"); got != 0 {
+		t.Fatalf("expected 0 for dry-run, got %d", got)
+	}
+	if got := parseBatchExecutedCount("ok"); got != 0 {
+		t.Fatalf("expected 0 for ok, got %d", got)
+	}
+
+	defaultSvc := NewService(Config{}, &mockRPC{}, &mockOracle{}, &mockBroadcaster{})
+	if defaultSvc.marketFailBackoff != defaultMarketFailBackoff {
+		t.Fatalf("expected defaultMarketFailBackoff 2s, got %v", defaultSvc.marketFailBackoff)
+	}
+
+	rpc := &mockRPC{
+		state: ChainState{BlockHeight: 110, BlockTime: 1700000200},
+		markets: []Market{{
+			MarketID: "BTC-USD", FeedID: "BTC/USD", MaintMarginBps: 150, TakerFeeBps: 6,
+			MinDelayBlocks: 1, MaxTickOffset: 25, MaxSettleWin: 180,
+		}},
+		orders: []Order{{
+			OrderID: 7, MarketID: "BTC-USD", Side: "LONG", OrderType: "MARKET", CollateralDenom: "ausdc",
+			CommitHeight: 108, CommitTime: 1700000180,
+		}},
+	}
+	ora := &mockOracle{ticks: map[string]oracle.Tick{
+		"BTC/USD": {FeedID: "BTC/USD", MarkPrice: 50_000_00000000, Timestamp: 1700000185, QuorumMet: true, PackedObservations: "obs-btc"},
+	}}
+	tx := &failingMarketBroadcaster{errToReturn: errors.New("mempool error"), retOut: "(2 int,0 int)"}
+	svc := NewService(Config{
+		EngineRealm:       "gno.land/r/astroperp/engine",
+		VaultRealm:        "gno.land/r/astroperp/lp_vault",
+		MarketFailBackoff: 60 * time.Millisecond,
+	}, rpc, ora, tx)
+
+	// 1st failure puts order:7 into 60ms backoff (not 15s default)
+	if err := svc.StepOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if tx.calls != 1 {
+		t.Fatalf("expected 1 call on failure, got %d", tx.calls)
+	}
+	// Immediate 2nd cycle stays backed off
+	if err := svc.StepOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if tx.calls != 1 {
+		t.Fatalf("expected immediate retry to skip backed-off order:7, got %d calls", tx.calls)
+	}
+
+	// Wait 80ms (> 60ms MarketFailBackoff, well under 15s default) and succeed returning (2 int,0 int)
+	time.Sleep(80 * time.Millisecond)
+	tx.errToReturn = nil
+	if err := svc.StepOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if tx.calls != 2 {
+		t.Fatalf("expected retry after 60ms MarketFailBackoff, got %d calls", tx.calls)
+	}
+	if svc.execs.Load() != 2 {
+		t.Fatalf("expected execs incremented by 2 from '(2 int,0 int)', got %d", svc.execs.Load())
+	}
+}
+
+type rebalanceRPC struct {
+	state         ChainState
+	markets       []Market
+	treasuryUgnot uint64
+}
+
+func (r *rebalanceRPC) QEvalJSON(_ context.Context, expr string, dst any) error {
+	var raw []byte
+	switch {
+	case strings.Contains(expr, "ExportStateJSON"):
+		raw, _ = json.Marshal(r.state)
+	case strings.Contains(expr, "ExportMarketsJSON"):
+		raw, _ = json.Marshal(map[string]any{"markets": r.markets})
+	case strings.Contains(expr, "ExportPendingOrdersJSON"):
+		raw = []byte(`{"orders":[]}`)
+	case strings.Contains(expr, "ExportAllOpenPositionsJSON"):
+		raw = []byte(`{"positions":[]}`)
+	case strings.Contains(expr, "ExportVaultJSON"):
+		raw = []byte(fmt.Sprintf(`{"ugnot_factor_bps":8500,"treasury_ugnot":%d,"rebalance_discount_bps":50}`, r.treasuryUgnot))
+	}
+	return json.Unmarshal(raw, dst)
+}
+
+func TestStepOncePeriodicFundingAndTreasuryRebalance(t *testing.T) {
+	rpc := &rebalanceRPC{
+		state: ChainState{BlockHeight: 150, BlockTime: 1700000500},
+		markets: []Market{
+			{MarketID: "BTC-USD", FeedID: "BTC/USD", LongSizeUSD: 50_000_00000000, MaxTickOffset: 25, MaxSettleWin: 180},
+			{MarketID: "ETH-USD", FeedID: "ETH/USD", LongSizeUSD: 0, ShortSizeUSD: 0, MaxTickOffset: 25, MaxSettleWin: 180},
+		},
+		treasuryUgnot: 5_000_000,
+	}
+	ora := &mockOracle{ticks: map[string]oracle.Tick{
+		"GNOT/USD": {FeedID: "GNOT/USD", MarkPrice: 4_000_000, Timestamp: 1700000499, QuorumMet: true, PackedObservations: "obs-gnot"},
+	}}
+	tx := &mockBroadcaster{}
+	svc := NewService(Config{
+		EngineRealm:               "gno.land/r/astroperp/engine",
+		VaultRealm:                "gno.land/r/astroperp/lp_vault",
+		FundingInterval:           time.Hour,
+		MinTreasuryRebalanceUgnot: 1_000_000,
+		RebalanceSlippageBps:      50,
+	}, rpc, ora, tx)
+
+	if err := svc.StepOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if svc.fundingSettled.Load() != 1 {
+		t.Fatalf("expected 1 SettleFunding call on active BTC-USD, got %d", svc.fundingSettled.Load())
+	}
+	if svc.rebalances.Load() != 1 {
+		t.Fatalf("expected 1 BuyTreasuryUgnot call, got %d", svc.rebalances.Load())
+	}
+
+	var sawFundingBTC, sawBuyTreasury bool
+	for _, c := range tx.calls {
+		if c.fn == "SettleFunding" && len(c.args) == 1 && c.args[0] == "BTC-USD" {
+			sawFundingBTC = true
+		}
+		if c.fn == "SettleFunding" && len(c.args) == 1 && c.args[0] == "ETH-USD" {
+			t.Fatal("must not call SettleFunding on flat market ETH-USD")
+		}
+		if c.fn == "BuyTreasuryUgnot" && len(c.args) == 3 && c.args[2] == "obs-gnot" {
+			sawBuyTreasury = true
+		}
+	}
+	if !sawFundingBTC || !sawBuyTreasury {
+		t.Fatalf("missing expected funding or rebalance call: %+v", tx.calls)
+	}
+
+	// Immediate 2nd StepOnce skips SettleFunding within FundingInterval
+	rpc.treasuryUgnot = 0
+	if err := svc.StepOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if svc.fundingSettled.Load() != 1 {
+		t.Fatalf("expected SettleFunding skipped within FundingInterval, got %d", svc.fundingSettled.Load())
+	}
+}
+
+type lpQueueRPC struct {
+	state      ChainState
+	markets    []Market
+	lpRequests []LPRequest
+}
+
+func (r *lpQueueRPC) QEvalJSON(_ context.Context, expr string, dst any) error {
+	var raw []byte
+	switch {
+	case strings.Contains(expr, "ExportStateJSON"):
+		raw, _ = json.Marshal(r.state)
+	case strings.Contains(expr, "ExportMarketsJSON"):
+		raw, _ = json.Marshal(map[string]any{"markets": r.markets})
+	case strings.Contains(expr, "ExportPendingOrdersJSON"):
+		raw = []byte(`{"orders":[]}`)
+	case strings.Contains(expr, "ExportAllOpenPositionsJSON"):
+		raw = []byte(`{"positions":[]}`)
+	case strings.Contains(expr, "ExportPendingLPRequestsJSON"):
+		raw, _ = json.Marshal(map[string]any{"requests": r.lpRequests})
+	case strings.Contains(expr, "ExportVaultJSON"):
+		raw = []byte(`{"ugnot_factor_bps":8500}`)
+	}
+	return json.Unmarshal(raw, dst)
+}
+
+type lpWindowOracle struct {
+	calls []string
+}
+
+func (o *lpWindowOracle) FetchTickAfter(_ context.Context, feedID string, afterTs, maxTs int64) (oracle.Tick, error) {
+	o.calls = append(o.calls, fmt.Sprintf("%s:%d:%d", feedID, afterTs, maxTs))
+	return oracle.Tick{
+		FeedID:             feedID,
+		MarkPrice:          50_000_00000000,
+		Timestamp:          afterTs,
+		QuorumMet:          true,
+		PackedObservations: "obs-" + feedID,
+	}, nil
+}
+
+func (o *lpWindowOracle) FetchLatest(_ context.Context, feedID string) (oracle.Tick, error) {
+	return oracle.Tick{FeedID: feedID, MarkPrice: 50_000_00000000, Timestamp: 1700000500, QuorumMet: true, PackedObservations: "obs-latest"}, nil
+}
+
+func TestStepOnceProcessesAndCancelsLPRequests(t *testing.T) {
+	rpc := &lpQueueRPC{
+		state: ChainState{
+			BlockHeight:          205,
+			BlockTime:            1700000500,
+			LPMinDelayBlocks:     2,
+			LPMaxTickOffsetSec:   6,
+			LPMaxSettleWindowSec: 45,
+		},
+		markets: []Market{
+			{MarketID: "BTC-USD", FeedID: "BTC/USD", LongSizeUSD: 10_000_00000000, MaxTickOffset: 6, MaxSettleWin: 45},
+			{MarketID: "ETH-USD", FeedID: "ETH/USD", LongSizeUSD: 0, ShortSizeUSD: 0, MaxTickOffset: 6, MaxSettleWin: 45},
+		},
+		lpRequests: []LPRequest{
+			// #1: min delay not met (CommitHeight 204 + 2 = 206 > 205) -> skipped
+			{RequestID: 1, Action: "DEPOSIT", Tranche: "JUNIOR", Amount: 1_000_000, CommitHeight: 204, CommitTime: 1700000490},
+			// #2: expired (CommitTime 1700000400 + 45 < 1700000500) -> CancelExpiredLPRequest
+			{RequestID: 2, Action: "DEPOSIT", Tranche: "SENIOR", Amount: 2_000_000, CommitHeight: 190, CommitTime: 1700000400},
+			// #3: ready (CommitHeight 200 + 2 <= 205, CommitTime 1700000480 + 45 >= 1700000500) -> ExecuteLPRequest
+			{RequestID: 3, Action: "WITHDRAW", Tranche: "JUNIOR", Amount: 500_000, CommitHeight: 200, CommitTime: 1700000480},
+		},
+	}
+	ora := &lpWindowOracle{}
+	tx := &mockBroadcaster{}
+	svc := NewService(Config{
+		EngineRealm: "gno.land/r/astroperp/engine",
+		VaultRealm:  "gno.land/r/astroperp/lp_vault",
+	}, rpc, ora, tx)
+
+	if err := svc.StepOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if svc.lpCancs.Load() != 1 || svc.lpExecs.Load() != 1 || svc.pendingLPCount.Load() != 3 {
+		t.Fatalf("unexpected LP queue counters: execs=%d cancs=%d pending=%d", svc.lpExecs.Load(), svc.lpCancs.Load(), svc.pendingLPCount.Load())
+	}
+	if len(tx.calls) != 2 {
+		t.Fatalf("expected 2 LP tx calls, got %+v", tx.calls)
+	}
+	if tx.calls[0].fn != "CancelExpiredLPRequest" || len(tx.calls[0].args) != 1 || tx.calls[0].args[0] != "2" {
+		t.Fatalf("unexpected cancel call: %+v", tx.calls[0])
+	}
+	if tx.calls[1].fn != "ExecuteLPRequest" || len(tx.calls[1].args) != 2 || tx.calls[1].args[0] != "3" || tx.calls[1].args[1] != "BTC/USD|obs-BTC/USD" {
+		t.Fatalf("unexpected execute call: %+v", tx.calls[1])
+	}
+	if len(ora.calls) != 1 || ora.calls[0] != "BTC/USD:1700000481:1700000486" {
+		t.Fatalf("expected post-commit FetchTickAfter [481..486] for active BTC/USD only, got %v", ora.calls)
 	}
 }

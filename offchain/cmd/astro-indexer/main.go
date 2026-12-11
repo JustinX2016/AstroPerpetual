@@ -28,8 +28,8 @@ const defaultRPCCSV = "https://gno.rpc.testnet.cumulo.me:443,https://gnoland-tes
 
 func main() {
 	rpcCSV := flag.String("rpc", envOr("ASTROPERP_GNO_RPC", defaultRPCCSV), "Comma-separated Gno RPC endpoints")
-	engineRealm := flag.String("engine", envOr("ASTROPERP_ENGINE_REALM", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/engine"), "Engine realm path")
-	vaultRealm := flag.String("vault", envOr("ASTROPERP_VAULT_REALM", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/lp_vault"), "LP vault realm path")
+	engineRealm := flag.String("engine", envOr("ASTROPERP_ENGINE_REALM", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/engine"), "Engine realm path")
+	vaultRealm := flag.String("vault", envOr("ASTROPERP_VAULT_REALM", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/lp_vault"), "LP vault realm path")
 	boltURL := flag.String("bolt-url", envOr("ASTRO_BOLT_URL", "https://astro-oracle-six.vercel.app/api/bolt"), "AstroOracle Bolt URL")
 	aggURL := flag.String("agg-url", envOr("ASTRO_AGGREGATOR_URL", "https://astro-oracle-six.vercel.app/api/pull"), "AstroOracle Pull Aggregator URL")
 	dataDir := flag.String("data", envOr("ASTROPERP_DATA_DIR", "./data/indexer"), "Indexer store directory")

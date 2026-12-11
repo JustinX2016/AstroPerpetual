@@ -32,10 +32,10 @@ func main(cur realm) {
 		250_000, 150, 6, 50,
 		1_000_000*fp.UsdScale, 10_000, 3_000,
 		200_000*fp.UsdScale, 200_000*fp.UsdScale,
-		100*fp.UsdScale, 1, 25, 180,
+		100*fp.UsdScale, 1, 6, 180,
 	)
 	// C-1: direct origin call with sizeDeltaUSD = ^uint64(0)/2 + 1 must panic with ErrInvalidOrder.
-	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, (^uint64(0))/2+1, 0, 52_000*fp.PriceScale)
 }
 

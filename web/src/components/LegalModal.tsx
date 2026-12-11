@@ -94,7 +94,7 @@ export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalPro
               <p style={{ margin: 0 }} className="text-secondary">
                 <strong>2. Onyx Testnet Environment:</strong> All assets on {network.label} (<span className="mono">aUSDC</span>,{" "}
                 <span className="mono">GNOT</span>, <span className="mono">ALP</span>, and <span className="mono">sALP</span>)
-                are non-monetary testnet tokens used strictly for testing Engine v2 mechanics and carry no real-world value.
+                are non-monetary testnet tokens used strictly for testing AstroPerp v3 mechanics and carry no real-world value.
               </p>
               <p style={{ margin: 0 }} className="text-secondary">
                 <strong>3. Direct On-Chain Execution:</strong> Neither the web client nor any off-chain keeper takes custody
@@ -107,21 +107,21 @@ export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalPro
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <p style={{ margin: 0 }}>
                 <strong>1. Leverage &amp; Liquidation Risk:</strong> Perpetual futures involve up to 25x leverage. Even with
-                Engine v2 Soft Partial Liquidation (1.5x MMR trigger cutting 25% chunks), rapid adverse moves or gaps can still
+                Soft Partial Liquidation (1.5x MMR trigger cutting 25% chunks), rapid adverse moves or gaps can still
                 reach hard liquidation (2.0% MMR) and exhaust isolated position margin.
               </p>
               <p style={{ margin: 0 }} className="text-secondary">
-                <strong>2. 2-Phase Commit-Reveal Bounds:</strong> Market and conditional orders require at least 1 block (~3.6s)
-                before settlement, validate oracle proofs within a 25s max tick offset, and expire after 180s if unsettled.
+                <strong>2. 2-Phase Commit-Reveal Bounds:</strong> Market orders and LP vault queue requests require at least 1 block (~3.6s)
+                before settlement, enforce tight causal oracle ticks (≤6s; 10s ceiling), and expire after 45s if unsettled.
               </p>
               <p style={{ margin: 0 }} className="text-secondary">
                 <strong>3. Oracle &amp; Ratio Perp Assumptions:</strong> Execution depends on M-of-N Ed25519 AstroOracle v2
-                quorum proofs and bounded cross-leg skew on synthetic ratio markets (ETH-BTC, GNOT-ATOM, BTC-GNOT).
+                quorum proofs and bounded cross-leg skew (≤3s; 5s ceiling) on synthetic ratio markets (ETH-BTC, GNOT-ATOM, BTC-GNOT).
               </p>
               <p style={{ margin: 0 }} className="text-secondary">
-                <strong>4. Two-Tranche Vault Loss Waterfall:</strong> Depositing <span className="mono">ALP</span> (Junior)
-                earns 70% of fee splits and 80% of pool gains but absorbs net trader PnL drawdowns first before{" "}
-                <span className="mono">sALP</span> (Senior) principal is impacted.
+                <strong>4. Two-Tranche Vault Loss Waterfall:</strong> Depositing <span className="mono">ALP</span> (Junior, 1.0x weight)
+                absorbs net trader PnL drawdowns first while earning higher TVL-weighted fee/gain shares ahead of{" "}
+                <span className="mono">sALP</span> (Senior, 0.5x fee / 0.3x gain multiplier) principal.
               </p>
             </div>
           )}
@@ -136,8 +136,8 @@ export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalPro
                   background: "rgba(245, 158, 11, 0.08)",
                 }}
               >
-                <strong style={{ color: "var(--warn)" }}>Pre-Audit Testnet Disclosure:</strong> AstroPerp Engine v2
-                has passed internal Gno unit tests, Go math fuzz tests, and Onyx live integration checks, and{" "}
+                <strong style={{ color: "var(--warn)" }}>Pre-Audit Testnet Disclosure:</strong> AstroPerp v3
+                has passed internal Gno unit tests, Go math fuzz tests, security review passes, and Onyx live integration checks, and{" "}
                 <strong>has not yet undergone a third-party external security audit</strong>.
               </div>
               <p style={{ margin: 0 }} className="text-secondary">
@@ -153,7 +153,7 @@ export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalPro
                     rel="noopener noreferrer"
                     style={{ textDecoration: "none" }}
                   >
-                    <span>Inspect Engine v2 Realm</span>
+                    <span>Inspect Engine Realm</span>
                     <ExternalLink size={12} />
                   </a>
                 )}
@@ -176,7 +176,7 @@ export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalPro
 
         <div className="ap-modal-foot">
           <span className="mono text-muted" style={{ fontSize: 11 }}>
-            Chain {network.chainId} · AstroPerp Engine v2
+            Chain {network.chainId} · AstroPerp Engine v3
           </span>
           <button type="button" className="btn btn-primary" onClick={onClose}>
             {lt.understood}

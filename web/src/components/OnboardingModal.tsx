@@ -58,7 +58,7 @@ export function OnboardingModal({
   const hasAdena = typeof window !== "undefined" && Boolean((window as unknown as { adena?: unknown }).adena);
   const step1Done = hasAdena || Boolean(account);
   const step2Done = Boolean(account);
-  const step3Done = ugnotBalance >= 100_000;
+  const step3Done = ugnotBalance >= 1_200_000;
   const step4Done = ausdcBalance > 0 || hasTraded;
   const completedCount = [step1Done, step2Done, step3Done, step4Done].filter(Boolean).length;
 
@@ -147,7 +147,7 @@ export function OnboardingModal({
             <div className="onboard-step-copy">
               <strong>{t.step3Title}</strong>
               <span className="text-secondary">
-                <span className="mono">{formatToken6(ugnotBalance)} GNOT</span> · 0.10 GNOT keeper bounty
+                <span className="mono">{formatToken6(ugnotBalance)} GNOT</span> · 1.20 GNOT keeper bounty
               </span>
             </div>
             {safeFaucetUrl ? (

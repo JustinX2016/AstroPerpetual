@@ -66,6 +66,7 @@ export interface NetworkConfig {
   boltUrl: string;
   aggregatorUrl: string;
   indexerUrl: string;
+  rfqUrl?: string;
   engineRealm: string;
   vaultRealm: string;
   ausdcRealm: string;
@@ -137,6 +138,18 @@ export interface MarketInfo {
   soft_liq_bonus_bps?: number;
   total_soft_liq_count?: number;
   total_soft_liq_closed_usd?: number;
+  // Engine v3 / P2 Commercial Growth optional fields
+  cow_trader_window_sec?: number;
+  cow_trader_window_cap_usd?: number;
+  cow_trader_cooldown_sec?: number;
+  cow_flip_cooldown_sec?: number;
+  cow_pair_cooldown_sec?: number;
+  max_ugnot_long_oi_usd?: number;
+  max_ugnot_short_oi_usd?: number;
+  long_ugnot_size_usd?: number;
+  short_ugnot_size_usd?: number;
+  total_rfq_volume_usd?: number;
+  total_rfq_count?: number;
 }
 
 export interface PositionInfo {
@@ -156,6 +169,8 @@ export interface PositionInfo {
   pnl_share_bps?: number;
   opened_at_time?: number;
   skew_rebate_eligible?: boolean;
+  open_fees_paid_usd?: number;
+  maker_rebates_usd?: number;
 }
 
 export interface PendingOrderInfo {
@@ -227,6 +242,23 @@ export interface EngineState {
   senior_fee_share_bps?: number;
   senior_pnl_gain_share_bps?: number;
   min_junior_ratio_bps?: number;
+  // Engine v3 / P2 fields
+  total_ugnot_oi_usd?: number;
+  ugnot_reserve_ausdc?: number;
+  ugnot_reserve_target_ausdc?: number;
+  max_ugnot_oi_bps?: number;
+  max_treasury_ugnot?: number;
+  lp_commit_required?: boolean;
+  lp_min_delay_blocks?: number;
+  lp_max_tick_offset_sec?: number;
+  lp_max_settle_window_sec?: number;
+  pending_lp_request_count?: number;
+  rfq_enabled?: boolean;
+  rfq_taker_fee_bps?: number;
+  rfq_maker_fee_bps?: number;
+  rfq_max_oracle_dev_bps?: number;
+  total_rfq_volume_usd?: number;
+  total_rfq_count?: number;
 }
 
 export interface VaultState {
@@ -251,6 +283,8 @@ export interface VaultState {
   user_last_deposit: number;
   loss_rebate_ausdc?: number;
   loss_rebate_share_bps?: number;
+  protocol_fee_share_bps?: number;
+  insurance_share_bps?: number;
   salp_total_supply?: number;
   senior_pool_ausdc?: number;
   junior_pool_ausdc?: number;
@@ -260,6 +294,57 @@ export interface VaultState {
   senior_withdraw_cooldown_sec?: number;
   user_salp_balance?: number;
   user_senior_last_deposit?: number;
+  // P1 + P2 Vault fields
+  protocol_fees_ugnot?: number;
+  total_unpaid_claims_ausdc?: number;
+  claimable_ausdc?: number;
+  ugnot_reserve_ausdc?: number;
+  ugnot_reserve_target_ausdc?: number;
+  max_ugnot_oi_bps?: number;
+  max_treasury_ugnot?: number;
+  pending_lp_deposit_ausdc?: number;
+  pending_lp_shares_junior?: number;
+  pending_lp_shares_senior?: number;
+}
+
+export interface LPRequestInfo {
+  request_id: number;
+  provider: string;
+  action: "DEPOSIT" | "WITHDRAW";
+  tranche: VaultTranche;
+  amount: number;
+  min_out: number;
+  exec_fee_ugnot: number;
+  commit_height: number;
+  commit_time: number;
+  status: string;
+}
+
+export interface RfqQuotePayload {
+  signed?: boolean;
+  indicative?: boolean;
+  chain_id?: string;
+  engine_realm?: string;
+  market_id: string;
+  maker: string;
+  maker_is_buy: boolean;
+  maker_reduce_only: boolean;
+  maker_collateral_bps: number;
+  quote_price: number;
+  oracle_price?: number;
+  spread_bps?: number;
+  max_size_usd: number;
+  min_size_usd: number;
+  nonce: number;
+  expiry: number;
+  ttl_sec?: number;
+  bound_taker?: string;
+  digest_hex?: string;
+  sig_hex: string;
+  taker_fee_bps?: number;
+  maker_fee_bps?: number;
+  max_oracle_dev_bps?: number;
+  packed_feed_obs?: string;
 }
 
 export interface SolvencySnapshot {

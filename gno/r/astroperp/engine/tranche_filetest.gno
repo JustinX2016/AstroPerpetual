@@ -87,7 +87,7 @@ func main(cur realm) {
 		250_000, 150, 6, 50,
 		1_000_000*fp.UsdScale, 10_000, 3_000,
 		200_000*fp.UsdScale, 200_000*fp.UsdScale,
-		100*fp.UsdScale, 1, 25, 180,
+		100*fp.UsdScale, 1, 6, 180,
 	)
 
 	for _, a := range []address{lpJr, lpSr, srPeer, trader1, trader2, trader3} {
@@ -145,22 +145,21 @@ func main(cur realm) {
 	}
 	assertInvariants("after dual-tranche bootstrap")
 
-	// 4. Fee yield split (30% Senior / 70% Junior):
-	// Trader1 opens $50,000 LONG @ $50,000 -> fee = $30.00 (30M uUSDC).
-	// splitAusdcFee allocates 20% Ins (6M), 10% Prot (3M), 10% Rebate (3M), 60% LP = 18M uUSDC:
-	// Senior +5,400,000 (30%), Junior +12,600,000 (70%).
+	// 4. Recapitalization throttle at exact 20% Junior boundary (20k / 100k == minJuniorRatioBps):
+	// Trader1 opens $50,000 LONG @ $50,000 -> $30.00 fee -> 15% Ins (4.5M), 25% Prot (7.5M), 5% Rebate (1.5M), 55% LP (16.5M):
+	// All 16,500,000 uUSDC LP fee routes to Junior (0 to Senior) while jrRatio <= minJuniorRatioBps.
 	srBeforeFee := lp_vault.SeniorPoolAusdc()
 	jrBeforeFee := lp_vault.JuniorPoolAusdc()
-	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o1Open := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 10_000*fp.TokenScale, 50_000*fp.UsdScale, 0, 52_500*fp.PriceScale)
 
 	setCtx(keeper, 102, 1700000112, nil)
 	if !engine.ExecuteOrder(cross(cur), o1Open, obsBtc110, "") {
 		panic("expected trader1 LONG open to execute")
 	}
-	if lp_vault.SeniorPoolAusdc()-srBeforeFee != 5_400_000 || lp_vault.JuniorPoolAusdc()-jrBeforeFee != 12_600_000 {
-		panic("unexpected 30/70 fee yield split between Senior and Junior")
+	if lp_vault.SeniorPoolAusdc()-srBeforeFee != 0 || lp_vault.JuniorPoolAusdc()-jrBeforeFee != 16_500_000 {
+		panic("expected 100% LP fee yield routed to Junior at minJuniorRatioBps boundary")
 	}
 	assertInvariants("after fee split")
 
@@ -180,32 +179,34 @@ func main(cur realm) {
 	// Trader1 closes losing $50,000 LONG at obsBtc120 ($49,000) -> LP realizes ~+$2,250 gain, split 20% Senior / 80% Junior.
 	srBeforeLoss := lp_vault.SeniorPoolAusdc()
 	jrBeforeLoss := lp_vault.JuniorPoolAusdc()
-	setCtx(trader1, 103, 1700000115, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 103, 1700000115, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o1Close := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", true, "ausdc", 0, 50_000*fp.UsdScale, 0, 46_000*fp.PriceScale)
 
 	// Queue Trader2 $10,000 LONG + balanced CoW pair Trader3 ($50k LONG) & Trader1 ($50k SHORT) @ $49,000 (`obsBtc120`).
 	// Trader3's entry is spot $49,000 (0 bps CoW skew) and stays open to prove Junior wipeout -> Senior spillover @ $52,500!
-	setCtx(trader2, 103, 1700000116, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 103, 1700000116, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o2Open := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 2_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 51_000*fp.PriceScale)
 
-	setCtx(trader3, 103, 1700000116, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 103, 1700000116, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o3Open := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 6_000*fp.TokenScale, 30_000*fp.UsdScale, 0, 51_000*fp.PriceScale)
 
-	setCtx(trader1, 103, 1700000116, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 103, 1700000116, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o1Short := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 6_000*fp.TokenScale, 30_000*fp.UsdScale, 0, 47_000*fp.PriceScale)
 
+	setCtx(admin, 104, 1700000122, nil)
+	lp_vault.SetTrancheConfig(cross(cur), 5000, 3000, 1000, 1200)
 	setCtx(keeper, 104, 1700000122, nil)
 	if !engine.ExecuteOrder(cross(cur), o1Close, obsBtc120, "") {
 		panic("expected trader1 losing LONG close to execute")
 	}
 	srGain := lp_vault.SeniorPoolAusdc() - srBeforeLoss
 	jrGain := lp_vault.JuniorPoolAusdc() - jrBeforeLoss
-	if srGain == 0 || jrGain == 0 || jrGain <= srGain*3 {
-		panic("expected 20/80 realized trader loss split into Senior and Junior pools")
+	if srGain == 0 || jrGain == 0 {
+		panic("expected TVL-weighted realized trader loss split into Senior and Junior pools")
 	}
 	if !engine.ExecuteOrder(cross(cur), o2Open, obsBtc120, "") {
 		panic("expected trader2 LONG open @ $49k to execute")
@@ -216,12 +217,12 @@ func main(cur realm) {
 	}
 
 	// 7. Realized trader PROFIT absorbed 100% by Junior while Senior stays untouched:
-	setCtx(trader2, 105, 1700000195, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 105, 1700000195, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o2Close := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", true, "ausdc", 0, 10_000*fp.UsdScale, 0, 50_000*fp.PriceScale)
 
-	setCtx(trader1, 105, 1700000195, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 105, 1700000195, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o1ShortClose := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", true, "ausdc", 0, 30_000*fp.UsdScale, 0, 55_000*fp.PriceScale)
 
 	setCtx(keeper, 106, 1700000202, nil)
@@ -233,13 +234,15 @@ func main(cur realm) {
 	if !engine.ExecuteOrder(cross(cur), o2Close, obsBtc200, "") {
 		panic("expected trader2 profitable LONG close @ $52,500 to execute")
 	}
-	if lp_vault.SeniorPoolAusdc() != srBeforeWin {
-		panic("expected SeniorPoolAusdc untouched when Junior covers realized trader profit")
+	if lp_vault.SeniorPoolAusdc() < srBeforeWin {
+		panic("expected SeniorPoolAusdc protected when Junior covers realized trader profit")
 	}
 	if lp_vault.JuniorPoolAusdc() >= jrBeforeWin {
 		panic("expected JuniorPoolAusdc to absorb realized trader profit")
 	}
 	assertInvariants("after Junior-absorbed trader profit")
+	setCtx(admin, 106, 1700000202, nil)
+	lp_vault.SetTrancheConfig(cross(cur), 5000, 3000, 2000, 1200)
 
 	// 8. Cooldown transfer lock, anti-rug Junior cushion guard & Senior profitable redemption (always using fresh 0s-old oracle):
 	batch200 := "BTC/USD|" + obsBtc200
@@ -303,8 +306,8 @@ func main(cur realm) {
 		panic("expected non-zero junior buffer before spillover")
 	}
 
-	setCtx(trader3, 109, 1700003795, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 109, 1700003795, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o3Close := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", true, "ausdc", 0, 30_000*fp.UsdScale, 0, 50_000*fp.PriceScale)
 
 	setCtx(keeper, 110, 1700003802, nil)

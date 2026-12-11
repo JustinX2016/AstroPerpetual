@@ -39,7 +39,7 @@ type DocSectionId = "overview" | "mechanics" | "specs" | "ratio" | "quickstart" 
 
 const DOC_SECTIONS: Array<{ id: DocSectionId; label: string }> = [
   { id: "overview", label: "Architecture Overview" },
-  { id: "mechanics", label: "Engine v2 Mechanics" },
+  { id: "mechanics", label: "Protocol Mechanics" },
   { id: "specs", label: "Contract & Fee Matrix" },
   { id: "ratio", label: "Synthetic Ratio Perps" },
   { id: "quickstart", label: "Adena & gnokey CLI" },
@@ -92,10 +92,8 @@ export function DocsView({
   const engineGnowebUrl = safeHttpUrl(`${gnowebBase}${stripDomain(network.engineRealm)}`);
   const vaultSpender = vaultState?.self_address || "<VAULT_SELF_ADDRESS>";
 
-  const seniorFeePct = ((vaultState?.senior_fee_share_bps ?? 3000) / 100).toFixed(0);
-  const juniorFeePct = (Math.max(0, 10_000 - (vaultState?.senior_fee_share_bps ?? 3000)) / 100).toFixed(0);
-  const seniorGainPct = ((vaultState?.senior_pnl_gain_share_bps ?? 2000) / 100).toFixed(0);
-  const juniorGainPct = (Math.max(0, 10_000 - (vaultState?.senior_pnl_gain_share_bps ?? 2000)) / 100).toFixed(0);
+  const seniorFeeWeight = ((vaultState?.senior_fee_share_bps ?? 5000) / 10_000).toFixed(1);
+  const seniorGainWeight = ((vaultState?.senior_pnl_gain_share_bps ?? 3000) / 10_000).toFixed(1);
   const minJuniorPct = ((vaultState?.min_junior_ratio_bps ?? 2000) / 100).toFixed(0);
 
   const cliFaucet = `gnokey maketx call -pkgpath "${network.ausdcRealm}" \\
@@ -108,17 +106,26 @@ gnokey maketx call -pkgpath "${network.ausdcRealm}" \\
   -gas-fee 1000000ugnot -gas-wanted 3000000 -broadcast \\
   -chainid "${network.chainId}" -remote "${network.rpcUrl}" <YOUR_KEY>
 
-# Step 2: Deposit 100 aUSDC into the Senior sALP tranche via engine
+# Step 2: Queue 2-Phase Deposit of 100 aUSDC into Senior sALP via engine (keeper settles ~1 blk)
 gnokey maketx call -pkgpath "${network.engineRealm}" \\
-  -func "DepositLPTranche" -args "SENIOR" -args "100000000" -args "<PACKED_BATCH_OBS>" \\
-  -gas-fee 1000000ugnot -gas-wanted 10000000 -broadcast \\
+  -func "RequestLPDeposit" -args "SENIOR" -args "100000000" -args "99000000" \\
+  -send "1200000ugnot" -gas-fee 1000000ugnot -gas-wanted 10000000 -broadcast \\
   -chainid "${network.chainId}" -remote "${network.rpcUrl}" <YOUR_KEY>`;
 
   const cliCommit = `gnokey maketx call -pkgpath "${network.engineRealm}" \\
   -func "CreateOrderWithFeeMode" \\
   -args "BTC-USD" -args "LONG" -args "MARKET" -args "false" -args "ausdc" \\
   -args "100000000" -args "5000000000" -args "0" -args "0" -args "PNL_SHARE" \\
-  -send "100000ugnot" -gas-fee 1000000ugnot -gas-wanted 10000000 -broadcast \\
+  -send "1200000ugnot" -gas-fee 1000000ugnot -gas-wanted 10000000 -broadcast \\
+  -chainid "${network.chainId}" -remote "${network.rpcUrl}" <YOUR_KEY>
+
+# Or execute an atomic Ed25519 Signed RFQ fill (0% skew impact, 2 bps taker fee, ASTROPERP_RFQ_V1)
+gnokey maketx call -pkgpath "${network.engineRealm}" \\
+  -func "FillRFQQuote" \\
+  -args "BTC-USD" -args "<MAKER_G1>" -args "false" -args "false" -args "2000" \\
+  -args "<QUOTE_PRICE_1E8>" -args "<MAX_USD_1E8>" -args "<MIN_USD_1E8>" -args "<NONCE>" -args "<EXPIRY>" \\
+  -args "" -args "<SIG_HEX>" -args "5000000000" -args "false" -args "100000000" -args "<PACKED_FEED_OBS>" \\
+  -gas-fee 1000000ugnot -gas-wanted 12000000 -broadcast \\
   -chainid "${network.chainId}" -remote "${network.rpcUrl}" <YOUR_KEY>`;
 
   const qevalCmds = [
@@ -188,30 +195,30 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
           {section === "overview" && (
             <div className="card-panel">
               <div className="pane-bar">
-                <strong>Architecture Overview · Engine v2 on {network.chainId}</strong>
+                <strong>Architecture Overview · AstroPerp v3 on {network.chainId}</strong>
                 <span className="v2-pill">Pure Gno Realms</span>
               </div>
               <div className="card-panel-body" style={{ gap: 14 }}>
                 <p className="text-secondary" style={{ margin: 0, lineHeight: 1.65 }}>
-                  AstroPerp v2 is a non-custodial perpetual futures engine written in pure Gno running deterministically
+                  AstroPerp v3 is a non-custodial perpetual futures engine written in pure Gno running deterministically
                   on Gno.land Onyx (<span className="mono">{network.chainId}</span>). All price execution verifies M-of-N
                   Ed25519 quorum signatures from <strong>AstroOracle v2</strong> on-chain without custodian risk or
-                  orderbook spoofing.
+                  orderbook spoofing, pairing CoW batch auctions, 2-phase LP queues, and Ed25519 RFQ settlement.
                 </p>
 
                 <div className="docs-flow mono">
-                  <span>01. CreateOrderWithFeeMode (Collateral + 0.10 GNOT)</span>
+                  <span>01. Commit Order (+1.20 GNOT) or Signed RFQ</span>
                   <ArrowRight size={13} />
                   <span>02. Wait ≥ 1 Block (~3.6s)</span>
                   <ArrowRight size={13} />
-                  <span>03. AstroOracle v2 Ed25519 Proof</span>
+                  <span>03. Causal Oracle Proof (≤6s)</span>
                   <ArrowRight size={13} />
                   <span>04. CoW Batch / Soft Liq / Vault Settle</span>
                 </div>
 
                 <div className="grid-2">
                   <div className="kpi-tile">
-                    <span className="stat-label">Engine v2 Realm</span>
+                    <span className="stat-label">AstroPerp v3 Engine Realm</span>
                     <span className="mono" style={{ fontSize: 11.5, wordBreak: "break-all" }}>
                       {network.engineRealm}
                     </span>
@@ -284,7 +291,8 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
                   <div className="card-panel-body">
                     <p className="text-secondary" style={{ margin: 0, fontSize: 12.5 }}>
                       Orders settling in the same market within a block window pair opposing Long vs Short flow directly
-                      at Oracle Mid before touching LP Skew impact, cutting taker fees in half on matched USD volume.
+                      at Oracle Mid before touching LP Skew impact, cutting taker fees in half on matched USD volume
+                      (subject to anti-wash $250K/1h trader cap &amp; cooldowns; batch netting always stays active).
                     </p>
                     <pre className="docs-formula mono">
                       matched_usd = min(batch_long_usd, batch_short_usd){"\n"}
@@ -303,11 +311,12 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
                   <div className="card-panel-body">
                     <p className="text-secondary" style={{ margin: 0, fontSize: 12.5 }}>
                       Select <span className="mono">PNL_SHARE</span> to open with $0 taker fee. At close, 15% of
-                      strictly positive realized PnL is deducted. Closing at a loss after the 60s min-hold guard charges $0.
+                      strictly positive realized PnL (floored at a standard flat round-trip fee) is deducted. Closing at
+                      a loss after the 300s min-hold guard charges $0.
                     </p>
                     <pre className="docs-formula mono">
                       open_fee = $0{"\n"}
-                      close_fee = realized_pnl &gt; 0 ? 0.15 * realized_pnl : (hold_sec &gt;= 60 ? $0 : penalty)
+                      close_fee = realized_pnl &gt; 0 ? max(flat_rt_fee, 0.15 * realized_pnl) : (hold_sec &gt;= 300 ? $0 : penalty)
                     </pre>
                   </div>
                 </div>
@@ -315,18 +324,19 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
                 <div className="card-panel">
                   <div className="pane-bar">
                     <strong style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                      <ShieldCheck size={13} color="var(--cyan)" /> Skew Loss Rebate Pool
+                      <ShieldCheck size={13} color="var(--cyan)" /> Skew Loss Rebate &amp; Counter-Skew Edge
                     </strong>
-                    <span className="v2-pill rebate">+2 bps Rebate</span>
+                    <span className="v2-pill rebate">+2 bps Open Rebate</span>
                   </div>
                   <div className="card-panel-body">
                     <p className="text-secondary" style={{ margin: 0, fontSize: 12.5 }}>
-                      Orders reducing net pool skew pay 0% taker fee and earn +2 bps instant aUSDC maker rebate on fill,
-                      plus up to 20% realized-loss rebate funded on-chain by 10% of fees and 20% of crowded funding.
+                      Counter-skew opens reducing net pool imbalance pay 0% taker fee and earn +2 bps instant aUSDC maker rebate,
+                      plus up to 20% realized-loss rebate (300s min hold, capped at pro-rata net fees paid), funded by 5% of
+                      fees and 20% of crowded funding.
                     </p>
                     <pre className="docs-formula mono">
-                      rebate_pool += 0.10 * protocol_fees + 0.20 * crowded_funding{"\n"}
-                      counter_skew_fill =&gt; 0% fee + 0.0002 * notional_aUSDC
+                      fee_split = 55% LP / 25% Treasury / 15% Insurance / 5% Loss Rebate{"\n"}
+                      rebate_pool += 0.05 * protocol_fees + 0.20 * crowded_funding
                     </pre>
                   </div>
                 </div>
@@ -378,12 +388,33 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
                   </div>
                   <div className="card-panel-body">
                     <p className="text-secondary" style={{ margin: 0, fontSize: 12.5 }}>
-                      Senior <span className="mono">sALP</span> ({seniorFeePct}% fee / {seniorGainPct}% gain split)
-                      stays cushioned behind Junior <span className="mono">ALP</span> ({juniorFeePct}% fee /{" "}
-                      {juniorGainPct}% gain split), enforced by a {minJuniorPct}% minimum junior ratio guard.
+                      Senior <span className="mono">sALP</span> ({seniorFeeWeight}x fee / {seniorGainWeight}x gain TVL-weighted multiplier)
+                      stays cushioned behind Junior <span className="mono">ALP</span> (1.0x weight), enforced by a {minJuniorPct}% minimum
+                      junior cushion, linear recapitalization throttle, and 2-phase commit–reveal LP queue.
                     </p>
                     <pre className="docs-formula mono">
-                      junior_cushion = junior_ausdc / (senior_ausdc + junior_ausdc) &gt;= {minJuniorPct}%
+                      junior_cushion = junior_ausdc / (senior_ausdc + junior_ausdc) &gt;= {minJuniorPct}%{"\n"}
+                      lp_queue = RequestLPDeposit / RequestLPWithdraw → ExecuteLPRequest
+                    </pre>
+                  </div>
+                </div>
+
+                <div className="card-panel">
+                  <div className="pane-bar">
+                    <strong style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                      <ShieldCheck size={13} color="var(--brand-tint)" /> Signed Ed25519 RFQ &amp; ugnot Isolation
+                    </strong>
+                    <span className="v2-pill cow">ASTROPERP_RFQ_V1</span>
+                  </div>
+                  <div className="card-panel-body">
+                    <p className="text-secondary" style={{ margin: 0, fontSize: 12.5 }}>
+                      Instant peer-to-peer Ed25519 RFQ fills (<span className="mono">2 bp / 1 bp</span>, ±1.00% oracle collar) clear
+                      at zero skew impact without altering net OI, while <span className="mono">ugnot</span> collateral settles against
+                      a dedicated <span className="mono">ugnotReserveAusdc</span> buffer and per-market / global OI caps.
+                    </p>
+                    <pre className="docs-formula mono">
+                      FillRFQQuote(maker, quote_price, sig_hex, ...) // 0 net skew impact{"\n"}
+                      ugnot_cap = 20% LP pool · 25% market OI · 250K GNOT treasury cap
                     </pre>
                   </div>
                 </div>
@@ -433,7 +464,7 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
                             {m.taker_fee_bps} bp / -{((m.cow_fee_discount_bps ?? 5000) / 100).toFixed(0)}%
                           </td>
                           <td className="mono">
-                            {((m.pnl_share_bps ?? 1500) / 100).toFixed(0)}% ({m.pnl_share_min_hold_sec ?? 60}s)
+                            {((m.pnl_share_bps ?? 1500) / 100).toFixed(0)}% ({m.pnl_share_min_hold_sec ?? 300}s)
                           </td>
                           <td className="mono" style={{ color: "var(--cyan)" }}>
                             0% + {m.counter_skew_maker_rebate_bps ?? 2} bp
@@ -453,8 +484,9 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
                 <span className="stat-label">Commit-Reveal Timing &amp; Minimum Bounds</span>
                 <span className="mono text-secondary" style={{ fontSize: 12 }}>
                   Min Delay: {sampleMarket?.min_delay_blocks ?? 1} block (~3.6s) · Max Tick Offset:{" "}
-                  {sampleMarket?.max_tick_offset_sec ?? 25}s · Settle Window: {sampleMarket?.max_settle_window_sec ?? 180}s ·
-                  Min Order: {sampleMarket ? formatCompactUsd8(sampleMarket.min_order_size_usd) : "$10"} · Keeper Bounty: 0.10 GNOT
+                  {sampleMarket?.max_tick_offset_sec ?? 6}s (≤10s) · Settle Window: {sampleMarket?.max_settle_window_sec ?? 45}s ·
+                  Min Order: {sampleMarket ? formatCompactUsd8(sampleMarket.min_order_size_usd) : "$10"} · Keeper Bounty:{" "}
+                  {(engineState?.min_exec_fee_ugnot ?? 1_200_000) / 1e6} GNOT
                 </span>
               </div>
             </div>
@@ -472,7 +504,7 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
               <div className="card-panel-body" style={{ gap: 12 }}>
                 <p className="text-secondary" style={{ margin: 0, lineHeight: 1.65 }}>
                   Instead of legging two separate USD positions and paying double fees and two independent funding rates,
-                  AstroPerp v2 settles pair relative strength inside a single isolated position backed directly by aUSDC
+                  AstroPerp v3 settles pair relative strength inside a single isolated position backed directly by aUSDC
                   or native GNOT collateral.
                 </p>
                 <div className="grid-3">

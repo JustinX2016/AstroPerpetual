@@ -140,9 +140,11 @@ func clearMarketBatch(
 	}
 
 	basePoolAusdc := lp_vault.LPPoolAusdc()
+	baseOpenPoolEqUSD := conservativeOpenPoolEquityUSD(rec, feedPD.Price)
 	maxUtilBps := lp_vault.MaxUtilizationBps()
-	baseReserved, resBaseOk := totalReservedAcrossMarkets()
-	if !resBaseOk {
+	baseGrossOI, baseNetOI, resBaseOk := totalOIExposureAcrossMarkets()
+	baseTotalUgnotOI, ugnotBaseOk := totalUgnotGrossOI()
+	if !resBaseOk || !ugnotBaseOk {
 		panic(ErrMathOverflow)
 	}
 
@@ -190,29 +192,53 @@ func clearMarketBatch(
 			continue
 		}
 
-		// Compute CoW fee-discount matching supply excluding zero-upfront PNL_SHARE opens
-		// and netting opposing per-trader flow on the same market.
+		// Compute CoW fee-discount matching supply excluding zero-upfront PNL_SHARE opens,
+		// netting opposing per-trader flow on the same market, and enforcing P2 anti-wash guards.
 		var feeTotalBuy, feeTotalSell uint64
 		feeCapByID := make(map[uint64]uint64, len(active))
+		batchAlloc := make(map[string]uint64)
+		eligBuyTraders := make(map[string]bool)
+		eligSellTraders := make(map[string]bool)
 		for _, e := range active {
 			if !isCowFeeDiscountEligible(e.ord) {
 				feeCapByID[e.ord.OrderID] = 0
 				continue
 			}
 			trKey := e.ord.Trader.String()
+			var rawCap uint64
 			if e.isBuy {
 				netBuy := subSat64(traderBuy[trKey], traderSell[trKey])
-				capUSD := minU64(e.effSize, netBuy)
-				feeCapByID[e.ord.OrderID] = capUSD
-				feeTotalBuy += capUSD
+				rawCap = minU64(e.effSize, netBuy)
 			} else {
 				netSell := subSat64(traderSell[trKey], traderBuy[trKey])
-				capUSD := minU64(e.effSize, netSell)
-				feeCapByID[e.ord.OrderID] = capUSD
-				feeTotalSell += capUSD
+				rawCap = minU64(e.effSize, netSell)
+			}
+			capUSD := cowRemainingDiscountCap(rec.cfg, e.ord.Trader, e.isBuy, rawCap, batchAlloc[trKey], now)
+			batchAlloc[trKey] = satAdd64(batchAlloc[trKey], capUSD)
+			feeCapByID[e.ord.OrderID] = capUSD
+			if capUSD > 0 {
+				if e.isBuy {
+					feeTotalBuy += capUSD
+					eligBuyTraders[trKey] = true
+				} else {
+					feeTotalSell += capUSD
+					eligSellTraders[trKey] = true
+				}
 			}
 		}
 		feeMatched := minU64(feeTotalBuy, feeTotalSell)
+		if feeMatched > 0 && rec.cfg.CowPairCooldownSec > 0 && len(eligBuyTraders) == 1 && len(eligSellTraders) == 1 {
+			var bKey, sKey string
+			for k := range eligBuyTraders {
+				bKey = k
+			}
+			for k := range eligSellTraders {
+				sKey = k
+			}
+			if isCowPairInCooldown(rec.cfg.MarketID, canonicalPairKey(bKey, sKey), rec.cfg.CowPairCooldownSec, now) {
+				feeMatched = 0
+			}
+		}
 
 		plan, ok := math.ComputeBatchClearing(
 			feedPD.Price,
@@ -232,7 +258,11 @@ func clearMarketBatch(
 
 		projLong := rec.state.LongSizeUSD
 		projShort := rec.state.ShortSizeUSD
-		projReserved := baseReserved
+		projUgnotLong := rec.state.LongUgnotSizeUSD
+		projUgnotShort := rec.state.ShortUgnotSizeUSD
+		projTotalUgnotOI := baseTotalUgnotOI
+		projGrossOI := baseGrossOI
+		projOtherNetOI := subSat64(baseNetOI, marketNetSkew(rec.state.LongSizeUSD, rec.state.ShortSizeUSD))
 		projPoolAusdc := basePoolAusdc
 		hardDrop := make(map[int]string)
 		slipDrops := make(map[int]bool)
@@ -272,8 +302,8 @@ func clearMarketBatch(
 				hardDrop[i] = "defer"
 				continue
 			}
-			preFeePnL, s1 := grossPnL.Sub(fundOwed)
-			preFeePnL, s2 := preFeePnL.Sub(types_v2.I128FromUint64(borrowOwed))
+			pnlExclFee, s1 := grossPnL.Sub(fundOwed)
+			preFeePnL, s2 := pnlExclFee.Sub(types_v2.I128FromUint64(borrowOwed))
 			if !s1 || !s2 {
 				hardDrop[i] = "defer"
 				continue
@@ -293,35 +323,20 @@ func clearMarketBatch(
 				feeMatchedUSD:     feeMatched,
 				feeOrderCapUSD:    feeCapByID[e.ord.OrderID],
 			}
-			posFeeMode := types.EffectiveFeeMode(pos.FeeMode)
-			rawCloseFeeUSD, baseCloseFeeUSD, cowMatchedUSD, fOk := computeCloseFee(rec, pos, closeNotional, e.closeInfo.closeUSD, preFeePnL, now, ov)
-			skewMatchedUSD := maxU64(cowMatchedUSD, rawBatchMatchedPortion(e.closeInfo.closeUSD, ov))
-			skewRes, sOk := applySkewFeeAdjustment(
-				rec.cfg,
-				posFeeMode,
-				closeNotional,
-				e.closeInfo.closeUSD,
-				projLong,
-				projShort,
-				e.isBuy,
-				true,
-				rawCloseFeeUSD,
-				baseCloseFeeUSD,
-				skewMatchedUSD,
-			)
-			netPnL, s3 := preFeePnL.Sub(types_v2.I128FromUint64(skewRes.feeUSD))
-			if !fOk || !sOk || !s3 {
+			rawCloseFeeUSD, _, _, fOk := computeCloseFee(rec, pos, closeNotional, e.closeInfo.closeUSD, preFeePnL, now, ov)
+			netPnL, s3 := preFeePnL.Sub(types_v2.I128FromUint64(rawCloseFeeUSD))
+			if !fOk || !s3 {
 				hardDrop[i] = "defer"
 				continue
 			}
 
 			if !hasSlip {
-				if netPnL.IsPos() {
+				if !netPnL.IsNeg() && pnlExclFee.IsPos() {
 					var pnlTokens uint64
-					if netPnL.Mag.Hi != 0 {
+					if pnlExclFee.Mag.Hi != 0 {
 						pnlTokens = projPoolAusdc
 					} else {
-						pt, tokOk := fp.Usd8ToTokens6Ceil(netPnL.Mag.Lo)
+						pt, tokOk := fp.Usd8ToTokens6Ceil(pnlExclFee.Mag.Lo)
 						if !tokOk {
 							pnlTokens = projPoolAusdc
 						} else {
@@ -347,11 +362,15 @@ func clearMarketBatch(
 				} else if !e.isLong && projShort >= e.effSize {
 					projShort -= e.effSize
 				}
-				if projReserved >= e.effSize {
-					projReserved -= e.effSize
-				} else {
-					projReserved = 0
+				if pos.CollateralDenom == types.CollateralUGNOT {
+					if e.isLong {
+						projUgnotLong = subSat64(projUgnotLong, e.effSize)
+					} else {
+						projUgnotShort = subSat64(projUgnotShort, e.effSize)
+					}
+					projTotalUgnotOI = subSat64(projTotalUgnotOI, e.effSize)
 				}
+				projGrossOI = subSat64(projGrossOI, e.effSize)
 			}
 		}
 
@@ -577,16 +596,22 @@ func clearMarketBatch(
 				continue
 			}
 
-			poolUSD, _ := fp.Tokens6ToUsd8(projPoolAusdc)
-			nextReserved, resOk := addU64(projReserved, e.ord.SizeDeltaUSD)
-			if !resOk {
+			poolDropUSD, _ := fp.Tokens6ToUsd8(subSat64(basePoolAusdc, projPoolAusdc))
+			projPoolEqUSD := subSat64(baseOpenPoolEqUSD, poolDropUSD)
+			candLong, candShort := projLong, projShort
+			if e.isLong {
+				candLong = nextLong
+			} else {
+				candShort = nextShort
+			}
+			nextGrossOI, resOk := addU64(projGrossOI, e.ord.SizeDeltaUSD)
+			nextNetOI, netOk := addU64(projOtherNetOI, marketNetSkew(candLong, candShort))
+			if !resOk || !netOk || utilizationExceeded(projPoolEqUSD, maxUtilBps, nextGrossOI, nextNetOI) {
 				hardDrop[i] = rejectOrCondSkip(e.ord, "max_utilization")
 				continue
 			}
-			lhs := types_v2.Mul64(nextReserved, fp.BpsScale)
-			rhs := types_v2.Mul64(poolUSD, maxUtilBps)
-			if lhs.Cmp(rhs) > 0 {
-				hardDrop[i] = rejectOrCondSkip(e.ord, "max_utilization")
+			if ugnotOpenCapExceeded(rec.cfg, projUgnotLong, projUgnotShort, projTotalUgnotOI, projPoolEqUSD, e.isLong, e.ord.CollateralDenom, e.ord.SizeDeltaUSD) {
+				hardDrop[i] = rejectOrCondSkip(e.ord, "ugnot_oi_cap")
 				continue
 			}
 
@@ -596,7 +621,15 @@ func clearMarketBatch(
 				} else {
 					projShort = nextShort
 				}
-				projReserved = nextReserved
+				if e.ord.CollateralDenom == types.CollateralUGNOT {
+					if e.isLong {
+						projUgnotLong = satAdd64(projUgnotLong, e.ord.SizeDeltaUSD)
+					} else {
+						projUgnotShort = satAdd64(projUgnotShort, e.ord.SizeDeltaUSD)
+					}
+					projTotalUgnotOI = satAdd64(projTotalUgnotOI, e.ord.SizeDeltaUSD)
+				}
+				projGrossOI = nextGrossOI
 				if fundingCreditUSD > 0 {
 					projPoolAusdc = subSat64(projPoolAusdc, fp.Usd8ToTokens6Floor(fundingCreditUSD))
 				}
@@ -667,6 +700,8 @@ func clearMarketBatch(
 
 	batchExec := 0
 	var execBuyUSD, execSellUSD, batchFeeSavedUSD uint64
+	execBuyTraders := make(map[string]bool)
+	execSellTraders := make(map[string]bool)
 
 	runEntry := func(e batchEntry) {
 		if !orders.Has(types.OrderKey(e.ord.OrderID)) {
@@ -698,6 +733,18 @@ func clearMarketBatch(
 			} else {
 				execSellUSD = satAdd64(execSellUSD, e.effSize)
 			}
+			if saved > 0 && finalFeeMatched > 0 && ov.feeSideTotalUSD > 0 && ov.feeOrderCapUSD > 0 {
+				discMatched, mOk := fp.MulDiv64Ceil(finalFeeMatched, ov.feeOrderCapUSD, ov.feeSideTotalUSD)
+				if !mOk || discMatched > ov.feeOrderCapUSD {
+					discMatched = ov.feeOrderCapUSD
+				}
+				recordCowTraderDiscount(rec.cfg, e.ord.Trader, e.isBuy, discMatched, now)
+				if e.isBuy {
+					execBuyTraders[e.ord.Trader.String()] = true
+				} else {
+					execSellTraders[e.ord.Trader.String()] = true
+				}
+			}
 		} else {
 			skipped++
 		}
@@ -708,6 +755,17 @@ func clearMarketBatch(
 	}
 	for _, e := range opens {
 		runEntry(e)
+	}
+
+	if rec.cfg.CowPairCooldownSec > 0 && batchFeeSavedUSD > 0 && len(execBuyTraders) == 1 && len(execSellTraders) == 1 {
+		var bKey, sKey string
+		for k := range execBuyTraders {
+			bKey = k
+		}
+		for k := range execSellTraders {
+			sKey = k
+		}
+		recordCowPairDiscount(rec.cfg.MarketID, canonicalPairKey(bKey, sKey), now)
 	}
 
 	actualMatched := execBuyUSD

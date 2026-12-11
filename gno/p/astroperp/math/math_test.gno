@@ -515,9 +515,70 @@ func TestTwoTrancheMath(t *testing.T) {
 	if srEq != 0 || jrEq != 0 {
 		t.Fatalf("total wipeout expected (0,0), got (%d,%d)", srEq, jrEq)
 	}
-	// Unrealized trader loss (-$10k) splits 20% Senior (+$2k) / 80% Junior (+$8k)
+	// Unrealized trader loss (-$10k) splits TVL-weighted with seniorWeight=2000:
+	// srW=80k*2000=160M, jrW=20k*10000=200M -> srGain=floor(10k * 160/360) = 4444.44444444 USD
 	srEq, jrEq = ComputeTrancheEquitiesUSD(srPool, jrPool, types_v2.I128FromUint64(10_000*fp.UsdScale).Negate(), 2000, true, true)
-	if srEq != 82_000*fp.UsdScale || jrEq != 28_000*fp.UsdScale {
-		t.Fatalf("-$10k trader loss expected (82k,28k), got (%d,%d)", srEq, jrEq)
+	if srEq != srPool+444_444_444_444 || jrEq != jrPool+555_555_555_556 {
+		t.Fatalf("-$10k trader loss expected (8444444444444,2555555555556), got (%d,%d)", srEq, jrEq)
+	}
+}
+
+func TestAuditP0P1MathInvariants(t *testing.T) {
+	// 1. SplitTrancheWeighted blocks $1 Senior deposit from capturing 30% of LP fees
+	srAmt, jrAmt := SplitTrancheWeighted(100_000_000, 1_000_000, 100_000_000_000, 5000, 2000, true, true)
+	// jrRatio = 99.999% >> 30% -> srW = 1*5000, jrW = 100k*10000 -> srAmt ~ 500 microunits ($0.0005), NOT 30%
+	if srAmt > 1_000 || jrAmt < 99_999_000 || srAmt+jrAmt != 100_000_000 {
+		t.Fatalf("expected tiny Senior share, got (%d,%d)", srAmt, jrAmt)
+	}
+
+	// Equal pools ($100k/$100k) with seniorWeight=5000 (0.5x) & jrRatio=50% (> 30% buffer):
+	// sr gets 0.5 / 1.5 = 1/3, jr gets 2/3
+	srAmt, jrAmt = SplitTrancheWeighted(300_000, 100_000_000, 100_000_000, 5000, 2000, true, true)
+	if srAmt != 100_000 || jrAmt != 200_000 {
+		t.Fatalf("expected (100000,200000) for equal TVL at 0.5x weight, got (%d,%d)", srAmt, jrAmt)
+	}
+
+	// Junior at/below 20% min ratio -> 100% of fees route to Junior for recapitalization
+	srAmt, jrAmt = SplitTrancheWeighted(100_000, 80_000_000, 20_000_000, 5000, 2000, true, true)
+	if srAmt != 0 || jrAmt != 100_000 {
+		t.Fatalf("expected (0,100000) at minJuniorRatioBps, got (%d,%d)", srAmt, jrAmt)
+	}
+
+	// Junior halfway in ramp [20%, 30%] -> at 25%, effective senior weight = 2500 bps (0.25x)
+	// srW = 75*2500 = 187500, jrW = 25*10000 = 250000 -> sr/tot = 1875/4375 = 3/7
+	srAmt, jrAmt = SplitTrancheWeighted(70_000, 75_000_000, 25_000_000, 5000, 2000, true, true)
+	if srAmt != 30_000 || jrAmt != 40_000 {
+		t.Fatalf("expected (30000,40000) inside recapitalization ramp, got (%d,%d)", srAmt, jrAmt)
+	}
+
+	// 2. ComputeAccrualDeltas retains smooth precision on small skew ($1k on $50M skewScale)
+	smallSkewCfg := types.MarketConfig{
+		SkewScaleUSD:             50_000_000 * fp.UsdScale,
+		MaxFundingRatePerYearBps: 10_000,
+	}
+	smallSkewState := types.MarketState{
+		LongSizeUSD:  1_000 * fp.UsdScale,
+		LongSizeBase: 2_000_000, // 0.02 BTC @ $50k
+	}
+	dFL, _, _, _, ok := ComputeAccrualDeltas(smallSkewState, smallSkewCfg, 100_000*fp.UsdScale, 3600)
+	if !ok || !dFL.IsPos() {
+		t.Fatalf("expected non-zero funding accrual on small $1k skew over 1h, got dFL=%s ok=%v", dFL.String(), ok)
+	}
+
+	// 3. ComputePnLShareCloseFee enforces half-taker winning floor past minHoldSec while losing close remains 0
+	// Notional $10,000, taker=6 bps -> half-taker floor = $3 ($3e8). Win of +$10 -> 15%=$1.50 < $3 floor -> $3.
+	winFee, ok := ComputePnLShareCloseFee(10_000*fp.UsdScale, types_v2.I128FromUint64(10*fp.UsdScale), 600, 6, 1500, 300)
+	if !ok || winFee != 3*fp.UsdScale {
+		t.Fatalf("expected half-taker winning floor 3 USD, got %d (ok=%v)", winFee, ok)
+	}
+	// Tiny win +$1 < $3 floor -> clamped to +$1 profit so fee never turns positive trade negative
+	tinyWinFee, ok := ComputePnLShareCloseFee(10_000*fp.UsdScale, types_v2.I128FromUint64(1*fp.UsdScale), 600, 6, 1500, 300)
+	if !ok || tinyWinFee != 1*fp.UsdScale {
+		t.Fatalf("expected tiny winning floor clamped to profit 1 USD, got %d (ok=%v)", tinyWinFee, ok)
+	}
+	// Losing close past minHoldSec -> still 0 fee
+	lossFee, ok := ComputePnLShareCloseFee(10_000*fp.UsdScale, types_v2.I128FromUint64(10*fp.UsdScale).Negate(), 600, 6, 1500, 300)
+	if !ok || lossFee != 0 {
+		t.Fatalf("expected 0 close fee on losing PNL_SHARE trade after minHoldSec, got %d (ok=%v)", lossFee, ok)
 	}
 }

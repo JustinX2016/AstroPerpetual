@@ -19,21 +19,21 @@ export const zh: Messages = {
     telemetryTitle: "实时 AstroOracle 推送通道与 RPC 诊断",
     langLabel: "选择界面语言",
     moreItems: {
-      guide: { label: "分步图文指南", desc: "涵盖 Engine v2 全部功能的真实界面步骤拆解" },
+      guide: { label: "分步图文指南", desc: "涵盖 Engine v3 全部功能的真实界面步骤拆解" },
       rewards: { label: "激励与任务", desc: "失衡赔付池、CoW 批量撮合与 Onyx 检查清单" },
       leaderboard: { label: "排行榜", desc: "Onyx 链上成交量与已实现盈亏排名" },
       docs: { label: "文档与参数", desc: "白皮书、费率矩阵、gnokey CLI 与 Indexer API" },
-      status: { label: "系统与预言机", desc: "Bolt SSE 延迟、RPC 健康度与 Engine v2 状态" },
+      status: { label: "系统与预言机", desc: "Bolt SSE 延迟、RPC 健康度与 Engine v3 状态" },
       solvency: { label: "偿付能力证明", desc: "ASTRO_POR_V1 资产负债表与 Ed25519 签名节点" },
     },
     netLabels: {
-      onyx: "Onyx v2",
+      onyx: "Onyx v3",
       onyxV1: "Onyx v1",
       local: "本地开发网",
     },
   },
   titles: {
-    home: "AstroPerp v2 — 基于 Gno.land Onyx 的确定性永续合约",
+    home: "AstroPerp v3 — 基于 Gno.land Onyx 的确定性永续合约",
     trade: "交易终端 | AstroPerp",
     markets: "市场浏览器 · 7 个永续合约 | AstroPerp",
     vault: "双层分级 ALP 金库 | AstroPerp",
@@ -47,7 +47,7 @@ export const zh: Messages = {
   },
   guide: {
     eyebrow: "交互式操作指引 · 共 8 章",
-    title: "AstroPerp Engine v2 分步图文指南",
+    title: "AstroPerp v3 分步图文指南",
     subtitle:
       "通过真实界面截图与交互标注解说，快速掌握连接 Adena 钱包、领取 Onyx 测试网代币、开启零开仓费 PnL-Share 或比率永续合约、质押双层 ALP/sALP 金库及验证链上偿付证明的完整流程。",
     progressLabel: "学习进度",
@@ -76,12 +76,12 @@ export const zh: Messages = {
         title: "浏览概览首页、实时行情跑马灯与交互舞台",
         shortTitle: "概览与行情舞台",
         duration: "约 1 分钟",
-        badge: "Engine v2 枢纽",
+        badge: "Engine v3 枢纽",
         image: "/guide/step-1-overview.png",
         summary:
-          "概览页集中展示 Onyx v2 实时金库储备、AstroOracle SSE 推送延迟以及全部 7 个 USD 和合成比率永续合约市场。",
+          "概览页集中展示 Onyx v3 实时金库储备、AstroOracle SSE 推送延迟以及全部 7 个 USD 和合成比率永续合约市场。",
         instructions: [
-          "查看主视觉区顶部的绿色 Engine v2 Live 徽章，确认当前链上区块高度与 AstroOracle v2 多签法定人数状态。",
+          "查看主视觉区顶部的绿色 Engine v3 Live 徽章，确认当前链上区块高度与 AstroOracle v2 多签法定人数状态。",
           "在右侧交互行情舞台切换 All (7)、USD (4) 与 Ratio (3)，实时查看 BTC-USD、ETH-BTC、GNOT-ATOM 与 BTC-GNOT。",
           "点击任意交易对行，即可在下方预览 $1,000 名义仓位的 Flat (6 bp) 与 PnL-Share ($0 开仓费) 费用对比。",
           "查看下方的 4 个实时 KPI 卡片：LP 金库流动性 ($250,000)、偿付担保率 (103.92%) 与失衡亏损返还池 ($5,000)。",
@@ -134,8 +134,8 @@ export const zh: Messages = {
         instructions: [
           "若尚未安装钱包，先在步骤 01 打开链接安装 Adena Browser Wallet 扩展程序。",
           "在步骤 02 点击 Connect Adena 授权地址并自动切换至 Gno.land Onyx 测试网 (onyx-1)。",
-          "在步骤 03 前往官方 GNOT Faucet 领取原生 GNOT——每次提交订单会预留 0.10 GNOT Keeper 赏金及 Gas 费。",
-          "确认余额 GNOT >= 0.10 GNOT 后，点击步骤 04 的 Claim +10k aUSDC 在链上铸造 10,000 枚免费测试 aUSDC。",
+          "在步骤 03 前往官方 GNOT Faucet 领取原生 GNOT——每次提交订单会预留 1.20 GNOT Keeper 赏金及 Gas 费。",
+          "确认余额 GNOT >= 1.20 GNOT 后，点击步骤 04 的 Claim +10k aUSDC 在链上铸造 10,000 枚免费测试 aUSDC。",
         ],
         tip: "Onyx 测试网资产（GNOT、aUSDC、ALP、sALP）均无实际货币价值，请使用专用的测试网钱包地址。",
         warning: "提交委托前请确保持有至少 0.15 GNOT，否则预留 Keeper 执行赏金时交易会失败。",
@@ -281,17 +281,17 @@ export const zh: Messages = {
         title: "深入理解两阶段 Commit-Reveal、CoW 撮合与软清算",
         shortTitle: "CoW 与软部分清算",
         duration: "约 2 分钟",
-        badge: "Engine v2 核心优势",
+        badge: "Engine v3 核心优势",
         image: "/guide/step-5-softliq.png",
         summary:
-          "Engine v2 通过延迟预言机结算抵御抢跑，通过同区块 CoW 批撮合降低 50% 手续费，并在插针时通过 25% 分片软清算保护仓位。",
+          "Engine v3 通过因果预言机结算抵御抢跑，通过同区块 CoW 批撮合降低 50% 手续费，并在插针时通过 25% 分片软清算保护仓位。",
         instructions: [
           "在概览页模拟器区域将模式切换为 Soft Partial Liq。",
           "拖动逆向回撤滑块超过 -7.0%（10x 杠杆），观察协议如何在 1.5x MMR 触发首次 25% 软减仓。",
-          "对比传统永续合约在 -8.0% 已被 100% 强平归 $0，而 Engine v2 仍保留 75% 敞口直至 -8.92%。",
+          "对比传统永续合约在 -8.0% 已被 100% 强平归 $0，而 Engine v3 仍保留 75% 敞口直至 -8.92%。",
           "实盘 Commit 下单后等待约 1 个区块（约 3.6 秒），Keeper 会自动提取首个因果有效签名报价完成 CoW 或常规结算。",
         ],
-        tip: "选择 PnL-Share 模式时请至少持仓 60 秒以上；满足 60 秒后亏损平仓将免除全部平仓手续费。",
+        tip: "选择 PnL-Share 模式时请至少持仓 300 秒以上；满足 300 秒后亏损平仓收费 $0，盈利平仓不低于双边标准费率。",
         actionLabel: "前往 BTC-USD 交易",
         actionKind: "trade",
         actionTarget: "BTC-USD",
@@ -388,7 +388,7 @@ export const zh: Messages = {
         summary:
           "根据风险偏好自由选择低波动优先保护层级 sALP 或高收益首损缓冲层级 ALP，链上严格执行 20% 最低劣后保护比例。",
         instructions: [
-          "对比两种份额：ALP-Junior 捕获 70% 手续费与 80% 池盈余并承担首损；ALP-Senior 享有 30% 手续费分成并受 Junior 缓冲保护。",
+          "对比两种份额：ALP-Junior 按 TVL 权重享 1.0x 费率与收益分成并承担首损；ALP-Senior 按 TVL 享 0.5x 费率 / 0.3x 收益权重并受 Junior 缓冲保护。",
           "点击目标层级卡片（ALP-Junior 或 ALP-Senior）切换当前的铸造/赎回对象。",
           "输入存入 aUSDC 金额（默认带 1% 滑点下限保护），点击 Approve & Mint 并在 Adena 中签名确认。",
           "满 15 分钟冷却期后可随时销毁份额赎回 aUSDC；当国库开启折价兑换时可使用 Treasury GNOT Rebalance。",
@@ -411,14 +411,14 @@ export const zh: Messages = {
             xPct: 28,
             yPct: 48,
             label: "ALP-Junior（高收益首损层）",
-            detail: "获得 70% 手续费分成与 80% 交易者净亏损收益，优先缓冲交易者盈利。",
+            detail: "按 1.0x TVL 权重捕获手续费与金库净收益，优先缓冲交易者盈利。",
           },
           {
             num: 3,
             xPct: 68,
             yPct: 48,
             label: "ALP-Senior（sALP 保护层）",
-            detail: "受至少 20% 劣后资金垫保护，享有稳定 30% 费率收益（15 分钟赎回冷却）。",
+            detail: "受至少 20% 劣后资金垫保护，享 0.5x 费率 / 0.3x 收益权重与线性安全调节（15 分钟冷却）。",
           },
           {
             num: 4,
@@ -440,7 +440,7 @@ export const zh: Messages = {
         summary:
           "通过顶部 More 菜单审计失衡返佣池资金流、完成 6 项 Onyx 链上功能清单，并随时导出无状态链上偿付证明快照。",
         instructions: [
-          "打开 More → Proof of Solvency（或 #solvency），直接从 Engine v2 合约查询 ExportSolvencyStatelessJSON。",
+          "打开 More → Proof of Solvency（或 #solvency），直接从 Engine v3 合约查询 ExportSolvencyStatelessJSON。",
           "查看储备金结构条（$150k Senior sALP、$100k Junior ALP、$10k 保险基金、$5k Skew 返佣池）。",
           "逐项核对资产与负债明细表，点击 Copy Proof JSON 或 Download JSON（附带客户端 SHA-256 摘要）。",
           "前往 More → Rewards & Quests 跟踪你的 6 项核心功能体验进度与全网 CoW / Rebate 成交记录。",
@@ -483,7 +483,7 @@ export const zh: Messages = {
     ],
   },
   home: {
-    heroLiveOn: "Engine v2 已上线",
+    heroLiveOn: "Engine v3 已上线",
     heroOffline: "正在连接",
     heroTitleTop: "零预付手续费，",
     heroTitleAccent: "尽享高确定性永续。",
@@ -517,7 +517,7 @@ export const zh: Messages = {
     thOracleMark: "预言机价格",
     thTrend: "走势",
     thMaxLev: "最高杠杆",
-    thV2Modules: "v2 创新特性",
+    thV2Modules: "v3 创新特性",
     thFunding1h: "资金费 / 1h",
     thOiCap: "持仓上限 (多 / 空)",
     thAction: "操作",
@@ -536,16 +536,16 @@ export const zh: Messages = {
     calcFlatDesc: "开平各 6 bps；进入 CoW 批量净额撮合立享 5 折。",
     calcPnlTitle: "零开仓费 PnL-Share",
     calcRebateTitle: "逆偏斜激励流",
-    calcRebateDesc: "0% 吃单费 + 成交即返 +2 bps aUSDC，平仓亏损另享最高 20% 亏损返还。",
+    calcRebateDesc: "逆偏斜开仓 0% 吃单费 + +2 bps aUSDC 奖励，持满 300s 亏损平仓享最高 20% 返还。",
     rebateBoxBadge: "链上偏斜亏损返还资金池",
     rebateBoxCta: "获取逆偏斜收益",
     softMoveLabel: "模拟价格不利下跌（做多 $1,000 保证金）",
     softLev10: "10x 杠杆",
     softLev20: "20x 杠杆",
     softTradTitle: "传统永续合约 DEX",
-    softV2Title: "AstroPerp Engine v2 软清算",
+    softV2Title: "AstroPerp Engine v3 软清算",
     softFootnote: "基于 $1,000 保证金单次 25% 软减仓示意图（2.0% MMR · 1.5x 软触发 · 25 bps 奖励）。",
-    bentoEyebrow: "Engine v2 核心架构",
+    bentoEyebrow: "AstroPerp v3 核心架构",
     bentoTitle: "六大协议级底层创新",
     bentoSub: "CoW 批量撮合 · PnL-Share · 偏斜返佣 · 软清算 · 比率合约 · 双层金库",
     bentoCowTitle: "CoW 频繁批量拍卖撮合",
@@ -553,7 +553,7 @@ export const zh: Messages = {
       "同一提交区块窗口内的多空对手盘先按预言机中间价点对点净额清结算，避免额外冲击 LP 偏斜并节省 50% 手续费。",
     bentoPnlTitle: "零开仓费 PnL-Share 模式",
     bentoPnlDesc:
-      "开立杠杆仓位无需预付开仓费，平仓仅对严格正盈利抽取 15%；持仓满 60 秒以上亏损平仓收费 $0。",
+      "开立杠杆仓位无需预付开仓费，平仓对严格正盈利抽取 15%（下限为双边标准费率）；持仓满 300 秒以上亏损平仓收费 $0。",
     bentoRatioTitle: "合成比率 / 汇率永续合约",
     bentoRatioDesc:
       "直接由两个受 30 秒时间差保护的 Ed25519 预言机喂价在链上合成相对强弱指数，支持 GNOT 统一复用保证金。",
@@ -583,14 +583,14 @@ export const zh: Messages = {
         boundPill: "最小延迟 >= 1 区块 (~3.6s)",
         protection: "彻底消除抢跑交易与内存池预言机狙击",
         detail:
-          "第一阶段仅锁定 aUSDC 或原生 ugnot 保证金及 0.10 GNOT Keeper 赏金，不接受任何现货价格。提交时可选 Flat 或零开仓费 PnL-Share。",
+          "第一阶段仅锁定 aUSDC 或原生 ugnot 保证金及 1.20 GNOT Keeper 赏金，不接受任何现货价格。提交时可选 Flat 或零开仓费 PnL-Share。",
       },
       {
         num: "02",
         title: "Ed25519 多签验证",
         subtitle: "AstroOracle v2 · M-of-N 法定门限",
         entrypoint: "verifier_v2.VerifyAndAggregate",
-        boundPill: "最大时间戳偏移 <= 25s",
+        boundPill: "因果时间窗 <= 6s (上限 10s)",
         protection: "链上验证单腿/双腿签名及跨腿时间偏斜",
         detail:
           "Keeper 提取提交时间之后诞生的首个因果有效的 Ed25519 法定报价（比率市场要求双腿均在 MaxLegSkewSec 范围内），完全去中心化验签。",
@@ -617,7 +617,7 @@ export const zh: Messages = {
       },
     ],
     compEyebrow: "架构对比",
-    compTitle: "AstroPerp v2 与传统方案对比",
+    compTitle: "AstroPerp v3 与传统方案对比",
     compCap: "核心维度",
     compLegacy: "传统链上永续 DEX",
     compCex: "中心化交易所",
@@ -667,7 +667,7 @@ export const zh: Messages = {
     solvEyebrow: "可验证偿付能力 · ASTRO_POR_V1",
     solvTitle: "链上储备担保与安全透明度",
     solvDesc:
-      "Engine v2 的全部负债（Senior sALP、Junior ALP、用户保证金及待结算订单）均可通过 ExportSolvencyStatelessJSON 实时无状态对账。",
+      "Engine v3 的全部负债（Senior sALP、Junior ALP、用户保证金及待结算订单）均可通过 ExportSolvencyStatelessJSON 实时无状态对账。",
     solvBadgePreAudit: "测试网 · 已完成内部审计复核（待外部三方审计）",
     solvInspectBtn: "核验偿付能力证明",
     solvSecurityBtn: "查看安全与风险声明",
@@ -688,7 +688,7 @@ export const zh: Messages = {
       {
         phase: "阶段 2",
         badge: "已上线",
-        title: "Onyx Engine v2 全功能",
+        title: "Onyx Engine v3 全功能",
         desc: "推出 CoW 批量撮合、3 个合成比率合约、零开仓费 PnL-Share、偏斜返佣池、软清算与双层金库。",
       },
       {
@@ -705,21 +705,21 @@ export const zh: Messages = {
       },
     ],
     faqEyebrow: "常见问题 FAQ",
-    faqTitle: "Engine v2 核心机制解答",
+    faqTitle: "Engine v3 核心机制解答",
     faqDocsBtn: "查看完整文档",
     faqOnboardCta: "打开 Onyx 新手配置与领水窗口",
     faqItems: [
       {
         q: "零开仓费 PnL-Share 模式是如何收费的？有最短持仓要求吗？",
-        a: "开启 PnL-Share 时开仓手续费为 $0。平仓结算时仅针对严格大于零的净盈利抽取 15%；若持仓超过 60 秒后亏损平仓，平仓费同样为 $0。",
+        a: "开启 PnL-Share 时开仓手续费为 $0。平仓结算时仅针对严格大于零的净盈利抽取 15%；且不低于双边 Flat 基础费；若持仓超过 300 秒后亏损平仓，平仓费为 $0。",
       },
       {
         q: "合成比率合约（ETH-BTC、GNOT-ATOM、BTC-GNOT）使用什么代币结算？",
         a: "比率合约在链上通过两路受时间偏移限制的 AstroOracle v2 喂价直接算出比值价格，而全部开仓保证金和盈亏统一由 aUSDC 或原生 GNOT 结算，无需跨链封装。",
       },
       {
-        q: "为什么采用两阶段 Commit-Reveal 并收取 0.10 GNOT Keeper 赏金？",
-        a: "第一阶段仅锁定资金而不锁定现货价格，第二阶段强制在至少 1 个区块后（约 3.6 秒）使用新产生的 Ed25519 法定报价成交，彻底防止抢跑攻击。0.10 GNOT 用于补偿执行清算或结算的节点。",
+        q: "为什么采用两阶段 Commit-Reveal 并收取 1.20 GNOT Keeper 赏金？",
+        a: "第一阶段仅锁定资金而不锁定现货价格，第二阶段强制在至少 1 个区块后（约 3.6 秒）使用新产生的 Ed25519 法定报价成交，彻底防止抢跑攻击。1.20 GNOT 用于补偿执行清算或结算的节点。",
       },
       {
         q: "CoW 频繁批量拍卖为什么能节省 50% 手续费？",
@@ -727,11 +727,11 @@ export const zh: Messages = {
       },
       {
         q: "逆偏斜激励和 5,000 aUSDC 返佣池资金来自哪里？",
-        a: "有助于平衡多空持仓失衡的订单免收开仓费并立即获返 +2 bps aUSDC 奖励，平仓亏损时还可在满足持仓时长后享最高 20% 亏损返还。资金池由 10% 协议费用与 20% 拥挤方资金费持续注入。",
+        a: "逆偏斜开仓免收开仓费并立即获返 +2 bps aUSDC 奖励，持仓满 300 秒后亏损平仓可享最高 20% 返还（以实付净手续费为上限）。资金池由 5% 协议费用与 20% 拥挤方资金费持续注入。",
       },
       {
         q: "ALP-Senior (sALP) 与 ALP-Junior (ALP) 在风险收益上有什么区别？",
-        a: "Junior ALP 分配 70% 手续费和 80% 金库盈利，并先承担交易者盈利产生的净亏损；Senior sALP 获得 30% 手续费且由至少 20% 比例的 Junior 权益垫底保护。",
+        a: "Junior ALP 按 1.0x TVL 权重获取手续费和金库盈利并先承担净亏损；Senior sALP 按 0.5x 费率 / 0.3x 收益权重分配，并受至少 20% Junior 权益垫保护（接近阈值时线性向 Junior 倾斜）。",
       },
       {
         q: "如何在 Onyx 测试网领取 GNOT 燃料和 aUSDC 保证金？",
@@ -757,7 +757,7 @@ export const zh: Messages = {
     footerLegalRisk: "风险披露",
     footerLegalSecurity: "安全与审计",
     footerFaucetGuide: "测试网领水指南",
-    footerBottomLeft: "AstroPerp Engine v2 · 由 AstroOracle v2 (Ed25519 M-of-N) 强力驱动",
+    footerBottomLeft: "AstroPerp Engine v3 · 由 AstroOracle v2 (Ed25519 M-of-N) 强力驱动",
     footerBottomRight: "纯 Gno 开源合约 · 所有结算数据链上可查",
   },
   modals: {
@@ -797,9 +797,9 @@ export const zh: Messages = {
       actOnboardHint: "Adena 配置、GNOT 领水与 +10k aUSDC",
       actConnectLabel: "连接 Adena 钱包",
       actConnectHint: "授权 Onyx 测试网签名账户",
-      actCopyRealmLabel: "复制 Engine v2 合约路径",
+      actCopyRealmLabel: "复制 Engine v3 合约路径",
       pages: {
-        home: { label: "概览首页", hint: "协议亮点与 Engine v2 全景展示" },
+        home: { label: "概览首页", hint: "协议亮点与 Engine v3 全景展示" },
         trade: { label: "交易终端", hint: "行情图表、深度账本与 Commit-Reveal 下单" },
         markets: { label: "市场浏览器", hint: "资金费率 APR、偏斜返佣与合约规格" },
         vault: { label: "ALP 双层金库", hint: "Senior sALP 与 Junior ALP 流动性管理" },
@@ -892,7 +892,7 @@ export const zh: Messages = {
     rewards: {
       eyebrow: "链上透明激励中心",
       title: "实时返佣、CoW 净额撮合与 Onyx 清单",
-      desc: "全部手续费减免、CoW 折扣和逆偏斜做市奖励均由 Engine v2 直接以 aUSDC 发放至链上，零不透明积分。",
+      desc: "全部手续费减免、CoW 折扣和逆偏斜做市奖励均由 Engine v3 直接以 aUSDC 发放至链上，零不透明积分。",
       viewLeaderboard: "查看排行榜",
       poolLabel: "偏斜亏损返还池余额",
       waiversPaidLabel: "累计已发放减免与返佣",
@@ -956,7 +956,7 @@ export const zh: Messages = {
       execsLabel: "已结算成交笔数",
       poolLabel: "实时偏斜返还池",
       searchPlaceholder: "按 g1... 地址筛选",
-      emptyTitle: "暂未索引到 Engine v2 已结算交易",
+      emptyTitle: "暂未索引到 Engine v3 已结算交易",
       emptyDesc: "当测试网用户提交并完成订单结算后，排行榜与成交统计将自动实时更新。",
       tradeNow: "进入交易终端",
     },
@@ -979,12 +979,12 @@ export const zh: Messages = {
       signersTitle: "AstroOracle v2 Ed25519 签名节点列表",
     },
     docs: {
-      tocTitle: "AstroPerp v2 文档",
+      tocTitle: "AstroPerp v3 文档",
       openTerminal: "打开终端",
       openVisualGuide: "打开图文操作指南",
       sections: {
         overview: "系统架构概览",
-        mechanics: "Engine v2 核心机制",
+        mechanics: "Engine v3 核心机制",
         specs: "合约与费率矩阵",
         ratio: "合成比率永续合约",
         quickstart: "Adena 与 gnokey CLI",
@@ -1015,7 +1015,7 @@ export const zh: Messages = {
       operational: "运行正常",
       paused: "已暂停",
       closeOnly: "仅限平仓",
-      engineV2Cow: "Engine v2 · CoW",
+      engineV2Cow: "Engine v3 · CoW",
     },
   },
 };

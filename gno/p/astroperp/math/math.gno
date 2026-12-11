@@ -517,7 +517,7 @@ func ComputeRatioPrice(
 }
 
 // ComputePnLShareCloseFee calculates the close fee (1e8 USD, pool-favoring ceil) for a PNL_SHARE position.
-// When heldSec >= minHoldSec: charges ceil(preFeePnL * pnlShareBps / 10000) (clamped to preFeePnL) if preFeePnL > 0, else 0.
+// When heldSec >= minHoldSec and preFeePnL > 0: charges max(ceil(preFeePnL * pnlShareBps / 10000), min(preFeePnL, ceil(closeNotionalUSD * takerFeeBps / (2 * 10000)))).
 // When heldSec < minHoldSec (early-close anti-spam guard): charges max(shareFee, 2 * flatCloseFee).
 func ComputePnLShareCloseFee(
 	closeNotionalUSD uint64,
@@ -528,14 +528,29 @@ func ComputePnLShareCloseFee(
 	minHoldSec int64,
 ) (uint64, bool) {
 	var shareFee uint64
-	if preFeePnL.IsPos() && pnlShareBps > 0 {
-		sfU128, ok := fp.MulDivU128x64Ceil(preFeePnL.Mag, pnlShareBps, fp.BpsScale)
-		if !ok || sfU128.Hi != 0 {
-			return 0, false
+	if preFeePnL.IsPos() {
+		if pnlShareBps > 0 {
+			sfU128, ok := fp.MulDivU128x64Ceil(preFeePnL.Mag, pnlShareBps, fp.BpsScale)
+			if !ok || sfU128.Hi != 0 {
+				return 0, false
+			}
+			shareFee = sfU128.Lo
+			if preFeePnL.Mag.Hi == 0 && shareFee > preFeePnL.Mag.Lo {
+				shareFee = preFeePnL.Mag.Lo
+			}
 		}
-		shareFee = sfU128.Lo
-		if preFeePnL.Mag.Hi == 0 && shareFee > preFeePnL.Mag.Lo {
-			shareFee = preFeePnL.Mag.Lo
+		if closeNotionalUSD > 0 && takerFeeBps > 0 {
+			winFloorU128, ok := fp.MulDivU128x64Ceil(types_v2.Mul64(closeNotionalUSD, takerFeeBps), 1, fp.BpsScale*2)
+			if !ok || winFloorU128.Hi != 0 {
+				return 0, false
+			}
+			winFloor := winFloorU128.Lo
+			if preFeePnL.Mag.Hi == 0 && winFloor > preFeePnL.Mag.Lo {
+				winFloor = preFeePnL.Mag.Lo
+			}
+			if winFloor > shareFee {
+				shareFee = winFloor
+			}
 		}
 	}
 
@@ -690,24 +705,30 @@ func ComputeAccrualDeltas(
 			skewAbs = state.ShortSizeUSD - state.LongSizeUSD
 		}
 
-		rateBps, ok := fp.MulDiv64Floor(skewAbs, cfg.MaxFundingRatePerYearBps, cfg.SkewScaleUSD)
-		if !ok || rateBps > cfg.MaxFundingRatePerYearBps {
-			rateBps = cfg.MaxFundingRatePerYearBps
+		effSkew := skewAbs
+		if effSkew > cfg.SkewScaleUSD {
+			effSkew = cfg.SkewScaleUSD
 		}
 
-		if rateBps > 0 {
-			// Scale by AccScale BEFORE dividing by yearDenom so short intervals and small OI retain precision.
-			yearDenom := fp.BpsScale * fp.SecPerYear
-			rateTerm := types_v2.Mul64(rateBps, dt)
-			rateIdxPay, ok := fp.MulDivU128x64Ceil(rateTerm, fp.AccScale, yearDenom)
-			if !ok {
+		// Compute rateIdx = AccScale * MaxFundingRatePerYearBps * effSkew * dt / (SkewScaleUSD * BpsScale * SecPerYear)
+		// in exact 256-bit arithmetic to avoid truncating small skews to 0 bps/yr.
+		num := mulU128ToU256(types_v2.Mul64(effSkew, cfg.MaxFundingRatePerYearBps), types_v2.Mul64(dt, fp.AccScale))
+		denom := mulU128ToU256(types_v2.U128{Lo: cfg.SkewScaleUSD}, types_v2.Mul64(fp.BpsScale, fp.SecPerYear))
+		q, r := divModU256(num, denom)
+		if q[2] != 0 || q[3] != 0 {
+			return types_v2.I128Zero(), types_v2.I128Zero(), types_v2.U128{}, types_v2.U128{}, false
+		}
+		rateIdxRecv := types_v2.U128{Lo: q[0], Hi: q[1]}
+		rateIdxPay := rateIdxRecv
+		if !isZeroU256(r) {
+			qPay, addOk := addU256(q, u256{1, 0, 0, 0})
+			if !addOk || qPay[2] != 0 || qPay[3] != 0 {
 				return types_v2.I128Zero(), types_v2.I128Zero(), types_v2.U128{}, types_v2.U128{}, false
 			}
-			rateIdxRecv, ok := fp.MulDivU128x64Floor(rateTerm, fp.AccScale, yearDenom)
-			if !ok {
-				return types_v2.I128Zero(), types_v2.I128Zero(), types_v2.U128{}, types_v2.U128{}, false
-			}
+			rateIdxPay = types_v2.U128{Lo: qPay[0], Hi: qPay[1]}
+		}
 
+		if !rateIdxPay.IsZero() || !rateIdxRecv.IsZero() {
 			if state.LongSizeBase > 0 && state.LongSizeUSD > 0 {
 				var mag types_v2.U128
 				if longHeavy {
@@ -1197,6 +1218,69 @@ func SplitTrancheAmount(amount, seniorShareBps uint64, hasSenior, hasJunior bool
 	return s, amount - s
 }
 
+// SplitTrancheWeighted splits amount between Senior and Junior tranches proportional to
+// (seniorPoolAmt * effectiveSeniorWeight) vs (juniorPoolAmt * BpsScale), with a dynamic
+// recapitalization throttle that redirects yield to Junior when its cushion approaches minJuniorRatioBps.
+func SplitTrancheWeighted(
+	amount, seniorPoolAmt, juniorPoolAmt, seniorWeightBps, minJuniorRatioBps uint64,
+	hasSenior, hasJunior bool,
+) (seniorAmt, juniorAmt uint64) {
+	if amount == 0 {
+		return 0, 0
+	}
+	if hasSenior && !hasJunior {
+		return amount, 0
+	}
+	if !hasSenior {
+		return 0, amount
+	}
+	if seniorPoolAmt == 0 {
+		return 0, amount
+	}
+	if juniorPoolAmt == 0 {
+		return amount, 0
+	}
+
+	effWeight := seniorWeightBps
+	if effWeight > fp.BpsScale {
+		effWeight = fp.BpsScale
+	}
+
+	if minJuniorRatioBps > 0 && effWeight > 0 {
+		totalU128, _ := (types_v2.U128{Lo: seniorPoolAmt}).Add(types_v2.U128{Lo: juniorPoolAmt})
+		jrScaled := mulU128ToU256(types_v2.U128{Lo: juniorPoolAmt}, types_v2.U128{Lo: fp.BpsScale})
+		minScaled := mulU128ToU256(totalU128, types_v2.U128{Lo: minJuniorRatioBps})
+		if cmpU256(jrScaled, minScaled) <= 0 {
+			effWeight = 0
+		} else {
+			bufBps := minJuniorRatioBps + minJuniorRatioBps/2
+			if bufBps > fp.BpsScale {
+				bufBps = fp.BpsScale
+			}
+			bufScaled := mulU128ToU256(totalU128, types_v2.U128{Lo: bufBps})
+			if cmpU256(jrScaled, bufScaled) < 0 {
+				above := subU256(jrScaled, minScaled)
+				band := subU256(bufScaled, minScaled)
+				if scaled, ok := mulDivU256x64ToU64(above, effWeight, band, false); ok {
+					effWeight = scaled
+				}
+			}
+		}
+	}
+
+	srW := types_v2.Mul64(seniorPoolAmt, effWeight)
+	jrW := types_v2.Mul64(juniorPoolAmt, fp.BpsScale)
+	totW, ov := srW.Add(jrW)
+	if ov || totW.IsZero() {
+		return SplitTrancheAmount(amount, effWeight, hasSenior, hasJunior)
+	}
+	srAmt, ok := mulDivU256x64ToU64(u256{srW.Lo, srW.Hi, 0, 0}, amount, u256{totW.Lo, totW.Hi, 0, 0}, false)
+	if !ok || srAmt > amount {
+		srAmt = amount
+	}
+	return srAmt, amount - srAmt
+}
+
 func clampTotalEquityUSD(seniorPoolUSD, juniorPoolUSD uint64, netTraderUPnLUSD types_v2.I128) uint64 {
 	total := types_v2.U128{Lo: seniorPoolUSD}
 	total, _ = total.Add(types_v2.U128{Lo: juniorPoolUSD})
@@ -1245,7 +1329,12 @@ func ComputeTrancheEquitiesUSD(
 		return seniorPoolUSD - rem.Lo, 0
 	}
 
-	// netTraderUPnLUSD < 0 -> unrealized LP profit split by seniorPnLGainShareBps
+	// netTraderUPnLUSD < 0 -> unrealized LP profit split TVL-weighted by seniorPnLGainShareBps
+	if netTraderUPnLUSD.Mag.Hi == 0 {
+		sGainLo, jGainLo := SplitTrancheWeighted(netTraderUPnLUSD.Mag.Lo, seniorPoolUSD, juniorPoolUSD, seniorPnLGainShareBps, 0, hasSenior, hasJunior)
+		return satAddU64(seniorPoolUSD, sGainLo), satAddU64(juniorPoolUSD, jGainLo)
+	}
+
 	bps := seniorPnLGainShareBps
 	if bps > fp.BpsScale {
 		bps = fp.BpsScale

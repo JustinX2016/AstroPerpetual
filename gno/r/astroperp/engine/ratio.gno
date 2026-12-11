@@ -104,7 +104,7 @@ func resolveGnotPrice(
 		return quotePD.Price
 	}
 	raw := extractFeedObs(packedGnotObs, "GNOT/USD")
-	return fetchAdapterPrice(cur, "GNOT/USD", raw, 0, 0, requireLatestOrNewer).Price
+	return fetchAdapterPrice(cur, "GNOT/USD", raw, 0, 0, true).Price
 }
 
 func resolveFeedFromBatch(

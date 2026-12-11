@@ -1,10 +1,13 @@
-import { Check, ShieldCheck, Vault } from "lucide-react";
+import { AlertTriangle, Check, Clock, ShieldCheck, Vault } from "lucide-react";
 import { useState } from "react";
 import { executeContractMessagesViaAdena } from "../lib/adena";
 import { useI18n } from "../lib/i18n";
+import { fetchBoltTickAfter } from "../lib/oracle";
 import {
   ceilDiv,
+  computeEffectiveTrancheShareBps,
   computeTrancheEquitiesUsd,
+  computeVaultUtilization,
   formatCompactUsd8,
   formatFixedFloor,
   formatToken6,
@@ -15,6 +18,7 @@ import {
 import type {
   BoltTickFrame,
   EngineState,
+  LPRequestInfo,
   MarketInfo,
   NetworkConfig,
   SolvencySnapshot,
@@ -30,6 +34,11 @@ interface VaultViewProps {
   vault?: VaultState;
   engineState?: EngineState;
   solvency?: SolvencySnapshot;
+  lpRequests?: LPRequestInfo[];
+  userUnpaidClaimAusdc?: number;
+  minExecFeeUgnot?: number;
+  blockHeight?: number;
+  blockTime?: number;
   ticksByFeed: Record<string, BoltTickFrame>;
   onActionDone: (msg: string) => void;
   onError: (err: string) => void;
@@ -43,6 +52,11 @@ export function VaultView({
   vault,
   engineState,
   solvency,
+  lpRequests = [],
+  userUnpaidClaimAusdc = 0,
+  minExecFeeUgnot = 1_200_000,
+  blockHeight = 0,
+  blockTime = Math.floor(Date.now() / 1000),
   ticksByFeed,
   onActionDone,
   onError,
@@ -57,6 +71,8 @@ export function VaultView({
 
   const trancheEnabled = vault?.salp_total_supply !== undefined;
   const isV2Engine = engineState?.total_cow_matched_usd !== undefined;
+  const isV3Queue = engineState?.lp_commit_required === true;
+  const supportsQueue = engineState?.lp_commit_required !== undefined;
 
   function buildActiveBatch(): string {
     const seen = new Set<string>();
@@ -70,11 +86,39 @@ export function VaultView({
       seen.add(fid);
       lines.push(`${fid}|${tk.packed_observations}`);
     };
-    for (const m of markets) {
-      if (m.long_size_usd > 0 || m.short_size_usd > 0) {
-        addFeed(m.feed_id);
-        addFeed(m.quote_feed_id);
+    for (const mkt of markets) {
+      if (mkt.long_size_usd > 0 || mkt.short_size_usd > 0) {
+        addFeed(mkt.feed_id);
+        addFeed(mkt.quote_feed_id);
       }
+    }
+    return lines.join("\n");
+  }
+
+  async function buildPostCommitBatch(commitTime: number, maxOffsetSec: number): Promise<string> {
+    const seen = new Set<string>();
+    const lines: string[] = [];
+    const feedsNeeded: string[] = [];
+    for (const mkt of markets) {
+      if (mkt.long_size_usd > 0 || mkt.short_size_usd > 0) {
+        if (mkt.feed_id && !seen.has(mkt.feed_id)) {
+          seen.add(mkt.feed_id);
+          feedsNeeded.push(mkt.feed_id);
+        }
+        if (mkt.quote_feed_id && !seen.has(mkt.quote_feed_id)) {
+          seen.add(mkt.quote_feed_id);
+          feedsNeeded.push(mkt.quote_feed_id);
+        }
+      }
+    }
+    const ticks = await Promise.all(
+      feedsNeeded.map(async (fid) => ({
+        fid,
+        tk: await fetchBoltTickAfter(network, fid, commitTime, commitTime + Math.max(1, maxOffsetSec)),
+      }))
+    );
+    for (const item of ticks) {
+      lines.push(`${item.fid}|${item.tk.packed_observations}`);
     }
     return lines.join("\n");
   }
@@ -84,10 +128,9 @@ export function VaultView({
   const totalTranchePoolAusdc = seniorPoolAusdc + juniorPoolAusdc;
   const seniorSupply = trancheEnabled ? vault?.salp_total_supply ?? 0 : 0;
   const juniorSupply = vault?.alp_total_supply ?? 0;
-  const seniorFeeShareBps = vault?.senior_fee_share_bps ?? 3000;
-  const juniorFeeShareBps = Math.max(0, 10_000 - seniorFeeShareBps);
-  const seniorGainShareBps = vault?.senior_pnl_gain_share_bps ?? 2000;
-  const juniorGainShareBps = Math.max(0, 10_000 - seniorGainShareBps);
+  // P1 TVL-weighted multipliers: Senior default 0.5x fee (5000) & 0.3x gain (3000) vs Junior 1.0x (10000)
+  const seniorFeeWeightBps = vault?.senior_fee_share_bps ?? 5000;
+  const seniorGainWeightBps = vault?.senior_pnl_gain_share_bps ?? 3000;
   const minJuniorRatioBps = vault?.min_junior_ratio_bps ?? 2000;
 
   const netTraderUpnlUsd8 = toSafeBigInt(solvency?.net_trader_upnl_usd);
@@ -99,7 +142,24 @@ export function VaultView({
     seniorPoolUsd8: seniorPool6 * 100n,
     juniorPoolUsd8: juniorPool6 * 100n,
     netTraderUpnlUsd8,
-    seniorPnlGainShareBps: seniorGainShareBps,
+    seniorPnlGainShareBps: seniorGainWeightBps,
+    hasSenior: seniorSupply6 > 0n,
+    hasJunior: juniorSupply6 > 0n,
+  });
+
+  const feeShareInfo = computeEffectiveTrancheShareBps({
+    seniorPool: seniorPool6,
+    juniorPool: juniorPool6,
+    seniorWeightBps: toSafeBigInt(seniorFeeWeightBps),
+    minJuniorRatioBps: toSafeBigInt(minJuniorRatioBps),
+    hasSenior: seniorSupply6 > 0n,
+    hasJunior: juniorSupply6 > 0n,
+  });
+  const gainShareInfo = computeEffectiveTrancheShareBps({
+    seniorPool: seniorPool6,
+    juniorPool: juniorPool6,
+    seniorWeightBps: toSafeBigInt(seniorGainWeightBps),
+    minJuniorRatioBps: 0n,
     hasSenior: seniorSupply6 > 0n,
     hasJunior: juniorSupply6 > 0n,
   });
@@ -180,35 +240,92 @@ export function VaultView({
   })();
 
   const seniorDisabledV1 = isSeniorSelected && !trancheEnabled;
+  const totalUnpaidClaims6 = vault?.total_unpaid_claims_ausdc ?? 0;
+  const withdrawBlockedByClaims = totalUnpaidClaims6 > 0;
+
+  // Dual Utilization: Net Skew <= 80%, Gross OI <= 160%
+  const util = computeVaultUtilization(markets, vault?.lp_pool_ausdc ?? 0, vault?.max_utilization_bps ?? 8000);
+  const maxNetUtilPct = (vault?.max_utilization_bps ?? 8000) / 100;
+  const maxGrossUtilPct = maxNetUtilPct * 2;
+
+  // P1 Protocol Fee Split: 55% LP / 25% Treasury / 15% Insurance / 5% Loss Rebate (adaptive via vault bps)
+  const lossRebateSplitBps = vault?.loss_rebate_share_bps ?? 500;
+  const treasurySplitBps = vault?.protocol_fee_share_bps ?? 2500;
+  const insuranceSplitBps = vault?.insurance_share_bps ?? 1500;
+  const lpSplitBps = Math.max(0, 10_000 - lossRebateSplitBps - treasurySplitBps - insuranceSplitBps);
+
+  // P2 ugnot Risk Isolation & Reserve metrics
+  const ugnotReserve6 = vault?.ugnot_reserve_ausdc ?? engineState?.ugnot_reserve_ausdc ?? 0;
+  const ugnotReserveTarget6 = vault?.ugnot_reserve_target_ausdc ?? engineState?.ugnot_reserve_target_ausdc ?? 0;
+  const ugnotReservePct =
+    ugnotReserveTarget6 > 0 ? Math.min(100, (ugnotReserve6 / ugnotReserveTarget6) * 100) : 0;
+  const totalUgnotOiUsd8 =
+    engineState?.total_ugnot_oi_usd ??
+    markets.reduce((acc, mkt) => acc + (mkt.long_ugnot_size_usd ?? 0) + (mkt.short_ugnot_size_usd ?? 0), 0);
+  const maxUgnotOiBps = vault?.max_ugnot_oi_bps ?? engineState?.max_ugnot_oi_bps ?? 0;
+  const maxUgnotOiUsd8 =
+    maxUgnotOiBps > 0 && vault ? ((vault.lp_pool_ausdc * 100) * maxUgnotOiBps) / 10_000 : 0;
+  const ugnotOiCapPct = maxUgnotOiUsd8 > 0 ? Math.min(100, (totalUgnotOiUsd8 / maxUgnotOiUsd8) * 100) : 0;
+  const maxTreasuryUgnot6 = vault?.max_treasury_ugnot ?? engineState?.max_treasury_ugnot ?? 0;
+  const treasuryUgnot6 = vault?.treasury_ugnot ?? 0;
+  const ugnotOpensPaused = maxTreasuryUgnot6 > 0 && treasuryUgnot6 >= maxTreasuryUgnot6;
+  const treasuryCapPct = maxTreasuryUgnot6 > 0 ? Math.min(100, (treasuryUgnot6 / maxTreasuryUgnot6) * 100) : 0;
 
   async function depositLP() {
     if (!account || !vault?.self_address) return onError("Connect Adena Wallet first.");
-    if (seniorDisabledV1) return onError("Deploy Engine v2 before depositing into Senior (sALP).");
+    if (seniorDisabledV1) return onError("Switch to Onyx v3 to mint sALP.");
     if (depositAmt6 <= 0n) return onError("Invalid deposit amount.");
     setBusy(true);
     try {
-      const batch = buildActiveBatch();
       const amtStr = depositAmt6.toString(10);
-      const func = trancheEnabled ? "DepositLPTranche" : "DepositLP";
-      const args = trancheEnabled ? [selectedTranche, amtStr, batch] : [amtStr, batch];
-      const hash = await executeContractMessagesViaAdena({
-        messages: [
-          {
-            caller: account,
-            pkgPath: network.ausdcRealm,
-            func: "Approve",
-            args: [vault.self_address, amtStr],
-          },
-          {
-            caller: account,
-            pkgPath: network.engineRealm,
-            func,
-            args,
-          },
-        ],
-        memo: trancheEnabled ? `AstroPerp DepositLPTranche ${selectedTranche}` : "AstroPerp DepositLP",
-      });
-      onActionDone(`Deposited ${depositAmt} aUSDC into ${activeShareSymbol} (${hash})`);
+      if (isV3Queue) {
+        const execFee = toSafeBigInt(minExecFeeUgnot || 1_200_000);
+        const minSharesOut =
+          activeSupply6 > 0n && estMintShares6 > 0n ? (estMintShares6 * 9950n) / 10_000n : 0n;
+        const hash = await executeContractMessagesViaAdena({
+          messages: [
+            {
+              caller: account,
+              pkgPath: network.ausdcRealm,
+              func: "Approve",
+              args: [vault.self_address, amtStr],
+            },
+            {
+              caller: account,
+              pkgPath: network.engineRealm,
+              func: "RequestLPDeposit",
+              send: `${execFee.toString(10)}ugnot`,
+              args: [selectedTranche, amtStr, minSharesOut.toString(10)],
+            },
+          ],
+          memo: `AstroPerp RequestLPDeposit ${selectedTranche}`,
+        });
+        onActionDone(
+          `Queued deposit of ${depositAmt} aUSDC → ${activeShareSymbol} (${hash}). Keeper settles next block.`
+        );
+      } else {
+        const batch = buildActiveBatch();
+        const func = trancheEnabled ? "DepositLPTranche" : "DepositLP";
+        const args = trancheEnabled ? [selectedTranche, amtStr, batch] : [amtStr, batch];
+        const hash = await executeContractMessagesViaAdena({
+          messages: [
+            {
+              caller: account,
+              pkgPath: network.ausdcRealm,
+              func: "Approve",
+              args: [vault.self_address, amtStr],
+            },
+            {
+              caller: account,
+              pkgPath: network.engineRealm,
+              func,
+              args,
+            },
+          ],
+          memo: trancheEnabled ? `AstroPerp DepositLPTranche ${selectedTranche}` : "AstroPerp DepositLP",
+        });
+        onActionDone(`Deposited ${depositAmt} aUSDC into ${activeShareSymbol} (${hash})`);
+      }
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -218,31 +335,125 @@ export function VaultView({
 
   async function withdrawLP() {
     if (!account) return onError("Connect Adena Wallet first.");
-    if (seniorDisabledV1) return onError("Deploy Engine v2 before redeeming Senior (sALP).");
+    if (seniorDisabledV1) return onError("Switch to Onyx v3 to redeem sALP.");
     if (withdrawShares6 <= 0n) return onError(`Invalid ${activeShareSymbol} shares.`);
+    if (withdrawBlockedByClaims) {
+      return onError("LP redemptions are paused while unpaid trader profit claims are pending.");
+    }
     setBusy(true);
     try {
-      const batch = buildActiveBatch();
       const sharesStr = withdrawShares6.toString(10);
       const rawMinOut = (estNetWithdrawAusdc6 * 9900n) / 10_000n;
       const minOutAusdc6 = estNetWithdrawAusdc6 > 0n ? (rawMinOut > 0n ? rawMinOut : 1n) : 0n;
       const minOutStr = minOutAusdc6.toString(10);
-      const func = trancheEnabled ? "WithdrawLPTranche" : "WithdrawLP";
-      const args = trancheEnabled
-        ? [selectedTranche, sharesStr, minOutStr, batch]
-        : [sharesStr, minOutStr, batch];
+
+      if (isV3Queue) {
+        const execFee = toSafeBigInt(minExecFeeUgnot || 1_200_000);
+        const hash = await executeContractMessagesViaAdena({
+          messages: [
+            {
+              caller: account,
+              pkgPath: network.engineRealm,
+              func: "RequestLPWithdraw",
+              send: `${execFee.toString(10)}ugnot`,
+              args: [selectedTranche, sharesStr, minOutStr],
+            },
+          ],
+          memo: `AstroPerp RequestLPWithdraw ${selectedTranche}`,
+        });
+        onActionDone(
+          `Queued withdrawal of ${withdrawShares} ${activeShareSymbol} (${hash}). Keeper settles next block.`
+        );
+      } else {
+        const batch = buildActiveBatch();
+        const func = trancheEnabled ? "WithdrawLPTranche" : "WithdrawLP";
+        const args = trancheEnabled
+          ? [selectedTranche, sharesStr, minOutStr, batch]
+          : [sharesStr, minOutStr, batch];
+        const hash = await executeContractMessagesViaAdena({
+          messages: [
+            {
+              caller: account,
+              pkgPath: network.engineRealm,
+              func,
+              args,
+            },
+          ],
+          memo: trancheEnabled ? `AstroPerp WithdrawLPTranche ${selectedTranche}` : "AstroPerp WithdrawLP",
+        });
+        onActionDone(`Withdrew ${withdrawShares} ${activeShareSymbol} (${hash})`);
+      }
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function executeLPReq(req: LPRequestInfo) {
+    if (!account) return onError("Connect Adena Wallet first.");
+    setBusy(true);
+    try {
+      const maxOffset = engineState?.lp_max_tick_offset_sec ?? 6;
+      const batch = await buildPostCommitBatch(req.commit_time, maxOffset);
       const hash = await executeContractMessagesViaAdena({
         messages: [
           {
             caller: account,
             pkgPath: network.engineRealm,
-            func,
-            args,
+            func: "ExecuteLPRequest",
+            args: [String(req.request_id), batch],
           },
         ],
-        memo: trancheEnabled ? `AstroPerp WithdrawLPTranche ${selectedTranche}` : "AstroPerp WithdrawLP",
+        memo: `Execute LP Request #${req.request_id}`,
       });
-      onActionDone(`Withdrew ${withdrawShares} ${activeShareSymbol} (${hash})`);
+      onActionDone(`Executed LP request #${req.request_id} (${hash})`);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelExpiredLPReq(req: LPRequestInfo) {
+    if (!account) return onError("Connect Adena Wallet first.");
+    setBusy(true);
+    try {
+      const hash = await executeContractMessagesViaAdena({
+        messages: [
+          {
+            caller: account,
+            pkgPath: network.engineRealm,
+            func: "CancelExpiredLPRequest",
+            args: [String(req.request_id)],
+          },
+        ],
+        memo: `Cancel Expired LP Request #${req.request_id}`,
+      });
+      onActionDone(`Cancelled & refunded LP request #${req.request_id} (${hash})`);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function claimUnpaidProfit() {
+    if (!account) return onError("Connect Adena Wallet first.");
+    setBusy(true);
+    try {
+      const hash = await executeContractMessagesViaAdena({
+        messages: [
+          {
+            caller: account,
+            pkgPath: network.vaultRealm,
+            func: "ClaimUnpaidProfit",
+            args: ["0"],
+          },
+        ],
+        memo: "AstroPerp ClaimUnpaidProfit",
+      });
+      onActionDone(`Claimed unpaid profit from vault (${hash})`);
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -292,10 +503,7 @@ export function VaultView({
     }
   }
 
-  const totalReservedUSD = markets.reduce((acc, m) => acc + m.long_size_usd + m.short_size_usd, 0);
-  const poolUSD = (vault?.lp_pool_ausdc ?? 0) * 100;
-  const utilPct = poolUSD > 0 ? Math.min(100, (totalReservedUSD / poolUSD) * 100) : 0;
-  const maxUtilPct = (vault?.max_utilization_bps ?? 8000) / 100;
+  const totalReservedUSD = util.grossOiUsd8;
 
   return (
     <div className="page-container">
@@ -304,8 +512,8 @@ export function VaultView({
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <Vault size={15} color="var(--brand-tint)" />
             <strong style={{ fontSize: 14 }}>{mv.title}</strong>
-            <span className={`v2-pill ${trancheEnabled ? "v2" : "v1"}`}>
-              {trancheEnabled ? mv.eyebrow : "v1"}
+            <span className={`v2-pill ${supportsQueue ? "v2" : trancheEnabled ? "cow" : "v1"}`}>
+              {supportsQueue ? "v3 · 2-Phase LP Queue" : trancheEnabled ? mv.eyebrow : "v1"}
             </span>
           </div>
           <span className="text-secondary" style={{ fontSize: 12 }}>
@@ -323,6 +531,37 @@ export function VaultView({
           </span>
         </div>
       </div>
+
+      {(totalUnpaidClaims6 > 0 || userUnpaidClaimAusdc > 0) && (
+        <div className="unpaid-claim-banner" role="alert">
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+            <AlertTriangle size={16} color="var(--warn)" style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <strong style={{ fontSize: 12.5 }}>Unpaid Profit Claims Queue Active</strong>
+              <div className="text-secondary" style={{ fontSize: 11.5 }}>
+                Pending queue: <span className="mono">{formatToken6(totalUnpaidClaims6)} aUSDC</span> · Funded
+                claimable: <span className="mono pos-long">{formatToken6(vault?.claimable_ausdc ?? 0)} aUSDC</span>
+                {account && userUnpaidClaimAusdc > 0 && (
+                  <>
+                    {" · "}Your owed claim: <strong className="mono pos-long">{formatToken6(userUnpaidClaimAusdc)} aUSDC</strong>
+                  </>
+                )}
+                . LP withdrawals remain paused until unpaid claims clear.
+              </div>
+            </div>
+          </div>
+          {account && userUnpaidClaimAusdc > 0 && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || (vault?.claimable_ausdc ?? 0) <= 0}
+              onClick={claimUnpaidProfit}
+            >
+              Claim Unpaid Profit
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="grid-4">
         <div className="kpi-tile">
@@ -348,14 +587,27 @@ export function VaultView({
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">{mv.utilizationLabel} (Cap {maxUtilPct}%)</span>
-          <span className="kpi-val">{utilPct.toFixed(2)}%</span>
-          <div className="gauge-track">
-            <div className="gauge-fill" style={{ width: `${utilPct}%` }} />
-            <div className="gauge-cap-mark" style={{ left: `${maxUtilPct}%` }} title={`Cap ${maxUtilPct}%`} />
+          <span className="stat-label">
+            Net Skew {util.netPct.toFixed(1)}%/{maxNetUtilPct}% · Gross {util.grossPct.toFixed(1)}%/{maxGrossUtilPct}%
+          </span>
+          <span className="kpi-val">{util.netPct.toFixed(2)}%</span>
+          <div className="dual-util-grid">
+            <div className="gauge-track" title={`Net Skew ${util.netPct.toFixed(2)}% (Cap ${maxNetUtilPct}%)`}>
+              <div className="gauge-fill" style={{ width: `${Math.min(100, util.netPct)}%` }} />
+              <div className="gauge-cap-mark" style={{ left: `${Math.min(98, maxNetUtilPct)}%` }} />
+            </div>
+            <div className="gauge-track" style={{ height: 4 }} title={`Gross OI ${util.grossPct.toFixed(2)}% (Cap ${maxGrossUtilPct}%)`}>
+              <div
+                className="gauge-fill"
+                style={{
+                  width: `${Math.min(100, (util.grossPct / Math.max(1, maxGrossUtilPct)) * 100)}%`,
+                  background: "var(--cyan)",
+                }}
+              />
+            </div>
           </div>
           <span className="kpi-sub">
-            OI: <span className="mono">{formatUsd8(totalReservedUSD)}</span>
+            Gross OI: <span className="mono">{formatUsd8(totalReservedUSD)}</span>
           </span>
         </div>
 
@@ -372,13 +624,102 @@ export function VaultView({
         </div>
       </div>
 
+      {/* P1 Fee Split Waterfall + P2 ugnot Risk Isolation */}
+      <div className="grid-2">
+        <div className="card-panel">
+          <div className="pane-bar">
+            <strong style={{ fontSize: 12 }}>Protocol Fee Waterfall (aUSDC)</strong>
+            <span className="v2-pill cow">P1 Economically Rebalanced</span>
+          </div>
+          <div className="card-panel-body" style={{ gap: 10 }}>
+            <div className="fee-waterfall-bar" role="img" aria-label="Protocol fee split 55% LP, 25% Treasury, 15% Insurance, 5% Loss Rebate">
+              <div style={{ width: `${lpSplitBps / 100}%`, background: "var(--long)" }} title={`LP Pool ${(lpSplitBps / 100).toFixed(0)}%`} />
+              <div style={{ width: `${treasurySplitBps / 100}%`, background: "var(--brand-light)" }} title={`Protocol Treasury ${(treasurySplitBps / 100).toFixed(0)}%`} />
+              <div style={{ width: `${insuranceSplitBps / 100}%`, background: "var(--warn)" }} title={`Insurance Fund ${(insuranceSplitBps / 100).toFixed(0)}%`} />
+              <div style={{ width: `${lossRebateSplitBps / 100}%`, background: "var(--cyan)" }} title={`Loss Rebate ${(lossRebateSplitBps / 100).toFixed(0)}%`} />
+            </div>
+
+            <div className="fee-waterfall-legend mono">
+              <div className="fee-waterfall-item">
+                <span style={{ color: "var(--long)" }}>LP Vault (ALP/sALP)</span>
+                <strong>{(lpSplitBps / 100).toFixed(0)}%</strong>
+              </div>
+              <div className="fee-waterfall-item">
+                <span style={{ color: "var(--brand-tint)" }}>Protocol Treasury</span>
+                <strong>{(treasurySplitBps / 100).toFixed(0)}%</strong>
+              </div>
+              <div className="fee-waterfall-item">
+                <span style={{ color: "var(--warn)" }}>Insurance Fund</span>
+                <strong>{(insuranceSplitBps / 100).toFixed(0)}%</strong>
+              </div>
+              <div className="fee-waterfall-item">
+                <span style={{ color: "var(--cyan)" }}>Skew Loss Rebate</span>
+                <strong>{(lossRebateSplitBps / 100).toFixed(1)}%</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="card-panel">
+          <div className="pane-bar">
+            <strong style={{ fontSize: 12 }}>ugnot Isolated Reserve &amp; OI Risk Caps</strong>
+            <span className={`v2-pill ${ugnotOpensPaused ? "soft" : "pnl"}`}>
+              {ugnotOpensPaused ? "ugnot Opens Paused" : "Isolated Collateral Active"}
+            </span>
+          </div>
+          <div className="card-panel-body" style={{ gap: 10 }}>
+            <div className="ugnot-risk-grid">
+              <div>
+                <div className="field-label">
+                  <span>ugnot PnL Reserve</span>
+                  <span className="mono">
+                    {formatToken6(ugnotReserve6, 0)} / {ugnotReserveTarget6 > 0 ? formatToken6(ugnotReserveTarget6, 0) : "0"} aUSDC
+                  </span>
+                </div>
+                <div className="gauge-track" style={{ marginTop: 4 }}>
+                  <div className="gauge-fill" style={{ width: `${ugnotReservePct}%`, background: "var(--long)" }} />
+                </div>
+              </div>
+              <div>
+                <div className="field-label">
+                  <span>Global ugnot OI ({(maxUgnotOiBps / 100).toFixed(0)}% LP cap)</span>
+                  <span className="mono">
+                    {formatCompactUsd8(totalUgnotOiUsd8)} / {maxUgnotOiUsd8 > 0 ? formatCompactUsd8(maxUgnotOiUsd8) : "Uncapped"}
+                  </span>
+                </div>
+                <div className="gauge-track" style={{ marginTop: 4 }}>
+                  <div className="gauge-fill" style={{ width: `${ugnotOiCapPct}%`, background: "var(--cyan)" }} />
+                </div>
+              </div>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 11.5 }} className="text-secondary">
+              <span>
+                Treasury ugnot Cap:{" "}
+                <span className="mono">
+                  {formatToken6(treasuryUgnot6, 0)} / {maxTreasuryUgnot6 > 0 ? formatToken6(maxTreasuryUgnot6, 0) : "∞"} GNOT
+                </span>{" "}
+                ({treasuryCapPct.toFixed(1)}%)
+              </span>
+              <span className="mono text-muted">
+                Refill priority: Claims → ugnot Reserve → LP
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div className="card-panel">
         <div className="pane-bar">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <strong style={{ fontSize: 12 }}>{mv.selectTrancheTitle}</strong>
             <span className={`v2-pill ${trancheEnabled ? "v2" : "v1"}`}>
-              {trancheEnabled ? "Engine v2 Live" : "v1 Preview · Single-Tranche Pool"}
+              {trancheEnabled ? "TVL-Weighted Senior/Junior" : "v1 Single-Tranche Pool"}
             </span>
+            {feeShareInfo.recapThrottled && (
+              <span className="v2-pill soft">
+                {feeShareInfo.juniorOnly ? "Recap Mode: 100% Fees to Junior" : "Recap Throttle Active"}
+              </span>
+            )}
           </div>
           <span className="mono text-muted" style={{ fontSize: 11 }}>
             Min Junior Cushion: {minJuniorPct.toFixed(0)}% · Active: {activeShareSymbol}
@@ -423,7 +764,7 @@ export function VaultView({
                   )}
                   <strong>ALP-Junior · ALP</strong>
                   <span className="v2-pill pnl" style={{ marginLeft: 4 }}>
-                    First-Loss · High Yield
+                    1.0x Weight · First-Loss
                   </span>
                 </div>
                 <span className="mono" style={{ fontWeight: 600 }}>
@@ -438,16 +779,16 @@ export function VaultView({
                   Your Bal: <b className="mono">{vault ? formatToken6(vault.user_alp_balance) : "0.00"}</b> ALP
                 </span>
                 <span>
-                  Fee Split: <b>{(juniorFeeShareBps / 100).toFixed(0)}%</b> · PnL Gain:{" "}
-                  <b>{(juniorGainShareBps / 100).toFixed(0)}%</b>
+                  Eff. Fee Share: <b>{(feeShareInfo.juniorEffBps / 100).toFixed(1)}%</b> · Eff. Gain:{" "}
+                  <b>{(gainShareInfo.juniorEffBps / 100).toFixed(1)}%</b>
                 </span>
                 <span>
-                  Loss Priority: <b>First-Loss</b> · Lock{" "}
+                  Multiplier: <b>1.0x Fee / 1.0x PnL</b> · Lock{" "}
                   <b>{Math.round((vault?.withdraw_cooldown_sec ?? 900) / 60)}m</b>
                 </span>
               </div>
               <div className="gauge-track" style={{ height: 4 }}>
-                <div className="gauge-fill" style={{ width: `${(juniorFeeShareBps / 100).toFixed(0)}%`, background: "var(--long)" }} />
+                <div className="gauge-fill" style={{ width: `${(feeShareInfo.juniorEffBps / 100).toFixed(1)}%`, background: "var(--long)" }} />
               </div>
             </button>
 
@@ -465,7 +806,7 @@ export function VaultView({
                   )}
                   <strong>ALP-Senior · sALP</strong>
                   <span className="v2-pill cow" style={{ marginLeft: 4 }}>
-                    Protected · Stable Yield
+                    {(seniorFeeWeightBps / 10_000).toFixed(1)}x Weight · Protected
                   </span>
                 </div>
                 <span className="mono" style={{ fontWeight: 600 }}>
@@ -480,18 +821,18 @@ export function VaultView({
                   Your Bal: <b className="mono">{vault ? formatToken6(vault.user_salp_balance ?? 0) : "0.00"}</b> sALP
                 </span>
                 <span>
-                  Fee Split: <b>{(seniorFeeShareBps / 100).toFixed(0)}%</b> · PnL Gain:{" "}
-                  <b>{(seniorGainShareBps / 100).toFixed(0)}%</b>
+                  Eff. Fee Share: <b>{(feeShareInfo.seniorEffBps / 100).toFixed(1)}%</b> · Eff. Gain:{" "}
+                  <b>{(gainShareInfo.seniorEffBps / 100).toFixed(1)}%</b>
                 </span>
                 <span>
-                  Loss Priority: <b>Senior Protected</b> · Lock{" "}
+                  Multiplier: <b>{(seniorFeeWeightBps / 10_000).toFixed(1)}x Fee / {(seniorGainWeightBps / 10_000).toFixed(1)}x PnL</b> · Lock{" "}
                   <b>
                     {Math.round((vault?.senior_withdraw_cooldown_sec ?? vault?.withdraw_cooldown_sec ?? 900) / 60)}m
                   </b>
                 </span>
               </div>
               <div className="gauge-track" style={{ height: 4 }}>
-                <div className="gauge-fill" style={{ width: `${(seniorFeeShareBps / 100).toFixed(0)}%` }} />
+                <div className="gauge-fill" style={{ width: `${(feeShareInfo.seniorEffBps / 100).toFixed(1)}%` }} />
               </div>
             </button>
           </div>
@@ -503,7 +844,7 @@ export function VaultView({
           <div className="pane-bar">
             <strong style={{ fontSize: 12 }}>{mv.depositTitlePrefix} → {activeShareSymbol}</strong>
             <span className="mono text-muted" style={{ fontSize: 11 }}>
-              {selectedTranche} · Fee {lpFeeBps / 100}%
+              {selectedTranche} · Fee {lpFeeBps / 100}%{isV3Queue ? ` · +${(minExecFeeUgnot / 1e6).toFixed(2)} GNOT` : ""}
             </span>
           </div>
           <div className="card-panel-body">
@@ -526,6 +867,11 @@ export function VaultView({
               </div>
               <div className="ft-hint">
                 Est. mint: <span className="mono">{formatToken6(estMintShares6)} {activeShareSymbol}</span>
+                {isV3Queue && (
+                  <>
+                    {" · "}2-phase queue ({engineState?.lp_min_delay_blocks ?? 1} blk, ≤{engineState?.lp_max_tick_offset_sec ?? 6}s tick)
+                  </>
+                )}
               </div>
               {depositCushionBreach && (
                 <div className="ft-hint is-warn">
@@ -533,16 +879,20 @@ export function VaultView({
                 </div>
               )}
               {seniorDisabledV1 && (
-                <div className="ft-hint is-warn">Deploy Engine v2 to mint sALP</div>
+                <div className="ft-hint is-warn">Switch to Onyx v3 to mint sALP</div>
               )}
             </div>
             <button
               className="btn btn-primary"
               style={{ height: 36, width: "100%" }}
-              disabled={busy || seniorDisabledV1 || depositCushionBreach}
+              disabled={busy || seniorDisabledV1 || depositCushionBreach || depositAmt6 <= 0n}
               onClick={depositLP}
             >
-              {seniorDisabledV1 ? "Engine v2 required" : `${mv.approveMintBtnPrefix} ${activeShareSymbol}`}
+              {seniorDisabledV1
+                ? "Onyx v3 required"
+                : isV3Queue
+                  ? `Queue Deposit → ${activeShareSymbol}`
+                  : `${mv.approveMintBtnPrefix} ${activeShareSymbol}`}
             </button>
           </div>
         </div>
@@ -576,23 +926,33 @@ export function VaultView({
               </div>
               <div className="ft-hint">
                 Est. payout: <span className="mono">{formatToken6(estNetWithdrawAusdc6)} aUSDC</span>
+                {isV3Queue && ` · +${(minExecFeeUgnot / 1e6).toFixed(2)} GNOT bounty`}
               </div>
+              {withdrawBlockedByClaims && (
+                <div className="ft-hint is-warn">
+                  LP withdrawals are paused while {formatToken6(totalUnpaidClaims6)} aUSDC unpaid profit claims remain open.
+                </div>
+              )}
               {withdrawCushionBreach && (
                 <div className="ft-hint is-warn">
                   Withdrawal would drop Junior cushion below {minJuniorPct.toFixed(0)}% minimum while Senior is active.
                 </div>
               )}
               {seniorDisabledV1 && (
-                <div className="ft-hint is-warn">Deploy Engine v2 to redeem sALP</div>
+                <div className="ft-hint is-warn">Switch to Onyx v3 to redeem sALP</div>
               )}
             </div>
             <button
               className="btn"
               style={{ height: 36, width: "100%" }}
-              disabled={busy || seniorDisabledV1 || withdrawCushionBreach}
+              disabled={busy || seniorDisabledV1 || withdrawCushionBreach || withdrawBlockedByClaims || withdrawShares6 <= 0n}
               onClick={withdrawLP}
             >
-              {seniorDisabledV1 ? "Engine v2 required" : `${mv.redeemBtnPrefix} ${activeShareSymbol}`}
+              {seniorDisabledV1
+                ? "Onyx v3 required"
+                : isV3Queue
+                  ? `Queue Redeem (${activeShareSymbol})`
+                  : `${mv.redeemBtnPrefix} ${activeShareSymbol}`}
             </button>
           </div>
         </div>
@@ -614,6 +974,9 @@ export function VaultView({
                 <input value={rebalanceAusdc} onChange={(e) => setRebalanceAusdc(e.target.value)} />
                 <span className="input-suffix">aUSDC</span>
               </div>
+              <div className="ft-hint">
+                Refills unpaid claims → ugnot PnL reserve → LP pool.
+              </div>
             </div>
             <button className="btn" style={{ height: 36, width: "100%" }} disabled={busy} onClick={buyTreasuryUgnot}>
               {mv.swapGnotBtn}
@@ -621,6 +984,99 @@ export function VaultView({
           </div>
         </div>
       </div>
+
+      {/* P2 2-Phase LP Commit-Reveal Queue Panel */}
+      {supportsQueue && (
+        <div className="card-panel">
+          <div className="pane-bar">
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Clock size={13} color="var(--brand-tint)" />
+              <strong style={{ fontSize: 12 }}>2-Phase Commit–Reveal LP Queue</strong>
+              <span className="v2-pill cow">
+                {lpRequests.length} Pending
+              </span>
+            </div>
+            <span className="mono text-muted" style={{ fontSize: 11 }}>
+              Min Delay {engineState?.lp_min_delay_blocks ?? 1} blk · Causal Tick ≤{engineState?.lp_max_tick_offset_sec ?? 6}s · Window {engineState?.lp_max_settle_window_sec ?? 45}s
+            </span>
+          </div>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Provider</th>
+                  <th>Action</th>
+                  <th>Tranche</th>
+                  <th>Amount / Shares</th>
+                  <th>Min Out</th>
+                  <th>Window</th>
+                  <th style={{ textAlign: "right" }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lpRequests.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="empty-cell">
+                      No pending LP requests — keeper settles queued deposits &amp; withdrawals using post-commit Bolt ticks.
+                    </td>
+                  </tr>
+                ) : (
+                  lpRequests.map((req) => {
+                    const minHeight = req.commit_height + (engineState?.lp_min_delay_blocks ?? 1);
+                    const winEnd = req.commit_time + (engineState?.lp_max_settle_window_sec ?? 45);
+                    const remSec = winEnd - blockTime;
+                    const expired = remSec < 0;
+                    const ready = !expired && blockHeight >= minHeight && blockTime >= req.commit_time + 1;
+                    return (
+                      <tr key={req.request_id}>
+                        <td className="mono">#{req.request_id}</td>
+                        <td className="mono text-secondary">
+                          {req.provider.slice(0, 8)}...{req.provider.slice(-5)}
+                        </td>
+                        <td>
+                          <span className={`badge-soft ${req.action === "DEPOSIT" ? "badge-long" : "badge-short"}`}>
+                            {req.action}
+                          </span>
+                        </td>
+                        <td className="mono">{req.tranche}</td>
+                        <td className="mono">
+                          {formatToken6(req.amount)} {req.action === "DEPOSIT" ? "aUSDC" : req.tranche === "SENIOR" ? "sALP" : "ALP"}
+                        </td>
+                        <td className="mono text-secondary">{formatToken6(req.min_out)}</td>
+                        <td className="mono" style={{ color: expired ? "var(--short)" : ready ? "var(--long)" : "var(--warn)" }}>
+                          {expired ? "Expired" : ready ? `Ready (${remSec}s)` : `Wait blk #${minHeight}`}
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          {expired ? (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              disabled={busy}
+                              onClick={() => void cancelExpiredLPReq(req)}
+                            >
+                              Cancel &amp; Refund
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={busy || !ready}
+                              onClick={() => void executeLPReq(req)}
+                            >
+                              Execute
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <div className="card-panel">
         <div className="pane-bar">
@@ -664,7 +1120,10 @@ export function VaultView({
                     </td>
                     <td className="mono">{formatToken6(seniorPoolAusdc)}</td>
                     <td className="mono text-muted">0.00</td>
-                    <td className="text-secondary">Protected senior LP liquidity ({(seniorFeeShareBps / 100).toFixed(0)}% fee share)</td>
+                    <td className="text-secondary">
+                      Protected senior LP liquidity ({(seniorFeeWeightBps / 10_000).toFixed(1)}x fee ·{" "}
+                      {(seniorGainWeightBps / 10_000).toFixed(1)}x gain TVL-weighted, eff. {(feeShareInfo.seniorEffBps / 100).toFixed(1)}%)
+                    </td>
                   </tr>
                   <tr>
                     <td style={{ paddingLeft: 24 }} className="text-secondary">
@@ -672,7 +1131,9 @@ export function VaultView({
                     </td>
                     <td className="mono">{formatToken6(juniorPoolAusdc)}</td>
                     <td className="mono text-muted">0.00</td>
-                    <td className="text-secondary">First-loss cushion LP liquidity ({(juniorFeeShareBps / 100).toFixed(0)}% fee share)</td>
+                    <td className="text-secondary">
+                      First-loss cushion LP liquidity (1.0x weight, eff. {(feeShareInfo.juniorEffBps / 100).toFixed(1)}%)
+                    </td>
                   </tr>
                 </>
               )}
@@ -688,6 +1149,34 @@ export function VaultView({
                 <td className="mono">{vault ? formatToken6(vault.pending_ugnot) : "—"}</td>
                 <td className="text-secondary">Escrowed collateral for pending/limit orders</td>
               </tr>
+              {vault?.pending_lp_deposit_ausdc !== undefined && (
+                <tr>
+                  <td>Pending LP Escrow</td>
+                  <td className="mono">{formatToken6(vault.pending_lp_deposit_ausdc)}</td>
+                  <td className="mono text-muted">
+                    {formatToken6(vault.pending_lp_shares_junior ?? 0)} ALP · {formatToken6(vault.pending_lp_shares_senior ?? 0)} sALP
+                  </td>
+                  <td className="text-secondary">2-phase commit–reveal escrowed LP deposits &amp; redemption shares</td>
+                </tr>
+              )}
+              {vault?.ugnot_reserve_ausdc !== undefined && (
+                <tr>
+                  <td>ugnot Isolated Reserve</td>
+                  <td className="mono pos-long">{formatToken6(vault.ugnot_reserve_ausdc)}</td>
+                  <td className="mono text-muted">—</td>
+                  <td className="text-secondary">
+                    Dedicated aUSDC buffer absorbing ugnot-collateral profits ahead of LP &amp; Insurance (target {formatToken6(vault.ugnot_reserve_target_ausdc ?? 0, 0)} aUSDC)
+                  </td>
+                </tr>
+              )}
+              {(vault?.total_unpaid_claims_ausdc !== undefined || vault?.claimable_ausdc !== undefined) && (
+                <tr>
+                  <td>Unpaid Trader Profit Claims</td>
+                  <td className="mono">{formatToken6(vault?.claimable_ausdc ?? 0)}</td>
+                  <td className="mono text-muted">Owed: {formatToken6(vault?.total_unpaid_claims_ausdc ?? 0)}</td>
+                  <td className="text-secondary">Funded claimable buffer &amp; remaining unpaid PnL claim queue</td>
+                </tr>
+              )}
               <tr>
                 <td>Skew Loss Rebate Pool</td>
                 <td className="mono pos-long">{vault ? formatToken6(vault.loss_rebate_ausdc ?? 0) : "—"}</td>
@@ -695,20 +1184,22 @@ export function VaultView({
                 <td className="text-secondary">
                   {vault?.loss_rebate_share_bps !== undefined
                     ? `Funded by ${(vault.loss_rebate_share_bps / 100).toFixed(1)}% of aUSDC fees + crowded funding to rebate counter-skew losses`
-                    : "Counter-skew loss rebate reserve (Engine v2 pool)"}
+                    : "Counter-skew loss rebate reserve"}
                 </td>
               </tr>
               <tr>
                 <td>Insurance Fund</td>
                 <td className="mono pos-long">{vault ? formatToken6(vault.insurance_ausdc) : "—"}</td>
-                <td className="mono">—</td>
-                <td className="text-secondary">First-loss buffer absorbing liquidation shortfalls</td>
+                <td className="mono">{vault ? formatToken6(0) : "—"}</td>
+                <td className="text-secondary">Funded by 15% of fees; absorbs bad-debt &amp; liquidation shortfalls</td>
               </tr>
               <tr>
                 <td>Treasury / Protocol Fees</td>
                 <td className="mono">{vault ? formatToken6(vault.protocol_fees_ausdc) : "—"}</td>
-                <td className="mono">{vault ? formatToken6(vault.treasury_ugnot) : "—"}</td>
-                <td className="text-secondary">Protocol fees & ugnot rebalance inventory</td>
+                <td className="mono">
+                  {vault ? `${formatToken6(vault.treasury_ugnot)} · Fee ${formatToken6(vault.protocol_fees_ugnot ?? 0)}` : "—"}
+                </td>
+                <td className="text-secondary">Protocol fee split (25%) &amp; ugnot rebalance inventory</td>
               </tr>
             </tbody>
           </table>

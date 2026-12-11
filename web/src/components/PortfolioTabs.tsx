@@ -183,7 +183,7 @@ export function PortfolioTabs({
       caller: account,
       pkgPath: network.engineRealm,
       func: isPnLShare ? "CreateOrderWithFeeMode" : "CreateOrder",
-      send: `${minExecFeeUgnot || 100_000}ugnot`,
+      send: `${minExecFeeUgnot || 1_200_000}ugnot`,
       args: isPnLShare ? [...baseArgs, "PNL_SHARE"] : baseArgs,
     };
   }
@@ -401,7 +401,7 @@ export function PortfolioTabs({
     const parts: string[] = [];
     if (tp8 > 0n) parts.push(`TP +${preset.tpRoiPct}% (${formatMarketPrice(Number(tp8), mkt)})`);
     if (sl8 > 0n && preset.slRoiPct > 0) parts.push(`SL -${preset.slRoiPct}% (${formatMarketPrice(Number(sl8), mkt)})`);
-    return `${parts.join(" · ")} · Exec fee ${((minExecFeeUgnot || 100_000) / 1e6).toFixed(2)} GNOT/order`;
+    return `${parts.join(" · ")} · Exec fee ${((minExecFeeUgnot || 1_200_000) / 1e6).toFixed(2)} GNOT/order`;
   }
 
   async function armFlashPreset(pos: PositionInfo, preset: FlashBracketPreset) {

@@ -34,6 +34,11 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api\/indexer/, ""),
       },
+      "/api/rfq": {
+        target: "http://127.0.0.1:8093",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/rfq/, ""),
+      },
     },
   },
 });

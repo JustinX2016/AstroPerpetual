@@ -414,7 +414,7 @@ export function MarketsView({
                                 <span className="stat-label">Fees (Flat / CoW / PnL)</span>
                                 <span>
                                   {m.taker_fee_bps} bp / -{((m.cow_fee_discount_bps ?? 5000) / 100).toFixed(0)}% /{" "}
-                                  {((m.pnl_share_bps ?? 1500) / 100).toFixed(0)}% ({m.pnl_share_min_hold_sec ?? 60}s)
+                                  {((m.pnl_share_bps ?? 1500) / 100).toFixed(0)}% ({m.pnl_share_min_hold_sec ?? 300}s)
                                 </span>
                               </div>
                               <div>
@@ -424,10 +424,19 @@ export function MarketsView({
                                   {formatCompactUsd8(m.max_long_oi_usd)} / {formatCompactUsd8(m.max_short_oi_usd)}
                                 </span>
                               </div>
+                              {(m.max_ugnot_long_oi_usd || m.total_rfq_volume_usd) && (
+                                <div>
+                                  <span className="stat-label">ugnot Cap / RFQ Vol</span>
+                                  <span>
+                                    {m.max_ugnot_long_oi_usd ? `${formatCompactUsd8(m.max_ugnot_long_oi_usd)} / ${formatCompactUsd8(m.max_ugnot_short_oi_usd ?? 0)}` : "Uncapped"}
+                                    {m.total_rfq_volume_usd ? ` · RFQ ${formatCompactUsd8(m.total_rfq_volume_usd)}` : ""}
+                                  </span>
+                                </div>
+                              )}
                               <div>
                                 <span className="stat-label">Commit Bounds</span>
                                 <span>
-                                  ≥{m.min_delay_blocks} blk · ≤{m.max_tick_offset_sec}s skew · {m.max_settle_window_sec}s settle
+                                  ≥{m.min_delay_blocks} blk · ≤{m.max_tick_offset_sec}s tick · {m.max_settle_window_sec}s settle
                                 </span>
                               </div>
                             </div>

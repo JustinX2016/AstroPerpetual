@@ -3,7 +3,7 @@
   "networks": [
     {
       "id": "onyx",
-      "label": "Gno.land Onyx Testnet (v2)",
+      "label": "Gno.land Onyx Testnet (v3)",
       "chainId": "onyx-1",
       "rpcUrl": "https://gno.rpc.testnet.cumulo.me:443",
       "proxyRpcPath": "/api/onyx-rpc",
@@ -16,7 +16,31 @@
       "faucetUrl": "https://onyx.testnets.gno.land/faucet",
       "boltUrl": "https://astro-oracle-six.vercel.app/api/bolt",
       "aggregatorUrl": "https://astro-oracle-six.vercel.app/api/pull",
-      "indexerUrl": "http://127.0.0.1:8092",
+      "indexerUrl": "/api/indexer",
+      "rfqUrl": "/api/rfq",
+      "engineRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/engine",
+      "vaultRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/lp_vault",
+      "ausdcRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/ausdc",
+      "adapterRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/oracle_adapter",
+      "oracleRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
+      "porRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por"
+    },
+    {
+      "id": "onyx-v2",
+      "label": "Gno.land Onyx Testnet (v2 - Legacy)",
+      "chainId": "onyx-1",
+      "rpcUrl": "https://gno.rpc.testnet.cumulo.me:443",
+      "proxyRpcPath": "/api/onyx-rpc",
+      "fallbackRpcUrls": [
+        "https://gnoland-testnet-rpc.itrocket.net:443",
+        "https://rpc.onyx.testnets.gno.land:443"
+      ],
+      "gnowebUrl": "https://onyx.testnets.gno.land",
+      "explorerUrl": "https://gnoscan.io",
+      "faucetUrl": "https://onyx.testnets.gno.land/faucet",
+      "boltUrl": "https://astro-oracle-six.vercel.app/api/bolt",
+      "aggregatorUrl": "https://astro-oracle-six.vercel.app/api/pull",
+      "indexerUrl": "",
       "engineRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/engine",
       "vaultRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/lp_vault",
       "ausdcRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/ausdc",

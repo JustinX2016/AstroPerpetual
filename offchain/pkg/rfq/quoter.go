@@ -1,0 +1,643 @@
+// Package rfq implements an indicative / Ed25519-signed off-chain RFQ quoter
+// compatible with AstroPerp's ASTROPERP_RFQ_V1 domain-separated quote digest.
+package rfq
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/astroperpetual/offchain/pkg/oracle"
+)
+
+const (
+	DomainV1              = "ASTROPERP_RFQ_V1"
+	maxQuoteBodyBytes     = 16 << 10
+	defaultSpreadBps      = uint64(4)
+	defaultQuoteTTL       = 15 * time.Second
+	defaultMaxQuoteUSD    = uint64(500_000) * 100_000_000 // $500K (1e8)
+	defaultCacheTTL       = 15 * time.Second
+	maxAllowedSpreadBps   = uint64(250)
+	maxAllowedOracleDevBp = uint64(500)
+	gnoAddrPattern        = `^g1[0-9a-z]{38}$`
+)
+
+var (
+	gnoAddrRE = regexp.MustCompile(gnoAddrPattern)
+	priceScale = big.NewInt(100_000_000)
+)
+
+type GnoReader interface {
+	QEvalJSON(ctx context.Context, expr string, dst any) error
+	QEval(ctx context.Context, expr string) (string, error)
+}
+
+type MarketMeta struct {
+	MarketID        string `json:"market_id"`
+	FeedID          string `json:"feed_id"`
+	QuoteFeedID     string `json:"quote_feed_id"`
+	IsRatio         bool   `json:"is_ratio"`
+	MinOrderSizeUSD uint64 `json:"min_order_size_usd"`
+	MaxLegSkewSec   int64  `json:"max_leg_skew_sec"`
+	Paused          bool   `json:"paused"`
+}
+
+type EngineSnapshot struct {
+	ChainID           string `json:"chain_id"`
+	RFQEnabled        bool   `json:"rfq_enabled"`
+	RFQTakerFeeBps    uint64 `json:"rfq_taker_fee_bps"`
+	RFQMakerFeeBps    uint64 `json:"rfq_maker_fee_bps"`
+	RFQMaxOracleDevBp uint64 `json:"rfq_max_oracle_dev_bps"`
+}
+
+type Config struct {
+	ChainID            string
+	EngineRealm        string
+	MakerAddress       string
+	PrivateKeyHex      string
+	SpreadBps          uint64
+	QuoteTTL           time.Duration
+	MaxSizeUSD         uint64
+	MakerCollateralBps uint64
+	CORSOrigin         string
+	NowFunc            func() time.Time
+}
+
+type Service struct {
+	cfg       Config
+	rpc       GnoReader
+	ora       *oracle.Client
+	privKey   ed25519.PrivateKey
+	pubKeyHex string
+	signed    bool
+	nonce     atomic.Uint64
+	nowFn     func() time.Time
+
+	cacheMu     sync.Mutex
+	cachedAt    time.Time
+	cachedEng   EngineSnapshot
+	cachedMkts  map[string]MarketMeta
+	hasCache    bool
+}
+
+type QuoteRequest struct {
+	MarketID        string `json:"market_id"`
+	TakerIsBuy      bool   `json:"taker_is_buy"`
+	FillSizeUSD     uint64 `json:"fill_size_usd"`
+	TakerReduceOnly bool   `json:"taker_reduce_only"`
+	BoundTaker      string `json:"bound_taker"`
+}
+
+type QuoteResponse struct {
+	Signed             bool   `json:"signed"`
+	Indicative         bool   `json:"indicative"`
+	ChainID            string `json:"chain_id"`
+	EngineRealm        string `json:"engine_realm"`
+	MarketID           string `json:"market_id"`
+	Maker              string `json:"maker"`
+	MakerIsBuy         bool   `json:"maker_is_buy"`
+	MakerReduceOnly    bool   `json:"maker_reduce_only"`
+	MakerCollateralBps uint64 `json:"maker_collateral_bps"`
+	QuotePrice         uint64 `json:"quote_price"`
+	OraclePrice        uint64 `json:"oracle_price"`
+	SpreadBps          uint64 `json:"spread_bps"`
+	MaxSizeUSD         uint64 `json:"max_size_usd"`
+	MinSizeUSD         uint64 `json:"min_size_usd"`
+	Nonce              uint64 `json:"nonce"`
+	Expiry             int64  `json:"expiry"`
+	TTLSec             int64  `json:"ttl_sec"`
+	BoundTaker         string `json:"bound_taker"`
+	DigestHex          string `json:"digest_hex"`
+	SigHex             string `json:"sig_hex"`
+	TakerFeeBps        uint64 `json:"taker_fee_bps"`
+	MakerFeeBps        uint64 `json:"maker_fee_bps"`
+	MaxOracleDevBps    uint64 `json:"max_oracle_dev_bps"`
+	PackedFeedObs      string `json:"packed_feed_obs"`
+}
+
+// QuoteDigest computes the exact SHA-256 domain-separated digest matching
+// engine.RFQQuoteDigest in gno/r/astroperp/engine/rfq.gno.
+func QuoteDigest(
+	chainID string,
+	enginePkgPath string,
+	marketID string,
+	maker string,
+	makerIsBuy bool,
+	makerReduceOnly bool,
+	makerCollateralBps uint64,
+	quotePrice uint64,
+	maxSizeUSD uint64,
+	minSizeUSD uint64,
+	nonce uint64,
+	expiry int64,
+	boundTaker string,
+) []byte {
+	sideStr := "SELL"
+	if makerIsBuy {
+		sideStr = "BUY"
+	}
+	msg := DomainV1 + "|" +
+		chainID + "|" +
+		enginePkgPath + "|" +
+		marketID + "|" +
+		maker + "|" +
+		sideStr + "|" +
+		strconv.FormatBool(makerReduceOnly) + "|" +
+		strconv.FormatUint(makerCollateralBps, 10) + "|" +
+		strconv.FormatUint(quotePrice, 10) + "|" +
+		strconv.FormatUint(maxSizeUSD, 10) + "|" +
+		strconv.FormatUint(minSizeUSD, 10) + "|" +
+		strconv.FormatUint(nonce, 10) + "|" +
+		strconv.FormatInt(expiry, 10) + "|" +
+		boundTaker
+	sum := sha256.Sum256([]byte(msg))
+	out := make([]byte, len(sum))
+	copy(out, sum[:])
+	return out
+}
+
+// LoadKeyHexFile reads a 32-byte seed or 64-byte Ed25519 private key in hex
+// from a dedicated secret file, rejecting world-readable files on Unix.
+func LoadKeyHexFile(path string) (string, error) {
+	clean := filepath.Clean(strings.TrimSpace(path))
+	if clean == "" || clean == "." {
+		return "", errors.New("rfq: empty key file path")
+	}
+	info, err := os.Stat(clean)
+	if err != nil {
+		return "", fmt.Errorf("rfq: stat key file: %w", err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return "", fmt.Errorf("rfq: key file %s must have 0600/0400 permissions", clean)
+	}
+	raw, err := os.ReadFile(clean)
+	if err != nil {
+		return "", fmt.Errorf("rfq: read key file: %w", err)
+	}
+	trimmed := strings.TrimPrefix(strings.TrimSpace(string(raw)), "0x")
+	trimmed = strings.TrimPrefix(trimmed, "0X")
+	if _, err := parseEd25519Hex(trimmed); err != nil {
+		return "", err
+	}
+	return trimmed, nil
+}
+
+func parseEd25519Hex(hexStr string) (ed25519.PrivateKey, error) {
+	norm := strings.TrimSpace(hexStr)
+	norm = strings.TrimPrefix(norm, "0x")
+	norm = strings.TrimPrefix(norm, "0X")
+	raw, err := hex.DecodeString(norm)
+	if err != nil {
+		return nil, fmt.Errorf("rfq: invalid private key hex: %w", err)
+	}
+	switch len(raw) {
+	case ed25519.SeedSize:
+		return ed25519.NewKeyFromSeed(raw), nil
+	case ed25519.PrivateKeySize:
+		pk := make(ed25519.PrivateKey, ed25519.PrivateKeySize)
+		copy(pk, raw)
+		return pk, nil
+	default:
+		return nil, fmt.Errorf("rfq: expected %d-byte seed or %d-byte private key, got %d bytes", ed25519.SeedSize, ed25519.PrivateKeySize, len(raw))
+	}
+}
+
+func NewService(cfg Config, rpc GnoReader, ora *oracle.Client) (*Service, error) {
+	if strings.TrimSpace(cfg.ChainID) == "" {
+		cfg.ChainID = "onyx-1"
+	}
+	if strings.TrimSpace(cfg.EngineRealm) == "" {
+		return nil, errors.New("rfq: engine realm is required")
+	}
+	if cfg.SpreadBps == 0 {
+		cfg.SpreadBps = defaultSpreadBps
+	}
+	if cfg.SpreadBps > maxAllowedSpreadBps {
+		cfg.SpreadBps = maxAllowedSpreadBps
+	}
+	if cfg.QuoteTTL <= 0 {
+		cfg.QuoteTTL = defaultQuoteTTL
+	}
+	if cfg.MaxSizeUSD == 0 {
+		cfg.MaxSizeUSD = defaultMaxQuoteUSD
+	}
+	if cfg.MakerCollateralBps == 0 {
+		cfg.MakerCollateralBps = 2000 // 20% collateralization = 5x leverage
+	}
+	nowFn := cfg.NowFunc
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+
+	var priv ed25519.PrivateKey
+	var pubHex string
+	signed := false
+	keyHex := strings.TrimSpace(cfg.PrivateKeyHex)
+	maker := strings.TrimSpace(cfg.MakerAddress)
+	if keyHex != "" || maker != "" {
+		if keyHex == "" || !gnoAddrRE.MatchString(maker) {
+			return nil, errors.New("rfq: signed mode requires both valid -maker g1 address and Ed25519 private key")
+		}
+		var err error
+		priv, err = parseEd25519Hex(keyHex)
+		if err != nil {
+			return nil, err
+		}
+		pub := priv.Public().(ed25519.PublicKey)
+		pubHex = hex.EncodeToString(pub)
+		signed = true
+	}
+
+	s := &Service{
+		cfg:        cfg,
+		rpc:        rpc,
+		ora:        ora,
+		privKey:    priv,
+		pubKeyHex:  pubHex,
+		signed:     signed,
+		nowFn:      nowFn,
+		cachedMkts: make(map[string]MarketMeta),
+	}
+	s.nonce.Store(uint64(nowFn().UnixMicro()))
+	return s, nil
+}
+
+func (s *Service) InitMinNonce(ctx context.Context) {
+	if !s.signed || s.rpc == nil {
+		return
+	}
+	raw, err := s.rpc.QEval(ctx, fmt.Sprintf("%s.RFQMakerMinNonce(%q)", s.cfg.EngineRealm, s.cfg.MakerAddress))
+	if err != nil {
+		return
+	}
+	if m := parseUintFromQEval(raw); m > 0 {
+		for {
+			cur := s.nonce.Load()
+			if cur >= m {
+				break
+			}
+			if s.nonce.CompareAndSwap(cur, m) {
+				break
+			}
+		}
+	}
+}
+
+func parseUintFromQEval(raw string) uint64 {
+	s := strings.TrimSpace(raw)
+	if strings.HasPrefix(s, "(") {
+		s = strings.TrimPrefix(s, "(")
+		if i := strings.IndexByte(s, ' '); i > 0 {
+			s = s[:i]
+		}
+	}
+	v, _ := strconv.ParseUint(strings.TrimSpace(s), 10, 64)
+	return v
+}
+
+func (s *Service) loadChainMeta(ctx context.Context) (EngineSnapshot, map[string]MarketMeta, error) {
+	s.cacheMu.Lock()
+	if s.hasCache && s.nowFn().Sub(s.cachedAt) < defaultCacheTTL {
+		eng := s.cachedEng
+		mkts := make(map[string]MarketMeta, len(s.cachedMkts))
+		for k, v := range s.cachedMkts {
+			mkts[k] = v
+		}
+		s.cacheMu.Unlock()
+		return eng, mkts, nil
+	}
+	s.cacheMu.Unlock()
+
+	if s.rpc == nil {
+		return EngineSnapshot{}, nil, errors.New("rfq: rpc client unavailable")
+	}
+
+	var eng EngineSnapshot
+	if err := s.rpc.QEvalJSON(ctx, s.cfg.EngineRealm+".ExportStateJSON()", &eng); err != nil {
+		return EngineSnapshot{}, nil, fmt.Errorf("rfq: load engine state: %w", err)
+	}
+	var mktWrap struct {
+		Markets []MarketMeta `json:"markets"`
+	}
+	if err := s.rpc.QEvalJSON(ctx, s.cfg.EngineRealm+".ExportMarketsJSON()", &mktWrap); err != nil {
+		return EngineSnapshot{}, nil, fmt.Errorf("rfq: load markets: %w", err)
+	}
+	mkts := make(map[string]MarketMeta, len(mktWrap.Markets))
+	for _, m := range mktWrap.Markets {
+		mkts[strings.ToUpper(m.MarketID)] = m
+	}
+
+	s.cacheMu.Lock()
+	s.cachedEng = eng
+	s.cachedMkts = mkts
+	s.cachedAt = s.nowFn()
+	s.hasCache = true
+	s.cacheMu.Unlock()
+
+	return eng, mkts, nil
+}
+
+func (s *Service) resolveOraclePriceAndObs(ctx context.Context, m MarketMeta) (uint64, string, error) {
+	if s.ora == nil {
+		return 0, "", errors.New("rfq: oracle client unavailable")
+	}
+	baseTk, err := s.ora.FetchLatest(ctx, m.FeedID)
+	if err != nil || !baseTk.QuorumMet || baseTk.PackedObservations == "" || baseTk.EffectivePrice() == 0 {
+		return 0, "", fmt.Errorf("rfq: missing fresh tick for %s", m.FeedID)
+	}
+	if !m.IsRatio && strings.TrimSpace(m.QuoteFeedID) == "" {
+		return baseTk.EffectivePrice(), baseTk.PackedObservations, nil
+	}
+	quoteTk, err := s.ora.FetchLatest(ctx, m.QuoteFeedID)
+	if err != nil || !quoteTk.QuorumMet || quoteTk.PackedObservations == "" || quoteTk.EffectivePrice() == 0 {
+		return 0, "", fmt.Errorf("rfq: missing fresh quote tick for %s", m.QuoteFeedID)
+	}
+	if m.MaxLegSkewSec > 0 {
+		diff := baseTk.EffectiveTimestamp() - quoteTk.EffectiveTimestamp()
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff > m.MaxLegSkewSec {
+			return 0, "", fmt.Errorf("rfq: ratio leg skew %ds exceeds limit %ds", diff, m.MaxLegSkewSec)
+		}
+	}
+	num := new(big.Int).Mul(new(big.Int).SetUint64(baseTk.EffectivePrice()), priceScale)
+	ratio := new(big.Int).Quo(num, new(big.Int).SetUint64(quoteTk.EffectivePrice()))
+	if ratio.Sign() <= 0 || !ratio.IsUint64() {
+		return 0, "", errors.New("rfq: invalid ratio oracle price")
+	}
+	packed := fmt.Sprintf("%s|%s\n%s|%s", m.FeedID, baseTk.PackedObservations, m.QuoteFeedID, quoteTk.PackedObservations)
+	return ratio.Uint64(), packed, nil
+}
+
+func ComputeQuotePrice(oraclePrice uint64, makerIsBuy bool, spreadBps uint64, maxOracleDevBps uint64) (uint64, uint64) {
+	if oraclePrice == 0 {
+		return 0, 0
+	}
+	if maxOracleDevBps == 0 || maxOracleDevBps > maxAllowedOracleDevBp {
+		maxOracleDevBps = 100
+	}
+	halfSpread := (spreadBps + 1) / 2
+	if halfSpread >= maxOracleDevBps {
+		halfSpread = maxOracleDevBps - 1
+	}
+	// Maker sells slightly above oracle (taker buys) or buys slightly below oracle (taker sells).
+	num := new(big.Int).SetUint64(oraclePrice)
+	if makerIsBuy {
+		num.Mul(num, new(big.Int).SetUint64(10_000-halfSpread))
+	} else {
+		num.Mul(num, new(big.Int).SetUint64(10_000+halfSpread))
+	}
+	num.Quo(num, big.NewInt(10_000))
+	qp := num.Uint64()
+	if qp == 0 {
+		qp = 1
+	}
+	return qp, halfSpread * 2
+}
+
+func (s *Service) BuildQuote(ctx context.Context, req QuoteRequest) (QuoteResponse, int, error) {
+	marketID := strings.ToUpper(strings.TrimSpace(req.MarketID))
+	if marketID == "" {
+		return QuoteResponse{}, http.StatusBadRequest, errors.New("market_id is required")
+	}
+	if req.FillSizeUSD == 0 || req.FillSizeUSD > s.cfg.MaxSizeUSD {
+		return QuoteResponse{}, http.StatusBadRequest, fmt.Errorf("fill_size_usd must be in [1, %d]", s.cfg.MaxSizeUSD)
+	}
+	boundTaker := strings.TrimSpace(req.BoundTaker)
+	if boundTaker != "" && !gnoAddrRE.MatchString(boundTaker) {
+		return QuoteResponse{}, http.StatusBadRequest, errors.New("bound_taker must be empty or valid g1... address")
+	}
+
+	eng, mkts, err := s.loadChainMeta(ctx)
+	if err != nil {
+		return QuoteResponse{}, http.StatusServiceUnavailable, err
+	}
+	if !eng.RFQEnabled {
+		return QuoteResponse{}, http.StatusServiceUnavailable, errors.New("on-chain RFQ is currently disabled")
+	}
+	m, ok := mkts[marketID]
+	if !ok {
+		return QuoteResponse{}, http.StatusBadRequest, fmt.Errorf("unknown market_id %q", marketID)
+	}
+	if m.Paused {
+		return QuoteResponse{}, http.StatusServiceUnavailable, fmt.Errorf("market %s is paused", m.MarketID)
+	}
+	minSize := m.MinOrderSizeUSD
+	if minSize == 0 {
+		minSize = 1
+	}
+	if req.FillSizeUSD < minSize {
+		return QuoteResponse{}, http.StatusBadRequest, fmt.Errorf("fill_size_usd below min_order_size_usd (%d)", minSize)
+	}
+
+	oraclePrice, packedObs, err := s.resolveOraclePriceAndObs(ctx, m)
+	if err != nil {
+		return QuoteResponse{}, http.StatusServiceUnavailable, err
+	}
+
+	makerIsBuy := !req.TakerIsBuy
+	quotePrice, effSpread := ComputeQuotePrice(oraclePrice, makerIsBuy, s.cfg.SpreadBps, eng.RFQMaxOracleDevBp)
+
+	chainID := s.cfg.ChainID
+	if strings.TrimSpace(eng.ChainID) != "" {
+		chainID = eng.ChainID
+	}
+	maxSize := s.cfg.MaxSizeUSD
+	if req.FillSizeUSD > maxSize {
+		maxSize = req.FillSizeUSD
+	}
+	nonce := s.nonce.Add(1)
+	now := s.nowFn().Unix()
+	ttl := int64(s.cfg.QuoteTTL.Seconds())
+	if ttl <= 0 {
+		ttl = 15
+	}
+	expiry := now + ttl
+	maker := s.cfg.MakerAddress
+	makerReduceOnly := false
+	digest := QuoteDigest(
+		chainID,
+		s.cfg.EngineRealm,
+		m.MarketID,
+		maker,
+		makerIsBuy,
+		makerReduceOnly,
+		s.cfg.MakerCollateralBps,
+		quotePrice,
+		maxSize,
+		minSize,
+		nonce,
+		expiry,
+		boundTaker,
+	)
+
+	var sigHex string
+	if s.signed {
+		sig := ed25519.Sign(s.privKey, digest)
+		sigHex = hex.EncodeToString(sig)
+	}
+
+	devBps := eng.RFQMaxOracleDevBp
+	if devBps == 0 {
+		devBps = 100
+	}
+
+	return QuoteResponse{
+		Signed:             s.signed,
+		Indicative:         !s.signed,
+		ChainID:            chainID,
+		EngineRealm:        s.cfg.EngineRealm,
+		MarketID:           m.MarketID,
+		Maker:              maker,
+		MakerIsBuy:         makerIsBuy,
+		MakerReduceOnly:    makerReduceOnly,
+		MakerCollateralBps: s.cfg.MakerCollateralBps,
+		QuotePrice:         quotePrice,
+		OraclePrice:        oraclePrice,
+		SpreadBps:          effSpread,
+		MaxSizeUSD:         maxSize,
+		MinSizeUSD:         minSize,
+		Nonce:              nonce,
+		Expiry:             expiry,
+		TTLSec:             ttl,
+		BoundTaker:         boundTaker,
+		DigestHex:          hex.EncodeToString(digest),
+		SigHex:             sigHex,
+		TakerFeeBps:        eng.RFQTakerFeeBps,
+		MakerFeeBps:        eng.RFQMakerFeeBps,
+		MaxOracleDevBps:    devBps,
+		PackedFeedObs:      packedObs,
+	}, http.StatusOK, nil
+}
+
+func (s *Service) withCORS(next http.Handler) http.Handler {
+	allowed := strings.TrimSpace(s.cfg.CORSOrigin)
+	if allowed == "" {
+		allowed = "*"
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if allowed == "*" {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		} else {
+			origin := r.Header.Get("Origin")
+			for _, candidate := range strings.Split(allowed, ",") {
+				if strings.TrimSpace(candidate) == origin && origin != "" {
+					w.Header().Set("Access-Control-Allow-Origin", origin)
+					w.Header().Set("Vary", "Origin")
+					break
+				}
+			}
+		}
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (s *Service) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		mode := "indicative"
+		if s.signed {
+			mode = "signed"
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"mode":         mode,
+			"chain_id":     s.cfg.ChainID,
+			"engine_realm": s.cfg.EngineRealm,
+		})
+	})
+
+	mux.HandleFunc("/v1/info", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		eng, _, err := s.loadChainMeta(r.Context())
+		mode := "indicative"
+		if s.signed {
+			mode = "signed"
+		}
+		resp := map[string]any{
+			"mode":               mode,
+			"signed":             s.signed,
+			"chain_id":           s.cfg.ChainID,
+			"engine_realm":       s.cfg.EngineRealm,
+			"maker":              s.cfg.MakerAddress,
+			"pubkey_hex":         s.pubKeyHex,
+			"spread_bps":         s.cfg.SpreadBps,
+			"quote_ttl_sec":      int64(s.cfg.QuoteTTL.Seconds()),
+			"max_size_usd":       s.cfg.MaxSizeUSD,
+			"rfq_enabled":        eng.RFQEnabled,
+			"taker_fee_bps":      eng.RFQTakerFeeBps,
+			"maker_fee_bps":      eng.RFQMakerFeeBps,
+			"max_oracle_dev_bps": eng.RFQMaxOracleDevBp,
+		}
+		if err != nil {
+			resp["rpc_error"] = err.Error()
+		}
+		writeJSON(w, http.StatusOK, resp)
+	})
+
+	mux.HandleFunc("/v1/quote", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxQuoteBodyBytes+1))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read request body"})
+			return
+		}
+		if len(body) > maxQuoteBodyBytes {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
+			return
+		}
+		var req QuoteRequest
+		if err := json.Unmarshal(body, &req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON request"})
+			return
+		}
+		resp, status, err := s.BuildQuote(r.Context(), req)
+		if err != nil {
+			writeJSON(w, status, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, status, resp)
+	})
+
+	return s.withCORS(mux)
+}

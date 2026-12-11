@@ -84,7 +84,7 @@ func main(cur realm) {
 		250_000, 150, 6, 50,
 		1_000_000*fp.UsdScale, 10_000, 3_000,
 		200_000*fp.UsdScale, 200_000*fp.UsdScale,
-		10*fp.UsdScale, 1, 25, 180,
+		10*fp.UsdScale, 1, 6, 180,
 	)
 
 	traders := []address{trader1, trader2, trader3, trader4, trader5, trader6}
@@ -105,18 +105,18 @@ func main(cur realm) {
 		lp_vault.SeedLossRebate(cross(cur), 0)
 	})
 
-	// 1. Default 10% aUSDC fee split feeds LossRebateAusdc:
-	// Trader1 opens $10,000 LONG @ $50,000 -> $6.00 fee (6_000_000) -> 10% = 600_000 (0.60 aUSDC) into lossRebateAusdc.
-	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	// 1. Default 5% aUSDC fee split feeds LossRebateAusdc:
+	// Trader1 opens $10,000 LONG @ $50,000 -> $6.00 fee (6_000_000) -> 5% = 300_000 (0.30 aUSDC) into lossRebateAusdc.
+	setCtx(trader1, 101, 1700000106, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o1 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 51_000*fp.PriceScale)
 
 	setCtx(keeper, 102, 1700000112, nil)
 	if !engine.ExecuteOrder(cross(cur), o1, obsBtc110, "") {
 		panic("expected trader1 LONG open to execute")
 	}
-	if lp_vault.LossRebateAusdc() != 600_000 {
-		panic("expected 10% fee split = 600000 in lossRebateAusdc, got " + strconv.FormatUint(lp_vault.LossRebateAusdc(), 10))
+	if lp_vault.LossRebateAusdc() != 300_000 {
+		panic("expected 5% fee split = 300000 in lossRebateAusdc, got " + strconv.FormatUint(lp_vault.LossRebateAusdc(), 10))
 	}
 
 	// 2. Governance bounds on SetSkewIncentives, UpdateMarketConfig & SetLossRebateShare
@@ -160,14 +160,14 @@ func main(cur realm) {
 	// Activate valid incentives: 100% fee waiver (0 fee), 2 bps maker rebate, 20% loss rebate after 60s, 25% funding split.
 	engine.SetSkewIncentives(cross(cur), "BTC-USD", 10_000, 2, 2_000, 60, 2_500)
 	assertPanics("UpdateMarketConfig cannot lower TakerFeeBps below 2*makerRebate", func() {
-		engine.UpdateMarketConfig(cross(cur), "BTC-USD", 250_000, 150, 3, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 200_000*fp.UsdScale, 200_000*fp.UsdScale, 10*fp.UsdScale, 1, 25, 180)
+		engine.UpdateMarketConfig(cross(cur), "BTC-USD", 250_000, 150, 3, 50, 1_000_000*fp.UsdScale, 10_000, 3_000, 200_000*fp.UsdScale, 200_000*fp.UsdScale, 10*fp.UsdScale, 1, 6, 180)
 	})
 
 	// 3. Open o1Add first so Long OI = $20,000 ($12 total fees -> 1.20 aUSDC in lossRebateAusdc).
 	// Then o2 ($10k counter-skew SHORT) drains ALL 1.20 aUSDC (vs $2.00 requested) without touching LP pool.
 	// Finally o3 ($5k counter-skew SHORT vs remaining +$10k LONG skew) executes cleanly with lossRebateAusdc == 0!
-	setCtx(trader1, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o1Add := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 52_000*fp.PriceScale)
 	setCtx(keeper, 102, 1700000112, nil)
 	if !engine.ExecuteOrder(cross(cur), o1Add, obsBtc110, "") {
@@ -176,8 +176,8 @@ func main(cur realm) {
 
 	lpBefore := lp_vault.LPPoolAusdc()
 	t2BalBefore := ausdc.BalanceOf(trader2)
-	setCtx(trader2, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 101, 1700000107, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o2 := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 10_000*fp.UsdScale, 0, 49_000*fp.PriceScale)
 
 	setCtx(keeper, 102, 1700000112, nil)
@@ -188,10 +188,10 @@ func main(cur realm) {
 	if p2.CollateralAmt != 1_000*fp.TokenScale || !p2.SkewRebateEligible {
 		panic("expected trader2 zero fee & SkewRebateEligible=true")
 	}
-	// Balance decreased by 1,000 aUSDC locked collateral and gained 1.20 aUSDC (available pool cap vs $2.00 requested).
+	// Balance decreased by 1,000 aUSDC locked collateral and gained 0.60 aUSDC (available pool cap vs $2.00 requested).
 	t2Delta := t2BalBefore - ausdc.BalanceOf(trader2)
-	if t2Delta != 1_000*int64(fp.TokenScale)-1_200_000 {
-		panic("expected trader2 to receive 1.20 aUSDC maker rebate, net spent=" + strconv.FormatInt(t2Delta, 10))
+	if t2Delta != 1_000*int64(fp.TokenScale)-600_000 {
+		panic("expected trader2 to receive 0.60 aUSDC maker rebate, net spent=" + strconv.FormatInt(t2Delta, 10))
 	}
 	if lp_vault.LossRebateAusdc() != 0 || lp_vault.LPPoolAusdc() != lpBefore {
 		panic("expected lossRebateAusdc drained to 0 without touching LPPoolAusdc")
@@ -199,8 +199,8 @@ func main(cur realm) {
 
 	// 4. Empty lossRebateAusdc still executes counter-skew open with $0 fee and 0 rebate payout!
 	t3BalBefore := ausdc.BalanceOf(trader3)
-	setCtx(trader3, 101, 1700000108, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 101, 1700000108, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o3 := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 5_000*fp.UsdScale, 0, 48_500*fp.PriceScale)
 
 	setCtx(keeper, 102, 1700000112, nil)
@@ -225,8 +225,8 @@ func main(cur realm) {
 
 	// Skew is currently +$5k LONG. Let trader6 open exact $5k SHORT counter-skew (receives $1.00 maker rebate, eligible=true)
 	// or have trader1 temporarily open $15k LONG? Let's have trader6 open $5k SHORT (100% counter-skew, eligible=true, gets $1.00 maker rebate -> pool 69 aUSDC).
-	setCtx(trader6, 101, 1700000108, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader6, 101, 1700000108, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o6 := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 5_000*fp.UsdScale, 0, 48_000*fp.PriceScale)
 	setCtx(keeper, 102, 1700000112, nil)
 	if !engine.ExecuteOrder(cross(cur), o6, obsBtc110, "") {
@@ -238,8 +238,8 @@ func main(cur realm) {
 	}
 	// Now book is balanced ($20k Long / $20k Short), pool has 69.00 aUSDC.
 	// Have trader1 add $5,000 LONG -> skew becomes +$5k LONG.
-	setCtx(trader1, 101, 1700000108, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 101, 1700000108, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o1Add2 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 500*fp.TokenScale, 5_000*fp.UsdScale, 0, 52_500*fp.PriceScale)
 	setCtx(keeper, 102, 1700000112, nil)
 	if !engine.ExecuteOrder(cross(cur), o1Add2, obsBtc110, "") {
@@ -251,8 +251,8 @@ func main(cur realm) {
 	// Pays $6.00 fee ONLY on overshoot ($10k * 6 bps), receives $1.00 maker rebate ONLY on reducing $5k ($5k * 2 bps),
 	// and SkewRebateEligible MUST be false!
 	t4BalBefore := ausdc.BalanceOf(trader4)
-	setCtx(trader4, 101, 1700000109, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader4, 101, 1700000109, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o4 := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 2_000*fp.TokenScale, 15_000*fp.UsdScale, 0, 48_000*fp.PriceScale)
 
 	setCtx(keeper, 102, 1700000112, nil)
@@ -267,16 +267,16 @@ func main(cur realm) {
 	if t4BalBefore-ausdc.BalanceOf(trader4) != 1_999*int64(fp.TokenScale) {
 		panic("expected trader4 overshoot to receive 1 aUSDC maker rebate")
 	}
-	// Pool = 69.30 + 0.60 (10% of $6) - 1.00 = 68.90 aUSDC (68_900_000).
-	if lp_vault.LossRebateAusdc() != 68_900_000 {
-		panic("expected lossRebateAusdc == 68900000, got " + strconv.FormatUint(lp_vault.LossRebateAusdc(), 10))
+	// Pool = 69.15 + 0.30 (5% of $6) - 1.00 = 68.45 aUSDC (68_450_000).
+	if lp_vault.LossRebateAusdc() != 68_450_000 {
+		panic("expected lossRebateAusdc == 68450000, got " + strconv.FormatUint(lp_vault.LossRebateAusdc(), 10))
 	}
 
 	// Net skew is now -$10k SHORT ($25k LONG / $35k SHORT).
 	// 6. Early losing close guard (< 60s):
 	// Trader5 opens $5,000 counter-skew LONG @ $50,000 (`obsBtc110`, t=112), closes @ $49,000 (`obsBtc120`, t=122 -> heldSec = 10 < 60).
-	setCtx(trader5, 101, 1700000109, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader5, 101, 1700000109, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o5Open := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 5_000*fp.UsdScale, 0, 52_000*fp.PriceScale)
 	setCtx(keeper, 102, 1700000112, nil)
 	if !engine.ExecuteOrder(cross(cur), o5Open, obsBtc110, "") {
@@ -285,8 +285,8 @@ func main(cur realm) {
 	// Trader5 received $1.00 maker rebate -> pool = 67.90 aUSDC (67_900_000). Skew = -$5k SHORT ($30k L / $35k S).
 
 	_, stBeforeEarly, _ := engine.GetMarket("BTC-USD")
-	setCtx(trader5, 103, 1700000115, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader5, 103, 1700000115, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o5Close := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", true, "ausdc", 0, 5_000*fp.UsdScale, 0, 46_000*fp.PriceScale)
 
 	setCtx(keeper, 104, 1700000122, nil)
@@ -299,8 +299,8 @@ func main(cur realm) {
 	}
 
 	// 7. Adding skew-widening size clears SkewRebateEligible on Trader2 ($10k SHORT when book is SHORT-heavy -$5k):
-	setCtx(trader2, 103, 1700000116, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 103, 1700000116, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o2Widen := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 500*fp.TokenScale, 2_000*fp.UsdScale, 0, 47_000*fp.PriceScale)
 	setCtx(keeper, 104, 1700000122, nil)
 	if !engine.ExecuteOrder(cross(cur), o2Widen, obsBtc120, "") {
@@ -317,8 +317,8 @@ func main(cur realm) {
 	// - Trader3 (SkewRebateEligible == true, $5k SHORT @ $50k) closes losing SHORT -> receives 20% partial loss rebate!
 	// - Trader6 (SkewRebateEligible == true, $5k SHORT @ $50k) closes losing SHORT after lowering pool if needed, or we check exact math on Trader3 & total rebates.
 	_, stPreT2Close, _ := engine.GetMarket("BTC-USD")
-	setCtx(trader2, 105, 1700000195, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 105, 1700000195, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o2Close := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", true, "ausdc", 0, 12_000*fp.UsdScale, 0, 56_000*fp.PriceScale)
 	setCtx(keeper, 106, 1700000202, nil)
 	if !engine.ExecuteOrder(cross(cur), o2Close, obsBtc200, "") {
@@ -334,8 +334,8 @@ func main(cur realm) {
 	// Even better: trader3 closes losing SHORT ($5k @ $50k -> $52,500 = ~$250+ loss -> ~$50+ loss rebate from ~65.5 aUSDC pool)!
 	t3CloseBefore := ausdc.BalanceOf(trader3)
 	poolBeforeT3 := lp_vault.LossRebateAusdc()
-	setCtx(trader3, 106, 1700000196, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 106, 1700000196, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o3Close := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", true, "ausdc", 0, 5_000*fp.UsdScale, 0, 56_000*fp.PriceScale)
 	setCtx(keeper, 107, 1700000202, nil)
 	if !engine.ExecuteOrder(cross(cur), o3Close, obsBtc200, "") {
@@ -343,12 +343,12 @@ func main(cur realm) {
 	}
 	_, stPostT3Close, _ := engine.GetMarket("BTC-USD")
 	t3LossRebate := stPostT3Close.TotalLossRebatesUSD - stPostT2Close.TotalLossRebatesUSD
-	if t3LossRebate < 40*fp.UsdScale || t3LossRebate > 60*fp.UsdScale {
-		panic("expected ~20% of ~$250 loss (~$50) loss rebate for trader3, got " + strconv.FormatUint(t3LossRebate, 10))
+	if t3LossRebate == 0 || t3LossRebate > 4*fp.UsdScale {
+		panic("expected fee-capped loss rebate (0 < rebate <= $4) for trader3, got " + strconv.FormatUint(t3LossRebate, 10))
 	}
 	poolAfterT3 := lp_vault.LossRebateAusdc()
-	if poolAfterT3 >= poolBeforeT3 {
-		panic("expected lossRebateAusdc to decrease after paying trader3 loss rebate")
+	if poolAfterT3 > poolBeforeT3 {
+		panic("expected lossRebateAusdc not to increase after paying trader3 loss rebate")
 	}
 	// Check Trader3 received returned margin + loss rebate strictly matching settlement.
 	if ausdc.BalanceOf(trader3) <= t3CloseBefore {
@@ -356,9 +356,9 @@ func main(cur realm) {
 	}
 
 	// Now Trader6 ($5k SHORT @ $50k, also SkewRebateEligible == true) closes @ $52,500 too!
-	// Requested loss rebate is ~$50, while remaining poolAfterT3 is only ~$15 -> MUST cap gracefully at poolAfterT3!
-	setCtx(trader6, 107, 1700000197, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	// Trader6 received $1.00 open maker rebate, so netFeesPaid is ~$2.15 < t3LossRebate (~$3.15).
+	setCtx(trader6, 107, 1700000197, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o6Close := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", true, "ausdc", 0, 5_000*fp.UsdScale, 0, 56_000*fp.PriceScale)
 	setCtx(keeper, 108, 1700000202, nil)
 	if !engine.ExecuteOrder(cross(cur), o6Close, obsBtc200, "") {
@@ -366,8 +366,8 @@ func main(cur realm) {
 	}
 	_, stPostT6Close, _ := engine.GetMarket("BTC-USD")
 	t6LossRebate := stPostT6Close.TotalLossRebatesUSD - stPostT3Close.TotalLossRebatesUSD
-	if lp_vault.LossRebateAusdc() != 0 || t6LossRebate < poolAfterT3*fp.UsdToTokenFactor || t6LossRebate >= 40*fp.UsdScale {
-		panic("expected trader6 loss rebate capped strictly at remaining pool + funding diversion")
+	if t6LossRebate == 0 || t6LossRebate >= t3LossRebate {
+		panic("expected trader6 loss rebate capped by netFeesPaid (including $1 open maker rebate deduction), got " + strconv.FormatUint(t6LossRebate, 10))
 	}
 
 	// 9. Crowded-side funding split diversion (`LossRebateFundingSplitBps = 2500`):
@@ -377,8 +377,8 @@ func main(cur realm) {
 	setCtx(admin, 108, 1700003794, nil)
 	engine.SetSkewIncentives(cross(cur), "BTC-USD", 10_000, 0, 2_000, 60, 2_500)
 
-	setCtx(trader1, 108, 1700003795, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader1, 108, 1700003795, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	o1Close := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", true, "ausdc", 0, 25_000*fp.UsdScale, 0, 50_000*fp.PriceScale)
 	setCtx(keeper, 109, 1700003802, nil)
 	if !engine.ExecuteOrder(cross(cur), o1Close, obsBtc3800, "") {
@@ -394,16 +394,16 @@ func main(cur realm) {
 	// (a) PNL_SHARE counter-skew open gets SkewRebateEligible=false and 0 maker rebate.
 	// (b) CoW batch self-cross on skewed book gets SkewRebateEligible=false and 0 maker rebate.
 	// Book right now: Long=$0, Short=$15k (SHORT-heavy).
-	setCtx(trader5, 109, 1700003796, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader5, 109, 1700003796, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oPS := engine.CreateOrderWithFeeMode(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 5_000*fp.UsdScale, 0, 55_000*fp.PriceScale, "PNL_SHARE")
 
-	setCtx(trader2, 109, 1700003797, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader2, 109, 1700003797, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oCowL := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 5_000*fp.UsdScale, 0, 55_000*fp.PriceScale)
 
-	setCtx(trader3, 109, 1700003797, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
-	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 100_000}})
+	setCtx(trader3, 109, 1700003797, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
 	oCowS := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 5_000*fp.UsdScale, 0, 50_000*fp.PriceScale)
 
 	_, stBeforeAnti, _ := engine.GetMarket("BTC-USD")
@@ -451,7 +451,7 @@ func main(cur realm) {
 		{"markets", marketsJSON, `"counter_skew_maker_rebate_bps":2`},
 		{"markets", marketsJSON, `"loss_rebate_bps":2000`},
 		{"trades", tradesJSON, `"rebate_usd":`},
-		{"vault", vaultJSON, `"loss_rebate_share_bps":1000`},
+		{"vault", vaultJSON, `"loss_rebate_share_bps":500`},
 	} {
 		if !strings.Contains(chk.body, chk.needle) {
 			panic("missing " + chk.needle + " in " + chk.name + " JSON: " + chk.body)

@@ -48,10 +48,10 @@ const defaultRPCCSV = "https://gno.rpc.testnet.cumulo.me:443,https://gnoland-tes
 func main() {
 	rpcCSV := flag.String("rpc", envOr("ASTROPERP_GNO_RPC", defaultRPCCSV), "Comma-separated Gno RPC endpoints")
 	chainID := flag.String("chain-id", envOr("ASTROPERP_CHAIN_ID", "onyx-1"), "Gno chain ID")
-	engineRealm := flag.String("engine", envOr("ASTROPERP_ENGINE_REALM", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/engine"), "Engine realm path")
-	vaultRealm := flag.String("vault", envOr("ASTROPERP_VAULT_REALM", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/lp_vault"), "LP vault realm path")
-	boltURL := flag.String("bolt-url", envOr("ASTRO_BOLT_URL", "https://astro-oracle-six.vercel.app/api/bolt"), "AstroOracle Bolt URL")
-	aggURL := flag.String("agg-url", envOr("ASTRO_AGGREGATOR_URL", "https://astro-oracle-six.vercel.app/api/pull"), "AstroOracle Pull Aggregator URL")
+	engineRealm := flag.String("engine", envOr("ASTROPERP_ENGINE_REALM", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/engine"), "Engine realm path")
+	vaultRealm := flag.String("vault", envOr("ASTROPERP_VAULT_REALM", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/lp_vault"), "LP vault realm path")
+	boltURL := flag.String("bolt-url", envOr("ASTRO_BOLT_URL", "https://astro-oracle-six.vercel.app/api/bolt"), "Comma-separated AstroOracle Bolt URLs")
+	aggURL := flag.String("agg-url", envOr("ASTRO_AGGREGATOR_URL", "https://astro-oracle-six.vercel.app/api/pull"), "Comma-separated AstroOracle Pull Aggregator URLs")
 	gnokeyBin := flag.String("gnokey-bin", envOr("ASTROPERP_GNOKEY_BIN", "gnokey"), "Path to gnokey binary (v1.7.1+ / v1.8.1+)")
 	keyName := flag.String("key", envOr("ASTROPERP_KEEPER_KEY", ""), "gnokey account name")
 	password := flag.String("password", os.Getenv("ASTROPERP_KEEPER_PASSWORD"), "gnokey password")
@@ -63,6 +63,10 @@ func main() {
 	dryRun := flag.Bool("dry-run", true, "Dry-run mode (no broadcast)")
 	listen := flag.String("listen", envOr("ASTROPERP_KEEPER_LISTEN", "127.0.0.1:8091"), "HTTP health/metrics address")
 	poll := flag.Duration("poll", 2*time.Second, "Poll interval")
+	marketFailBackoff := flag.Duration("market-fail-backoff", 2*time.Second, "Failure backoff duration for MARKET order batches")
+	fundingInterval := flag.Duration("funding-interval", 5*time.Minute, "Periodic SettleFunding interval for active markets (0 disables)")
+	minRebalanceUgnot := flag.Uint64("min-rebalance-ugnot", 0, "Min treasury ugnot threshold before calling BuyTreasuryUgnot (requires pre-approved aUSDC allowance on VaultRealm; 0 disables)")
+	rebalanceSlippageBps := flag.Uint64("rebalance-slippage-bps", 50, "Slippage tolerance in bps for BuyTreasuryUgnot")
 	flag.Parse()
 
 	resolvedPassword := *password
@@ -96,10 +100,14 @@ func main() {
 	})
 
 	svc := keeper.NewService(keeper.Config{
-		EngineRealm:  *engineRealm,
-		VaultRealm:   *vaultRealm,
-		PollInterval: *poll,
-		DryRun:       isDryRun,
+		EngineRealm:               *engineRealm,
+		VaultRealm:                *vaultRealm,
+		PollInterval:              *poll,
+		MarketFailBackoff:         *marketFailBackoff,
+		FundingInterval:           *fundingInterval,
+		MinTreasuryRebalanceUgnot: *minRebalanceUgnot,
+		RebalanceSlippageBps:      *rebalanceSlippageBps,
+		DryRun:                    isDryRun,
 	}, rpcCli, oraCli, tx)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

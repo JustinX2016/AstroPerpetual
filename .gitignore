@@ -41,3 +41,7 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Promo video project dependencies & rendered outputs
+video/node_modules/
+video/out/

@@ -19,21 +19,21 @@ export const vi: Messages = {
     telemetryTitle: "Trạng thái luồng giá AstroOracle & chẩn đoán RPC trực tiếp",
     langLabel: "Chọn ngôn ngữ giao diện",
     moreItems: {
-      guide: { label: "Hướng dẫn từng bước", desc: "Cẩm nang có hình ảnh trực quan cho từng tính năng Engine v2" },
+      guide: { label: "Hướng dẫn từng bước", desc: "Cẩm nang có hình ảnh trực quan cho từng tính năng Engine v3" },
       rewards: { label: "Phần thưởng & Nhiệm vụ", desc: "Skew Rebate Pool, khớp lô CoW & checklist Onyx" },
       leaderboard: { label: "Bảng xếp hạng", desc: "Khối lượng và PnL thực nhận trên Onyx" },
       docs: { label: "Tài liệu & Thông số", desc: "Litepaper, bảng phí, gnokey CLI & Indexer API" },
-      status: { label: "Trạng thái & Oracle", desc: "Tốc độ Bolt SSE, RPC & thống kê Engine v2" },
+      status: { label: "Trạng thái & Oracle", desc: "Tốc độ Bolt SSE, RPC & thống kê Engine v3" },
       solvency: { label: "Bằng chứng thanh khoản", desc: "Bảng cân đối ASTRO_POR_V1 & bộ ký Ed25519" },
     },
     netLabels: {
-      onyx: "Onyx v2",
+      onyx: "Onyx v3",
       onyxV1: "Onyx v1",
       local: "Local Dev",
     },
   },
   titles: {
-    home: "AstroPerp v2 — Sàn Perpetual Futures trên Gno.land Onyx",
+    home: "AstroPerp v3 — Sàn Perpetual Futures trên Gno.land Onyx",
     trade: "Giao dịch | AstroPerp",
     markets: "Khám phá thị trường · 7 cặp Perp | AstroPerp",
     vault: "LP Vault Hai Tầng ALP/sALP | AstroPerp",
@@ -47,7 +47,7 @@ export const vi: Messages = {
   },
   guide: {
     eyebrow: "Hướng dẫn tương tác · 8 bước",
-    title: "Cẩm nang sử dụng AstroPerp Engine v2 từng bước",
+    title: "Cẩm nang sử dụng AstroPerp v3 từng bước",
     subtitle:
       "Hướng dẫn đầy đủ bằng hình ảnh thực tế: kết nối ví Adena, nhận GNOT & aUSDC testnet, mở lệnh PnL-Share phí mở $0 hoặc Ratio Perp, nạp thanh khoản Vault 2 tầng và kiểm tra Proof of Solvency on-chain.",
     progressLabel: "Tiến độ hoàn thành",
@@ -76,12 +76,12 @@ export const vi: Messages = {
         title: "Khám phá Tổng quan, Dải giá trực tiếp & Market Stage",
         shortTitle: "Tổng quan & Bảng giá",
         duration: "~1 phút",
-        badge: "Engine v2 Hub",
+        badge: "Engine v3 Hub",
         image: "/guide/step-1-overview.png",
         summary:
-          "Trang Tổng quan hiển thị thanh khoản Vault trực tiếp trên Onyx v2, độ trễ luồng giá AstroOracle và toàn bộ 7 thị trường USD lẫn Synthetic Ratio.",
+          "Trang Tổng quan hiển thị thanh khoản Vault trực tiếp trên Onyx v3, độ trễ luồng giá AstroOracle và toàn bộ 7 thị trường USD lẫn Synthetic Ratio.",
         instructions: [
-          "Kiểm tra nhãn xanh Engine v2 Live ở góc trên Hero để xác nhận chiều cao block và quorum chữ ký AstroOracle v2 đang hoạt động.",
+          "Kiểm tra nhãn xanh Engine v3 Live ở góc trên Hero để xác nhận chiều cao block và quorum chữ ký AstroOracle v2 đang hoạt động.",
           "Chuyển giữa All (7), USD (4) và Ratio (3) tại khung Interactive Market Stage bên phải để xem BTC-USD, ETH-BTC, GNOT-ATOM và BTC-GNOT.",
           "Bấm chọn từng cặp để xem trước chi phí mở vị thế $1,000 ngay bên dưới và thử chuyển giữa Flat (6 bp) với PnL-Share ($0 open).",
           "Quan sát 4 thẻ KPI ngay dưới Hero để theo dõi TVL Vault ($250.000), Tỷ lệ bảo chứng (103,92%) và Quỹ Skew Loss Rebate ($5.000).",
@@ -134,8 +134,8 @@ export const vi: Messages = {
         instructions: [
           "Ở Bước 01, cài tiện ích ví Adena cho trình duyệt nếu bạn chưa từng cài ví Gno.land.",
           "Ở Bước 02, bấm Connect Adena để cấp quyền kết nối và tự động chuyển mạng ví sang chain ID onyx-1.",
-          "Ở Bước 03, truy cập liên kết GNOT Faucet để nhận GNOT làm phí gas và ký quỹ 0,10 GNOT keeper bounty cho mỗi lệnh.",
-          "Khi số dư GNOT >= 0,10 GNOT, bấm Claim +10k aUSDC ở Bước 04 để đúc ngay 10.000 aUSDC testnet miễn phí.",
+          "Ở Bước 03, truy cập liên kết GNOT Faucet để nhận GNOT làm phí gas và ký quỹ 1,20 GNOT keeper bounty cho mỗi lệnh.",
+          "Khi số dư GNOT >= 1,20 GNOT, bấm Claim +10k aUSDC ở Bước 04 để đúc ngay 10.000 aUSDC testnet miễn phí.",
         ],
         tip: "Toàn bộ token trên Onyx đều là token thử nghiệm không có giá trị tiền tệ — nên dùng ví riêng cho testnet.",
         warning: "Luôn giữ tối thiểu 0,15 GNOT khả dụng để không bị lỗi khi trả keeper bounty lúc mở/đóng lệnh.",
@@ -281,17 +281,17 @@ export const vi: Messages = {
         title: "Hiểu cơ chế Commit-Reveal, Khớp lô CoW & Soft Liquidation",
         shortTitle: "CoW & Thanh lý mềm",
         duration: "~2 phút",
-        badge: "Engine v2 Edge",
+        badge: "Engine v3 Edge",
         image: "/guide/step-5-softliq.png",
         summary:
-          "Engine v2 chống chạy trước bằng 2 pha Commit-Reveal, giảm 50% phí khi khớp đối ứng CoW và bảo vệ vị thế bằng cắt lát 25% Soft Partial Liquidation.",
+          "Engine v3 chống chạy trước bằng 2 pha Commit-Reveal, giảm 50% phí khi khớp đối ứng CoW và bảo vệ vị thế bằng cắt lát 25% Soft Partial Liquidation.",
         instructions: [
           "Trên trang Tổng quan, chuyển tab mô phỏng từ Fee & Rebate sang Soft Partial Liq.",
           "Kéo thanh biến động giá vượt qua mốc -7,0% (ở 10x) để xem hệ thống kích hoạt cắt mềm 25% ở ngưỡng 1,5x MMR.",
-          "So sánh: sàn truyền thống thanh lý trắng 100% tại -8,0% ($0 còn lại), còn Engine v2 giữ lại 75% vị thế tới tận -8,92%.",
+          "So sánh: sàn truyền thống thanh lý trắng 100% tại -8,0% ($0 còn lại), còn Engine v3 giữ lại 75% vị thế tới tận -8,92%.",
           "Khi giao dịch thực tế, sau khi Commit xong khoảng 1 block (~3,6 giây), keeper sẽ settle theo tick AstroOracle mới hợp lệ đầu tiên.",
         ],
-        tip: "Ở chế độ PnL-Share, hãy giữ vị thế tối thiểu 60 giây — nếu đóng trong trạng thái lỗ sau 60s, phí đóng sẽ là $0.",
+        tip: "Ở chế độ PnL-Share, hãy giữ vị thế tối thiểu 300 giây — đóng lỗ sau 300s tính $0, đóng lãi tối thiểu bằng phí Flat hai chiều.",
         actionLabel: "Mở Terminal BTC-USD",
         actionKind: "trade",
         actionTarget: "BTC-USD",
@@ -388,7 +388,7 @@ export const vi: Messages = {
         summary:
           "Chọn nạp aUSDC vào tầng bảo vệ ALP-Senior (sALP) hoặc tầng lợi suất cao ALP-Junior (ALP) có cơ chế đệm tối thiểu 20% bảo vệ tầng Senior.",
         instructions: [
-          "So sánh hai thẻ: ALP-Junior nhận 70% phí giao dịch & 80% lãi pool nhưng chịu lỗ trước; ALP-Senior nhận 30% phí & 20% lãi nhưng được Junior che chắn.",
+          "So sánh hai thẻ: ALP-Junior hưởng hệ số 1.0x phí & lãi theo TVL nhưng chịu lỗ trước; ALP-Senior hưởng hệ số 0.5x phí / 0.3x lãi theo TVL và được lớp đệm Junior che chắn.",
           "Nhấp chọn thẻ Junior (ALP) hoặc Senior (sALP) đang muốn nạp hoặc rút.",
           "Nhập số lượng aUSDC (được bảo vệ trượt giá 1%), bấm Approve & Mint và xác nhận trên ví Adena.",
           "Sau cooldown 15 phút, bạn có thể đổi cổ phần lấy lại aUSDC bất kỳ lúc nào (hoặc dùng Treasury GNOT Rebalance giảm 0,5% khi cần).",
@@ -411,14 +411,14 @@ export const vi: Messages = {
             xPct: 28,
             yPct: 48,
             label: "ALP-Junior (Chịu lỗ trước · Lợi suất cao)",
-            detail: "Hưởng 70% phần chia phí và 80% thặng dư PnL khi trader thua ròng.",
+            detail: "Hưởng hệ số 1.0x phí và lợi nhuận pool theo tỷ trọng TVL khi trader thua ròng.",
           },
           {
             num: 3,
             xPct: 68,
             yPct: 48,
             label: "ALP-Senior (sALP được bảo vệ)",
-            detail: "Được che chắn bởi lớp đệm Junior >= 20%, hưởng 30% phí ổn định với cooldown 15 phút.",
+            detail: "Được che chắn bởi lớp đệm Junior >= 20%, hưởng hệ số 0.5x phí / 0.3x lãi theo TVL với cơ chế giảm dần khi sát đệm 20% và cooldown 15 phút.",
           },
           {
             num: 4,
@@ -440,7 +440,7 @@ export const vi: Messages = {
         summary:
           "Dùng menu Thêm để kiểm tra 6 nhiệm vụ trải nghiệm Onyx, theo dõi dòng tiền Skew Rebate Pool và tải về bảng cân đối Proof of Solvency (ASTRO_POR_V1).",
         instructions: [
-          "Mở Thêm → Proof of Solvency (hoặc #solvency) để gọi ExportSolvencyStatelessJSON trực tiếp từ Engine v2.",
+          "Mở Thêm → Proof of Solvency (hoặc #solvency) để gọi ExportSolvencyStatelessJSON trực tiếp từ Engine v3.",
           "Quan sát thanh cơ cấu dự trữ ($150k Senior sALP, $100k Junior ALP, $10k Insurance Fund, $5k Skew Rebate Pool).",
           "Đối chiếu từng dòng Tài sản (Assets) và Nghĩa vụ (Liabilities), sau đó bấm Copy Proof JSON hoặc Download JSON kèm mã băm SHA-256.",
           "Mở Thêm → Rewards & Quests để theo dõi tiến độ 6 nhiệm vụ on-chain và lịch sử khớp lô CoW.",
@@ -483,7 +483,7 @@ export const vi: Messages = {
     ],
   },
   home: {
-    heroLiveOn: "Engine v2 đang chạy trên",
+    heroLiveOn: "Engine v3 đang chạy trên",
     heroOffline: "Đang kết nối",
     heroTitleTop: "Giao dịch Không Cần",
     heroTitleAccent: "Phí Mở Lệnh.",
@@ -517,7 +517,7 @@ export const vi: Messages = {
     thOracleMark: "Giá Oracle",
     thTrend: "Xu hướng phiên",
     thMaxLev: "Đòn bẩy",
-    thV2Modules: "Mô-đun v2",
+    thV2Modules: "Mô-đun v3",
     thFunding1h: "Funding / 1h",
     thOiCap: "Trần OI (L / S)",
     thAction: "Thao tác",
@@ -536,16 +536,16 @@ export const vi: Messages = {
     calcFlatDesc: "6 bps mở + đóng; giảm 50% khi khớp đối ứng trong lô CoW.",
     calcPnlTitle: "Zero-Upfront PnL-Share",
     calcRebateTitle: "Lệnh Ngược Skew",
-    calcRebateDesc: "0% phí taker + thưởng nóng +2 bps aUSDC khi khớp, cộng hoàn lỗ thực nhận tới 20%.",
+    calcRebateDesc: "0% phí mở + thưởng +2 bps aUSDC khi mở ngược skew, cộng hoàn lỗ tới 20% (≥300s).",
     rebateBoxBadge: "Quỹ Skew Loss Rebate On-Chain",
     rebateBoxCta: "Săn thưởng Counter-Skew",
     softMoveLabel: "Mức giảm giá giả định (LONG $1.000 Ký quỹ)",
     softLev10: "Đòn bẩy 10x",
     softLev20: "Đòn bẩy 20x",
     softTradTitle: "Sàn Perpetual Truyền thống",
-    softV2Title: "AstroPerp Engine v2 Soft Liq",
+    softV2Title: "AstroPerp v3 Soft Liq",
     softFootnote: "Mô phỏng minh họa 1 lát cắt 25% trên $1.000 ký quỹ (2,0% MMR · 1,5x Soft Trigger · thưởng keeper 25 bps).",
-    bentoEyebrow: "Kiến trúc Engine v2",
+    bentoEyebrow: "Kiến trúc AstroPerp v3",
     bentoTitle: "Sáu Đột Phá Cấp Giao Thức",
     bentoSub: "Khớp lô CoW · PnL-Share · Skew Rebate · Soft Liq · Ratio Perps · Vault 2 tầng",
     bentoCowTitle: "Khớp Lô CoW Frequent Batch",
@@ -553,7 +553,7 @@ export const vi: Messages = {
       "Các lệnh commit trong cùng cửa sổ block tự bù trừ Long/Short ngang hàng ở giá Oracle Mid trước khi chạm trượt giá LP, giảm 50% phí.",
     bentoPnlTitle: "Chế độ PnL-Share Phí Mở $0",
     bentoPnlDesc:
-      "Mở vị thế đòn bẩy với $0 phí giao dịch ban đầu. Giao thức chỉ thu 15% trên lợi nhuận dương thực tế khi chốt — đóng lỗ sau 60s tính $0.",
+      "Mở vị thế đòn bẩy với $0 phí giao dịch ban đầu. Giao thức thu 15% lợi nhuận dương khi chốt (tối thiểu bằng phí Flat 2 chiều) — đóng lỗ sau 300s tính $0.",
     bentoRatioTitle: "Perpetuals Ratio / Cặp chéo",
     bentoRatioDesc:
       "Tổng hợp tỷ giá tương quan (ETH-BTC, GNOT-ATOM, BTC-GNOT) ngay trên chuỗi từ 2 chân Ed25519 kèm kiểm tra độ lệch thời gian 30s.",
@@ -586,14 +586,14 @@ export const vi: Messages = {
         boundPill: "Trễ tối thiểu >= 1 block (~3,6s)",
         protection: "Loại bỏ chạy trước & đánh cắp oracle mempool",
         detail:
-          "Pha 1 khóa tiền ký quỹ (aUSDC hoặc ugnot) cùng 0,10 GNOT thưởng keeper mà chưa dùng bất kỳ giá spot nào. Chọn Flat hoặc PnL-Share ngay lúc commit.",
+          "Pha 1 khóa tiền ký quỹ (aUSDC hoặc ugnot) cùng 1,20 GNOT thưởng keeper mà chưa dùng bất kỳ giá spot nào. Chọn Flat hoặc PnL-Share ngay lúc commit.",
       },
       {
         num: "02",
         title: "Chứng thực Quorum Ed25519",
         subtitle: "AstroOracle v2 · M-of-N Signers",
         entrypoint: "verifier_v2.VerifyAndAggregate",
-        boundPill: "Lệch tick tối đa <= 25s",
+        boundPill: "Tick nhân quả <= 6s (trần 10s)",
         protection: "Xác minh 1–2 chân feed & độ lệch chéo on-chain",
         detail:
           "Keeper lấy tick Ed25519 hợp lệ đầu tiên sinh ra sau CommitTime (bảo đảm cả 2 chân Ratio nằm trong MaxLegSkewSec) không phụ thuộc oracle tập trung.",
@@ -620,7 +620,7 @@ export const vi: Messages = {
       },
     ],
     compEyebrow: "So sánh Kiến trúc",
-    compTitle: "Điểm Khác Biệt Của AstroPerp v2",
+    compTitle: "Điểm Khác Biệt Của AstroPerp v3",
     compCap: "Tiêu chí",
     compLegacy: "Perp DEX Cũ",
     compCex: "Sàn CEX Tập trung",
@@ -670,7 +670,7 @@ export const vi: Messages = {
     solvEyebrow: "Kiểm chứng Thanh khoản · ASTRO_POR_V1",
     solvTitle: "Bảo chứng On-Chain & Minh bạch Bảo mật",
     solvDesc:
-      "Mọi nghĩa vụ của Engine v2 — Senior sALP, Junior ALP, ký quỹ trader và lệnh chờ — đều được đối soát trực tiếp qua ExportSolvencyStatelessJSON.",
+      "Mọi nghĩa vụ của Engine v3 — Senior sALP, Junior ALP, ký quỹ trader và lệnh chờ — đều được đối soát trực tiếp qua ExportSolvencyStatelessJSON.",
     solvBadgePreAudit: "Testnet · Kiểm thử Nội bộ (Chưa Audit ngoài)",
     solvInspectBtn: "Xem Proof of Solvency",
     solvSecurityBtn: "Bảo mật & Rủi ro",
@@ -691,7 +691,7 @@ export const vi: Messages = {
       {
         phase: "Giai đoạn 2",
         badge: "ĐANG CHẠY",
-        title: "Engine v2 trên Onyx",
+        title: "Engine v3 trên Onyx",
         desc: "Khớp lô CoW, 3 cặp Ratio Perp, PnL-Share mở $0, Skew Rebate Pool, Soft Liq và Vault 2 tầng.",
       },
       {
@@ -708,21 +708,21 @@ export const vi: Messages = {
       },
     ],
     faqEyebrow: "Hỏi đáp nhanh",
-    faqTitle: "Giải đáp về Cơ chế Engine v2",
+    faqTitle: "Giải đáp về Cơ chế Engine v3",
     faqDocsBtn: "Xem toàn bộ Tài liệu",
     faqOnboardCta: "Mở Hướng dẫn Nhận Faucet Onyx",
     faqItems: [
       {
         q: "Chế độ PnL-Share phí mở $0 hoạt động ra sao và có điều kiện giữ lệnh tối thiểu không?",
-        a: "Khi mở lệnh bằng PnL-Share bạn trả $0 phí vào lệnh. Lúc đóng lệnh, giao thức chỉ trích 15% từ phần lãi ròng dương — nếu đóng lệnh bị lỗ sau tối thiểu 60 giây giữ lệnh, phí đóng cũng bằng $0.",
+        a: "Khi mở lệnh bằng PnL-Share bạn trả $0 phí vào lệnh. Lúc đóng lệnh, giao thức chỉ trích 15% từ phần lãi ròng dương (tối thiểu bằng phí Flat hai chiều) — nếu đóng lệnh bị lỗ sau tối thiểu 300 giây giữ lệnh, phí đóng cũng bằng $0.",
       },
       {
         q: "Các cặp Synthetic Ratio Perp (ETH-BTC, GNOT-ATOM, BTC-GNOT) thanh toán bằng token gì?",
         a: "Mỗi cặp ratio tính chỉ số tổng hợp (base_price / quote_price) on-chain từ hai luồng AstroOracle v2 có giới hạn độ lệch thời gian, nhưng toàn bộ ký quỹ và PnL đều thanh toán trực tiếp bằng aUSDC hoặc GNOT gốc.",
       },
       {
-        q: "Tại sao cần 2 pha Commit-Reveal và 0,10 GNOT keeper bounty?",
-        a: "Pha 1 khóa vốn trên chuỗi không dùng bất kỳ giá nào; Pha 2 mới khớp theo chữ ký Ed25519 M-of-N sinh ra sau ít nhất 1 block (~3,6s), triệt tiêu front-running. Phí 0,10 GNOT bù chi phí gas cho keeper chạy settle hoặc thanh lý mềm.",
+        q: "Tại sao cần 2 pha Commit-Reveal và 1,20 GNOT keeper bounty?",
+        a: "Pha 1 khóa vốn trên chuỗi không dùng bất kỳ giá nào; Pha 2 mới khớp theo chữ ký Ed25519 M-of-N sinh ra sau ít nhất 1 block (~3,6s), triệt tiêu front-running. Phí 1,20 GNOT bù chi phí gas cho keeper chạy settle, khớp hàng đợi LP hoặc thanh lý mềm.",
       },
       {
         q: "Cơ chế CoW Frequent Batch Auction giảm 50% phí như thế nào?",
@@ -730,11 +730,11 @@ export const vi: Messages = {
       },
       {
         q: "Counter-Skew được thưởng ra sao và Quỹ 5.000 aUSDC lấy tiền từ đâu?",
-        a: "Lệnh giảm độ lệch OI được miễn 0% phí mở và nhận ngay +2 bps thưởng maker bằng aUSDC, cộng hoàn tới 20% lỗ thực nhận nếu đóng lỗ đủ thời gian giữ. Quỹ được trích on-chain từ 10% phí aUSDC và 20% funding bên đông.",
+        a: "Lệnh mở ngược chiều skew được miễn 0% phí mở và nhận ngay +2 bps thưởng maker bằng aUSDC, cộng hoàn tới 20% lỗ thực nhận sau 300 giây giữ lệnh (trần theo phí ròng đã trả). Quỹ được trích on-chain từ 5% phí aUSDC và 20% funding bên đông.",
       },
       {
         q: "Khác biệt rủi ro và lợi nhuận giữa Senior sALP và Junior ALP là gì?",
-        a: "Junior ALP nhận 70% phần chia phí và 80% lợi nhuận vault nhưng chịu lỗ trước khi trader thắng ròng. Senior sALP nhận 30% phí ổn định và được bảo vệ bởi lớp đệm Junior tối thiểu 20%.",
+        a: "Junior ALP hưởng hệ số 1.0x phí và lợi nhuận theo TVL nhưng chịu lỗ trước khi trader thắng ròng. Senior sALP hưởng hệ số 0.5x phí / 0.3x lãi theo TVL và được bảo vệ bởi lớp đệm Junior tối thiểu 20% (tự điều tiết khi sát ngưỡng đệm).",
       },
       {
         q: "Làm sao để nhận GNOT và aUSDC testnet để giao dịch trên Onyx?",
@@ -760,7 +760,7 @@ export const vi: Messages = {
     footerLegalRisk: "Công bố Rủi ro",
     footerLegalSecurity: "Bảo mật & Audit",
     footerFaucetGuide: "Hướng dẫn Faucet",
-    footerBottomLeft: "AstroPerp Engine v2 · Vận hành bởi AstroOracle v2 (Ed25519 M-of-N)",
+    footerBottomLeft: "AstroPerp Engine v3 · Vận hành bởi AstroOracle v2 (Ed25519 M-of-N)",
     footerBottomRight: "Mã nguồn Gno mở · Kiểm chứng mọi giao dịch on-chain",
   },
   modals: {
@@ -800,9 +800,9 @@ export const vi: Messages = {
       actOnboardHint: "Cài Adena, lấy GNOT & nhận +10k aUSDC",
       actConnectLabel: "Kết nối ví Adena",
       actConnectHint: "Cấp quyền ký giao dịch trên Onyx",
-      actCopyRealmLabel: "Sao chép đường dẫn Realm Engine v2",
+      actCopyRealmLabel: "Sao chép đường dẫn Realm Engine v3",
       pages: {
-        home: { label: "Tổng quan", hint: "Trang chủ & kiến trúc Engine v2" },
+        home: { label: "Tổng quan", hint: "Trang chủ & kiến trúc Engine v3" },
         trade: { label: "Terminal Giao dịch", hint: "Biểu đồ, sổ lệnh & commit-reveal" },
         markets: { label: "Khám phá Thị trường", hint: "Funding APR, Skew Edge & thông số" },
         vault: { label: "LP Vault", hint: "Thanh khoản hai tầng sALP / ALP" },
@@ -811,7 +811,7 @@ export const vi: Messages = {
         rewards: { label: "Phần thưởng & Nhiệm vụ", hint: "Skew Rebate Pool, lô CoW & checklist" },
         leaderboard: { label: "Bảng xếp hạng", hint: "Top trader được indexer ghi nhận" },
         docs: { label: "Tài liệu & Thông số", hint: "Litepaper, bảng phí & Indexer API" },
-        status: { label: "Trạng thái & Oracle", hint: "Luồng SSE, độ trễ RPC & Engine v2" },
+        status: { label: "Trạng thái & Oracle", hint: "Luồng SSE, độ trễ RPC & Engine v3" },
         solvency: { label: "Bằng chứng Thanh khoản", hint: "Bảng cân đối ASTRO_POR_V1 & bộ ký" },
       },
     },
@@ -959,7 +959,7 @@ export const vi: Messages = {
       execsLabel: "Tổng lượt khớp lệnh",
       poolLabel: "Quỹ Skew Rebate trực tiếp",
       searchPlaceholder: "Lọc theo địa chỉ g1...",
-      emptyTitle: "Chưa có giao dịch Engine v2 nào được ghi nhận",
+      emptyTitle: "Chưa có giao dịch Engine v3 nào được ghi nhận",
       emptyDesc: "Các trader hoạt động trên Onyx testnet sẽ tự động hiển thị tại đây sau khi lệnh được settle.",
       tradeNow: "Mở Terminal Giao dịch",
     },
@@ -982,12 +982,12 @@ export const vi: Messages = {
       signersTitle: "Danh sách Bộ ký Ed25519 AstroOracle v2",
     },
     docs: {
-      tocTitle: "Tài liệu AstroPerp v2",
+      tocTitle: "Tài liệu AstroPerp v3",
       openTerminal: "Mở Terminal",
       openVisualGuide: "Xem Hướng dẫn bằng Hình ảnh",
       sections: {
         overview: "Tổng quan Kiến trúc",
-        mechanics: "Cơ chế Engine v2",
+        mechanics: "Cơ chế Engine v3",
         specs: "Thông số & Bảng phí",
         ratio: "Ratio Perps Tổng hợp",
         quickstart: "Adena & gnokey CLI",
@@ -1018,7 +1018,7 @@ export const vi: Messages = {
       operational: "Hoạt động ổn định",
       paused: "Tạm dừng",
       closeOnly: "Chỉ cho đóng lệnh",
-      engineV2Cow: "Engine v2 · CoW",
+      engineV2Cow: "Engine v3 · CoW",
     },
   },
 };

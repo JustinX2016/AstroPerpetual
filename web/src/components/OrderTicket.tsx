@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from "motion/react";
-import { Check, Copy, Settings2, Sparkles, Terminal, TrendingDown, TrendingUp, Zap } from "lucide-react";
+import { ArrowLeftRight, Check, Copy, RefreshCw, Settings2, Sparkles, Terminal, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildGnokeyCallCommand, executeContractMessagesViaAdena } from "../lib/adena";
 import { copyToClipboard } from "../lib/clipboard";
@@ -7,6 +7,7 @@ import { useI18n } from "../lib/i18n";
 import {
   ceilDiv,
   computeFlashTargets,
+  computeVaultUtilization,
   evaluateSkewEdge,
   floorDiv,
   formatCompactUsd8,
@@ -34,12 +35,13 @@ import type {
   NetworkConfig,
   OrderType,
   PositionInfo,
+  RfqQuotePayload,
   Side,
   VaultState,
 } from "../types/perp";
 import { RippleButton } from "./animate-ui";
 
-export type TicketMode = "pro" | "flash";
+export type TicketMode = "pro" | "flash" | "rfq";
 
 export interface FlashChartPreview {
   side: Side;
@@ -114,6 +116,14 @@ export function OrderTicket({
   const [showSlippage, setShowSlippage] = useState(false);
   const [copiedCli, setCopiedCli] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [rfqSizeUsdInput, setRfqSizeUsdInput] = useState("500");
+  const [rfqCollInput, setRfqCollInput] = useState("100");
+  const [rfqQuote, setRfqQuote] = useState<RfqQuotePayload | null>(null);
+  const [rfqFetching, setRfqFetching] = useState(false);
+  const [rfqFetchError, setRfqFetchError] = useState("");
+  const [showRfqPaste, setShowRfqPaste] = useState(false);
+  const [rfqPasteRaw, setRfqPasteRaw] = useState("");
+  const [nowSecState, setNowSecState] = useState(() => Math.floor(Date.now() / 1000));
   const lastAppliedNonceRef = useRef(0);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reduced = useReducedMotion();
@@ -125,8 +135,21 @@ export function OrderTicket({
   }, []);
 
   const isFlash = ticketMode === "flash";
+  const isRfq = ticketMode === "rfq";
   const effReduceOnly = isFlash ? false : reduceOnly;
   const effOrderType: OrderType = isFlash ? "MARKET" : orderType;
+
+  useEffect(() => {
+    if (!isRfq) return;
+    setNowSecState(Math.floor(Date.now() / 1000));
+    const id = setInterval(() => setNowSecState(Math.floor(Date.now() / 1000)), 1000);
+    return () => clearInterval(id);
+  }, [isRfq]);
+
+  useEffect(() => {
+    setRfqQuote(null);
+    setRfqFetchError("");
+  }, [network.id, market?.market_id]);
 
   const isV2Engine = engineState?.total_cow_matched_usd !== undefined;
   const pnlShareEnabled = (market?.pnl_share_bps ?? 0) > 0;
@@ -189,7 +212,7 @@ export function OrderTicket({
     if (avail6 <= 0n) return;
     const bufferUgnot =
       collateralDenom === "ugnot" && pct === 100
-        ? toSafeBigInt(Math.max(350_000, minExecFeeUgnot + 200_000))
+        ? toSafeBigInt(Math.max(1_400_000, minExecFeeUgnot + 200_000))
         : 0n;
     const usable6 = avail6 > bufferUgnot ? avail6 - bufferUgnot : 0n;
     const amt6 = (usable6 * toSafeBigInt(pct)) / 100n;
@@ -254,6 +277,7 @@ export function OrderTicket({
       notionalUsd8: sizeDeltaUSD8,
       isBuy,
       sizeDeltaUsd8: sizeDeltaUSD8,
+      isIncrease: !effReduceOnly,
     });
     const feeUSD8 = skewFee.feeUsd8;
     const parsedSlip = parseDecimalToBigInt(slippageBps, 0);
@@ -379,6 +403,95 @@ export function OrderTicket({
     return absAfter * 10_000n > toSafeBigInt(market.skew_scale_usd) * toSafeBigInt(capBps);
   }, [market, preview, effReduceOnly, effectiveFeeMode, side]);
 
+  const ugnotCapReason = useMemo(() => {
+    if (isRfq || !market || !preview || effReduceOnly || collateralDenom !== "ugnot") return "";
+    const maxTreas = toSafeBigInt(vault?.max_treasury_ugnot ?? engineState?.max_treasury_ugnot ?? 0);
+    const curTreas = toSafeBigInt(vault?.treasury_ugnot ?? 0);
+    if (maxTreas > 0n && curTreas >= maxTreas) {
+      return `Treasury ugnot cap (${formatToken6(maxTreas, 0)} GNOT) reached — switch to aUSDC collateral.`;
+    }
+    const maxSide = toSafeBigInt(side === "LONG" ? market.max_ugnot_long_oi_usd : market.max_ugnot_short_oi_usd);
+    const curSide = toSafeBigInt(side === "LONG" ? market.long_ugnot_size_usd : market.short_ugnot_size_usd);
+    if (maxSide > 0n && curSide + preview.sizeDeltaUSD8 > maxSide) {
+      return `Exceeds ${market.market_id} ${side} ugnot OI cap (${formatCompactUsd8(maxSide)}).`;
+    }
+    const maxGlobalBps = toSafeBigInt(vault?.max_ugnot_oi_bps ?? engineState?.max_ugnot_oi_bps ?? 0);
+    if (maxGlobalBps > 0n && vault) {
+      const lpUsd8 = toSafeBigInt(Math.round(vault.lp_pool_ausdc)) * 100n;
+      const globalCapUsd8 = (lpUsd8 * maxGlobalBps) / 10_000n;
+      const curGlobal = toSafeBigInt(engineState?.total_ugnot_oi_usd ?? 0);
+      if (globalCapUsd8 > 0n && curGlobal + preview.sizeDeltaUSD8 > globalCapUsd8) {
+        return `Exceeds global ugnot OI limit (${Number(maxGlobalBps) / 100}% of LP pool).`;
+      }
+    }
+    return "";
+  }, [isRfq, market, preview, effReduceOnly, collateralDenom, vault, engineState, side]);
+
+  const rfqFillSize8 = useMemo(() => {
+    const parsed = parseDecimalToBigInt(rfqSizeUsdInput, 8);
+    return parsed !== null && parsed > 0n ? parsed : 0n;
+  }, [rfqSizeUsdInput]);
+
+  const rfqColl6 = useMemo(() => {
+    if (effReduceOnly) return 0n;
+    const parsed = parseDecimalToBigInt(rfqCollInput, 6);
+    return parsed !== null && parsed > 0n ? parsed : 0n;
+  }, [effReduceOnly, rfqCollInput]);
+
+  const rfqValidationError = useMemo(() => {
+    if (!isRfq || !market) return "";
+    if (!engineState?.rfq_enabled) return "RFQ execution is currently disabled on this network.";
+    if (rfqFillSize8 <= 0n) return "Enter a positive RFQ fill notional in USD.";
+    if (market.min_order_size_usd > 0 && rfqFillSize8 < toSafeBigInt(market.min_order_size_usd)) {
+      return `Below market minimum notional (${formatUsd8(market.min_order_size_usd)}).`;
+    }
+    if (!effReduceOnly) {
+      if (rfqColl6 <= 0n) return "Enter aUSDC collateral for non-reduce RFQ fill.";
+      const collUsd8 = rfqColl6 * 100n;
+      if (rfqFillSize8 * 10_000n > collUsd8 * toSafeBigInt(market.max_leverage_bps)) {
+        return `Leverage exceeds market max (${maxLev}x). Increase aUSDC collateral or reduce size.`;
+      }
+    }
+    if (!rfqQuote) return "";
+    if (rfqQuote.market_id && rfqQuote.market_id !== market.market_id) {
+      return `Quote market (${rfqQuote.market_id}) does not match selected ${market.market_id}.`;
+    }
+    const takerIsBuy = (side === "LONG") === !effReduceOnly;
+    if (rfqQuote.maker_is_buy === takerIsBuy) {
+      return "Quote direction does not match your order side (maker must take opposite side).";
+    }
+    if (rfqQuote.bound_taker && account && rfqQuote.bound_taker !== account) {
+      return `Quote is bound to another taker address (${rfqQuote.bound_taker.slice(0, 10)}...).`;
+    }
+    if (rfqQuote.expiry <= nowSecState) {
+      return "RFQ quote has expired — request or paste a fresh quote.";
+    }
+    const qMin = toSafeBigInt(rfqQuote.min_size_usd);
+    const qMax = toSafeBigInt(rfqQuote.max_size_usd);
+    if ((qMin > 0n && rfqFillSize8 < qMin) || (qMax > 0n && rfqFillSize8 > qMax)) {
+      return `Fill size must fall between ${formatCompactUsd8(qMin)} and ${formatCompactUsd8(qMax)}.`;
+    }
+    const qPrice8 = toSafeBigInt(rfqQuote.quote_price);
+    const mark8 = toSafeBigInt(Math.round(oraclePrice8));
+    const devCap = toSafeBigInt(engineState?.rfq_max_oracle_dev_bps ?? rfqQuote.max_oracle_dev_bps ?? 100);
+    if (qPrice8 > 0n && mark8 > 0n && devCap > 0n) {
+      const diff = qPrice8 >= mark8 ? qPrice8 - mark8 : mark8 - qPrice8;
+      if (diff * 10_000n > mark8 * devCap) {
+        return `Quote price exceeds ±${(Number(devCap) / 100).toFixed(2)}% oracle deviation collar.`;
+      }
+    }
+    const sigNorm = (rfqQuote.sig_hex || "").trim().replace(/^0x/i, "");
+    if (!/^[0-9a-fA-F]{128}$/.test(sigNorm)) {
+      return "Indicative preview only — signed 64-byte Ed25519 maker quote required to settle on-chain.";
+    }
+    if (!/^g1[0-9a-z]{38}$/.test((rfqQuote.maker || "").trim())) {
+      return "Missing valid g1... registered maker address.";
+    }
+    return "";
+  }, [isRfq, market, engineState, rfqFillSize8, rfqColl6, effReduceOnly, maxLev, rfqQuote, side, account, nowSecState, oraclePrice8]);
+
+  const rfqCanSubmit = Boolean(isRfq && rfqQuote && !rfqValidationError && (tick?.packed_observations || rfqQuote.packed_feed_obs));
+
   const execPriceStr = preview ? preview.execPrice.toString() : "0";
   const tpPriceStr = flashTargets ? flashTargets.tpPrice8.toString() : "0";
   const slPriceStr = flashTargets ? flashTargets.slPrice8.toString() : "0";
@@ -403,8 +516,37 @@ export function OrderTicket({
   const orderFunc = effectiveFeeMode === "PNL_SHARE" && pnlShareEnabled ? "CreateOrderWithFeeMode" : "CreateOrder";
 
   const cliFallback = useMemo(() => {
-    if (!market || !preview) return "";
-    const execFee = toSafeBigInt(minExecFeeUgnot || 100_000);
+    if (!market) return "";
+    if (isRfq) {
+      if (!rfqQuote) return "";
+      const obs = (rfqQuote.packed_feed_obs || tick?.packed_observations || "<PACKED_FEED_OBS>").trim();
+      return buildGnokeyCallCommand({
+        remote: network.rpcUrl,
+        chainId: network.chainId,
+        pkgPath: network.engineRealm,
+        func: "FillRFQQuote",
+        args: [
+          rfqQuote.market_id || market.market_id,
+          rfqQuote.maker || "<MAKER_G1_ADDR>",
+          rfqQuote.maker_is_buy ? "true" : "false",
+          rfqQuote.maker_reduce_only ? "true" : "false",
+          String(rfqQuote.maker_collateral_bps ?? 2000),
+          String(rfqQuote.quote_price),
+          String(rfqQuote.max_size_usd),
+          String(rfqQuote.min_size_usd),
+          String(rfqQuote.nonce),
+          String(rfqQuote.expiry),
+          rfqQuote.bound_taker || "",
+          rfqQuote.sig_hex || "<ED25519_SIG_HEX>",
+          rfqFillSize8.toString(),
+          effReduceOnly ? "true" : "false",
+          effReduceOnly ? "0" : rfqColl6.toString(),
+          obs,
+        ],
+      });
+    }
+    if (!preview) return "";
+    const execFee = toSafeBigInt(minExecFeeUgnot || 1_200_000);
     const sendUgnot =
       !effReduceOnly && collateralDenom === "ugnot" ? (preview.collAmt6 + execFee).toString() : execFee.toString();
     const args = [
@@ -429,7 +571,143 @@ export function OrderTicket({
       send: `${sendUgnot}ugnot`,
       args,
     });
-  }, [market, preview, minExecFeeUgnot, collateralDenom, effReduceOnly, network, side, effOrderType, orderFunc]);
+  }, [
+    market,
+    isRfq,
+    rfqQuote,
+    tick?.packed_observations,
+    rfqFillSize8,
+    rfqColl6,
+    preview,
+    minExecFeeUgnot,
+    collateralDenom,
+    effReduceOnly,
+    network,
+    side,
+    effOrderType,
+    orderFunc,
+  ]);
+
+  async function requestRfqQuote() {
+    if (!market) return;
+    const base = (network.rfqUrl || "").trim().replace(/\/+$/, "");
+    if (!base) {
+      setRfqFetchError("No RFQ quoter endpoint configured on this network.");
+      return;
+    }
+    if (rfqFillSize8 <= 0n) {
+      setRfqFetchError("Enter a positive RFQ notional USD amount first.");
+      return;
+    }
+    setRfqFetching(true);
+    setRfqFetchError("");
+    try {
+      const takerIsBuy = (side === "LONG") === !effReduceOnly;
+      const res = await fetch(`${base}/v1/quote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          market_id: market.market_id,
+          taker_is_buy: takerIsBuy,
+          fill_size_usd: Number(rfqFillSize8),
+          taker_reduce_only: effReduceOnly,
+          bound_taker: account || "",
+        }),
+        signal: AbortSignal.timeout(6000),
+      });
+      const body = (await res.json()) as RfqQuotePayload & { error?: string };
+      if (!res.ok) {
+        throw new Error(body.error || `RFQ HTTP ${res.status}`);
+      }
+      setRfqQuote(body);
+    } catch (e) {
+      setRfqFetchError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRfqFetching(false);
+    }
+  }
+
+  function handleApplyRfqJson(raw: string) {
+    setRfqPasteRaw(raw);
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    try {
+      const parsed = JSON.parse(trimmed) as RfqQuotePayload;
+      if (!parsed || typeof parsed !== "object" || typeof parsed.quote_price !== "number") {
+        setRfqFetchError("JSON missing quote_price.");
+        return;
+      }
+      setRfqQuote(parsed);
+      setRfqFetchError("");
+    } catch {
+      setRfqFetchError("Invalid RFQ JSON format.");
+    }
+  }
+
+  async function submitRfqOrder() {
+    if (!account) {
+      onConnect();
+      return;
+    }
+    if (!market || !vault?.self_address || !rfqQuote) {
+      onError("Market, vault, or signed RFQ quote missing.");
+      return;
+    }
+    if (rfqValidationError) {
+      onError(rfqValidationError);
+      return;
+    }
+    const obs = (tick?.packed_observations || rfqQuote.packed_feed_obs || "").trim();
+    if (!obs) {
+      onError(`Missing fresh Bolt oracle proof for ${market.market_id}.`);
+      return;
+    }
+    setBusy(true);
+    try {
+      const msgs = [];
+      if (!effReduceOnly && rfqColl6 > 0n) {
+        msgs.push({
+          caller: account,
+          pkgPath: network.ausdcRealm,
+          func: "Approve",
+          args: [vault.self_address, rfqColl6.toString(10)],
+        });
+      }
+      msgs.push({
+        caller: account,
+        pkgPath: network.engineRealm,
+        func: "FillRFQQuote",
+        args: [
+          rfqQuote.market_id || market.market_id,
+          rfqQuote.maker,
+          rfqQuote.maker_is_buy ? "true" : "false",
+          rfqQuote.maker_reduce_only ? "true" : "false",
+          String(rfqQuote.maker_collateral_bps ?? 2000),
+          String(rfqQuote.quote_price),
+          String(rfqQuote.max_size_usd),
+          String(rfqQuote.min_size_usd),
+          String(rfqQuote.nonce),
+          String(rfqQuote.expiry),
+          rfqQuote.bound_taker || "",
+          rfqQuote.sig_hex.trim(),
+          rfqFillSize8.toString(10),
+          effReduceOnly ? "true" : "false",
+          effReduceOnly ? "0" : rfqColl6.toString(10),
+          obs,
+        ],
+      });
+      const hash = await executeContractMessagesViaAdena({
+        messages: msgs,
+        memo: `AstroPerp FillRFQQuote ${market.market_id}`,
+      });
+      onSubmitted(`Atomic RFQ fill executed (${hash})`);
+      setRfqQuote(null);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submitOrder() {
     if (!account) {
@@ -438,6 +716,10 @@ export function OrderTicket({
     }
     if (!market || !preview || !vault?.self_address) {
       onError("Market or vault state not loaded yet.");
+      return;
+    }
+    if (ugnotCapReason) {
+      onError(ugnotCapReason);
       return;
     }
     if (belowMinNotional) {
@@ -454,7 +736,7 @@ export function OrderTicket({
     }
     setBusy(true);
     try {
-      const execFee = toSafeBigInt(minExecFeeUgnot || 100_000);
+      const execFee = toSafeBigInt(minExecFeeUgnot || 1_200_000);
       const msgs = [];
       if (!effReduceOnly && collateralDenom === "ausdc" && preview.collAmt6 > 0n) {
         msgs.push({
@@ -546,8 +828,8 @@ export function OrderTicket({
     const hint = lockedMode
       ? `Locked to ${lockedMode} position`
       : !pnlShareEnabled
-        ? "Requires Engine v2 (PNL_SHARE enabled)"
-        : `${market?.pnl_share_min_hold_sec ?? 0}s min hold`;
+        ? "Requires v2+ engine (PNL_SHARE)"
+        : `${market?.pnl_share_min_hold_sec ?? 300}s min hold · win floor`;
 
     return (
       <div className="field-group" style={{ gap: 4 }}>
@@ -573,7 +855,7 @@ export function OrderTicket({
             disabled={shareLocked}
             title={
               !pnlShareEnabled
-                ? "Requires Engine v2 (PNL_SHARE active on market)"
+                ? "Requires PNL_SHARE active on market"
                 : lockedMode === "FLAT"
                   ? "Existing position on this side uses FLAT fee mode"
                   : `Pay $0 upfront; share ${sharePct}% of winning close PnL`
@@ -683,6 +965,25 @@ export function OrderTicket({
             <span className="animated-tab-label" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
               <Zap size={11} />
               Flash
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={ticketMode === "rfq"}
+            className={`ticket-mode-btn ${ticketMode === "rfq" ? "active" : ""}`}
+            onClick={() => setTicketMode("rfq")}
+          >
+            {ticketMode === "rfq" && (
+              <motion.span
+                layoutId="ticket-mode-pill"
+                className="ticket-mode-pill is-rfq"
+                transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34 }}
+              />
+            )}
+            <span className="animated-tab-label" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <ArrowLeftRight size={11} />
+              RFQ
             </span>
           </button>
         </div>
@@ -963,9 +1264,13 @@ export function OrderTicket({
             </div>
           )}
 
+          {ugnotCapReason && (
+            <div className="ft-hint is-warn">{ugnotCapReason}</div>
+          )}
+
           <div className="ft-v1-note">
             {isV2Engine
-              ? "Engine v2 commit-reveal: Step 1 commits market entry (CoW batched if matched). Once filled, click Arm TP/SL in Positions."
+              ? `Commit–reveal: Step 1 escrows margin + ${(minExecFeeUgnot / 1e6).toFixed(2)} GNOT bounty (CoW batched if matched). Click Arm TP/SL in Positions once filled.`
               : "Onyx v1 commit-reveal: Step 1 commits market entry. Once filled (~1 block), click Arm TP/SL in Positions to attach targets in 1 tx."}
           </div>
 
@@ -977,12 +1282,200 @@ export function OrderTicket({
             <RippleButton
               variant={side === "LONG" ? "long" : "short"}
               style={{ width: "100%" }}
-              disabled={busy || !preview || belowMinNotional || pnlShareSkewBlocked || Boolean(flashTargets?.tpUnreachable)}
+              disabled={busy || !preview || belowMinNotional || pnlShareSkewBlocked || Boolean(ugnotCapReason) || Boolean(flashTargets?.tpUnreachable)}
               onClick={submitOrder}
             >
               {busy
                 ? "Signing in Adena..."
                 : `Open ${side === "LONG" ? "Up" : "Down"} · $${rawStakeClean}${tpSuffix}`}
+            </RippleButton>
+          )}
+        </>
+      ) : isRfq ? (
+        <>
+          <div className="side-split">
+            <button
+              type="button"
+              className={`side-btn ${side === "LONG" ? "is-long" : ""}`}
+              onClick={() => setSide("LONG")}
+            >
+              Long
+            </button>
+            <button
+              type="button"
+              className={`side-btn ${side === "SHORT" ? "is-short" : ""}`}
+              onClick={() => setSide("SHORT")}
+            >
+              Short
+            </button>
+          </div>
+
+          <div className="ft-v1-note" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+            <span>aUSDC · FLAT · 0% Skew Impact</span>
+            <span className="mono" style={{ color: "var(--cyan)" }}>
+              Taker {(engineState?.rfq_taker_fee_bps ?? 2)} bp · ±{((engineState?.rfq_max_oracle_dev_bps ?? 100) / 100).toFixed(2)}%
+            </span>
+          </div>
+
+          <div className="field-group">
+            <div className="field-label">
+              <span>Fill Notional (USD)</span>
+              <span className="mono text-muted">Zero-Impact Atomic Swap</span>
+            </div>
+            <div className="input-box">
+              <input
+                value={rfqSizeUsdInput}
+                onChange={(e) => setRfqSizeUsdInput(e.target.value)}
+                placeholder="500"
+                aria-label="RFQ fill size USD"
+              />
+              <span className="input-suffix">USD</span>
+            </div>
+            <div className="ft-chip-row-4">
+              {["100", "500", "2500", "10000"].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className={`pct-chip ${rfqSizeUsdInput === preset ? "active" : ""}`}
+                  onClick={() => setRfqSizeUsdInput(preset)}
+                >
+                  ${Number(preset).toLocaleString("en-US")}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {!effReduceOnly && (
+            <div className="field-group">
+              <div className="field-label">
+                <span>aUSDC Collateral (Max {maxLev}x)</span>
+                {account && (
+                  <span
+                    className="mono"
+                    style={{ cursor: "pointer" }}
+                    onClick={() => setRfqCollInput(formatFixedFloor(toSafeBigInt(ausdcBalance), 6, 6))}
+                  >
+                    Avail: {formatToken6(ausdcBalance)} aUSDC
+                  </span>
+                )}
+              </div>
+              <div className="input-box">
+                <input
+                  value={rfqCollInput}
+                  onChange={(e) => setRfqCollInput(e.target.value)}
+                  placeholder="100"
+                  aria-label="RFQ aUSDC collateral"
+                />
+                <span className="input-suffix">aUSDC</span>
+              </div>
+            </div>
+          )}
+
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              fontSize: 12,
+              color: "var(--text-secondary)",
+              cursor: "pointer",
+            }}
+          >
+            <span>{mt.reduceOnlyLabel} (Close via RFQ)</span>
+            <input
+              type="checkbox"
+              checked={reduceOnly}
+              onChange={(e) => setReduceOnly(e.target.checked)}
+              style={{ accentColor: "var(--cyan)", cursor: "pointer" }}
+            />
+          </label>
+
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ flex: 1 }}
+              disabled={rfqFetching || !network.rfqUrl}
+              onClick={() => void requestRfqQuote()}
+            >
+              <RefreshCw size={11} />
+              <span>{rfqFetching ? "Quoting..." : "Request Quote"}</span>
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setShowRfqPaste((v) => !v)}
+            >
+              {showRfqPaste ? "Hide JSON" : "Paste Signed JSON"}
+            </button>
+          </div>
+
+          {showRfqPaste && (
+            <textarea
+              className="rfq-paste-box"
+              value={rfqPasteRaw}
+              onChange={(e) => handleApplyRfqJson(e.target.value)}
+              placeholder='{"market_id":"BTC-USD","maker":"g1...","maker_is_buy":false,"maker_reduce_only":false,"maker_collateral_bps":2000,"quote_price":...,"sig_hex":"..."}'
+              aria-label="Paste signed RFQ quote JSON"
+            />
+          )}
+
+          {rfqFetchError && (
+            <div className="ft-hint is-warn">{rfqFetchError}</div>
+          )}
+
+          {rfqQuote && (() => {
+            const ttlTotal = Math.max(1, rfqQuote.ttl_sec || 15);
+            const remSec = Math.max(0, rfqQuote.expiry - nowSecState);
+            const ttlPct = Math.min(100, (remSec / ttlTotal) * 100);
+            const isSigned = Boolean(/^[0-9a-fA-F]{128}$/.test((rfqQuote.sig_hex || "").trim()) && rfqQuote.maker);
+            const feeUsd8 = (rfqFillSize8 * toSafeBigInt(engineState?.rfq_taker_fee_bps ?? rfqQuote.taker_fee_bps ?? 2)) / 10_000n;
+            return (
+              <div className="rfq-quote-card">
+                <div className="rfq-quote-head">
+                  <span className={`v2-pill ${isSigned ? "pnl" : "cow"}`}>
+                    {isSigned ? "SIGNED QUOTE" : "INDICATIVE"}
+                  </span>
+                  <span className="mono text-muted" style={{ fontSize: 11 }}>
+                    {remSec > 0 ? `TTL ${remSec}s` : "Expired"} · #{rfqQuote.nonce}
+                  </span>
+                </div>
+                <div className="rfq-quote-price mono">
+                  {formatMarketPrice(rfqQuote.quote_price, market, ratio)}
+                </div>
+                <div className="rfq-ttl-track">
+                  <div className="rfq-ttl-fill" style={{ width: `${ttlPct}%` }} />
+                </div>
+                <div className="summary-row" style={{ fontSize: 11 }}>
+                  <span>RFQ Taker Fee ({engineState?.rfq_taker_fee_bps ?? 2} bp)</span>
+                  <strong>{formatUsd8(feeUsd8)} aUSDC</strong>
+                </div>
+                <div className="summary-row" style={{ fontSize: 11 }}>
+                  <span>Maker Counterparty</span>
+                  <strong className="mono">
+                    {rfqQuote.maker ? `${rfqQuote.maker.slice(0, 8)}...${rfqQuote.maker.slice(-5)}` : "No maker key (indicative)"}
+                  </strong>
+                </div>
+              </div>
+            );
+          })()}
+
+          {rfqValidationError && (
+            <div className="ft-hint is-warn">{rfqValidationError}</div>
+          )}
+
+          {!account ? (
+            <RippleButton variant="primary" style={{ height: 40, width: "100%" }} onClick={onConnect}>
+              {mt.connectToTrade}
+            </RippleButton>
+          ) : (
+            <RippleButton
+              variant={side === "LONG" ? "long" : "short"}
+              style={{ width: "100%" }}
+              disabled={busy || !rfqCanSubmit}
+              onClick={submitRfqOrder}
+            >
+              {busy ? "Settling RFQ..." : `Fill RFQ Quote (${market?.market_id ?? ""})`}
             </RippleButton>
           )}
         </>
@@ -1269,12 +1762,23 @@ export function OrderTicket({
             {(market?.cow_fee_discount_bps ?? 0) > 0 && effectiveFeeMode === "FLAT" && (
               <div className="summary-row">
                 <span>CoW Batch Auction</span>
-                <strong style={{ color: "var(--cobalt-soft)" }}>
+                <strong
+                  style={{ color: "var(--cobalt-soft)" }}
+                  title={
+                    (market?.cow_trader_window_sec ?? 0) > 0
+                      ? `Discount cap ${formatCompactUsd8(market?.cow_trader_window_cap_usd ?? 0)} / ${Math.round((market?.cow_trader_window_sec ?? 3600) / 60)}m; ${market?.cow_trader_cooldown_sec ?? 30}s cooldown. Batch netting stays active.`
+                      : undefined
+                  }
+                >
                   up to {((market?.cow_fee_discount_bps ?? 0) / 100).toFixed(0)}% fee off
                 </strong>
               </div>
             )}
           </div>
+
+          {ugnotCapReason && (
+            <div className="ft-hint is-warn">{ugnotCapReason}</div>
+          )}
 
           {pnlShareSkewBlocked && (
             <div className="ft-hint is-warn">
@@ -1296,7 +1800,7 @@ export function OrderTicket({
             <RippleButton
               variant={side === "LONG" ? "long" : "short"}
               style={{ width: "100%" }}
-              disabled={busy || !preview || belowMinNotional || pnlShareSkewBlocked}
+              disabled={busy || !preview || belowMinNotional || pnlShareSkewBlocked || Boolean(ugnotCapReason)}
               onClick={submitOrder}
             >
               {busy
@@ -1362,26 +1866,30 @@ export function OrderTicket({
           <span>LP Vault Liquidity</span>
           <strong>{vault ? formatCompactUsd8(availPoolAusdc * 100) : "—"}</strong>
         </div>
-        {vault && (
+        {vault && (() => {
+          const utilPct =
+            availPoolAusdc > 0 && market
+              ? Math.min(100, (Math.abs(market.long_size_usd - market.short_size_usd) / (availPoolAusdc * 100)) * 100)
+              : 0;
+          const maxNetPct = (vault.max_utilization_bps ?? 8000) / 100;
+          const totalUtil = market ? computeVaultUtilization([market], availPoolAusdc, vault.max_utilization_bps ?? 8000) : null;
+          return (
           <div style={{ marginTop: 4 }}>
             <div className="gauge-track" style={{ height: 4 }}>
               <div
                 className="gauge-fill"
-                style={{
-                  width: `${
-                    availPoolAusdc > 0 && market
-                      ? Math.min(100, ((market.long_size_usd + market.short_size_usd) / (availPoolAusdc * 100)) * 100)
-                      : 0
-                  }%`,
-                }}
+                style={{ width: `${utilPct}%` }}
               />
             </div>
             <div className="mono text-muted" style={{ fontSize: 10, marginTop: 3, display: "flex", justifyContent: "space-between" }}>
-              <span>Cap {((vault.max_utilization_bps ?? 8000) / 100).toFixed(0)}% util</span>
+              <span>
+                Net {totalUtil ? totalUtil.netPct.toFixed(1) : "0.0"}%/{maxNetPct}% · Gross {totalUtil ? totalUtil.grossPct.toFixed(1) : "0.0"}%/{maxNetPct * 2}%
+              </span>
               <span>CoW {(market?.cow_fee_discount_bps ?? 0) / 100}% off</span>
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
     </aside>
   );
