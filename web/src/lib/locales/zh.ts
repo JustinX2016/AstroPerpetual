@@ -138,7 +138,7 @@ export const zh: Messages = {
           "确认余额 GNOT >= 1.20 GNOT 后，点击步骤 04 的 Claim +10k aUSDC 在链上铸造 10,000 枚免费测试 aUSDC。",
         ],
         tip: "Onyx 测试网资产（GNOT、aUSDC、ALP、sALP）均无实际货币价值，请使用专用的测试网钱包地址。",
-        warning: "提交委托前请确保持有至少 0.15 GNOT，否则预留 Keeper 执行赏金时交易会失败。",
+        warning: "提交委托前请确保持有至少 1.20 GNOT，否则预留 Keeper 执行赏金时交易会失败。",
         actionLabel: "打开配置清单弹窗",
         actionKind: "onboarding",
         pins: [

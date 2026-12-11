@@ -201,7 +201,7 @@ export function PnlShareModal({ card, onClose }: PnlShareModalProps) {
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <AstroLogo size={18} />
                 <strong>AstroPerp</strong>
-                <span className="brand-tag is-v2">V2</span>
+                <span className="brand-tag is-v2">V3</span>
               </div>
               <span className="mono text-muted" style={{ fontSize: 11 }}>
                 ENGINE V3 · {card.chainId.toUpperCase()}

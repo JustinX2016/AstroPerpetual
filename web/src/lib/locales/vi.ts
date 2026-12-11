@@ -138,7 +138,7 @@ export const vi: Messages = {
           "Khi số dư GNOT >= 1,20 GNOT, bấm Claim +10k aUSDC ở Bước 04 để đúc ngay 10.000 aUSDC testnet miễn phí.",
         ],
         tip: "Toàn bộ token trên Onyx đều là token thử nghiệm không có giá trị tiền tệ — nên dùng ví riêng cho testnet.",
-        warning: "Luôn giữ tối thiểu 0,15 GNOT khả dụng để không bị lỗi khi trả keeper bounty lúc mở/đóng lệnh.",
+        warning: "Luôn giữ tối thiểu 1,20 GNOT khả dụng để không bị lỗi khi trả keeper bounty lúc mở/đóng lệnh.",
         actionLabel: "Mở Checklist Thiết lập",
         actionKind: "onboarding",
         pins: [

@@ -433,48 +433,45 @@ func (s *Service) StepOnce(ctx context.Context) error {
 		if !ok || mkt.Paused {
 			continue
 		}
+		var expired bool
 		if ord.OrderType == "MARKET" {
 			expireAt := ord.ExpireTime
 			if expireAt == 0 {
 				expireAt = ord.CommitTime + mkt.MaxSettleWin
 			}
-			if now > expireAt {
-				cancelKey := "cancel:" + strconv.FormatUint(ord.OrderID, 10)
-				if s.inBackoff(cancelKey, wallNow) {
-					continue
-				}
-				out, err := s.tx.Call(ctx, s.cfg.EngineRealm, "CancelOrder", []string{strconv.FormatUint(ord.OrderID, 10)}, "")
-				if err == nil {
-					s.clearFailure(cancelKey)
-					s.cancs.Add(1)
-					log.Printf("keeper: cancelled expired MARKET order #%d (%s): %s", ord.OrderID, ord.MarketID, out)
-				} else {
-					s.recordFailure(cancelKey, wallNow)
-					s.errs.Add(1)
-					log.Printf("keeper: CancelOrder #%d failed: %v", ord.OrderID, err)
-				}
-				continue
-			}
-			orderKey := "order:" + strconv.FormatUint(ord.OrderID, 10)
-			if s.inBackoff(orderKey, wallNow) {
-				continue
-			}
-			feedKey := mkt.EffectiveFeedKey()
-			if st.BlockHeight >= ord.CommitHeight+mkt.MinDelayBlocks {
-				readyMarketByFeed[feedKey] = append(readyMarketByFeed[feedKey], ord)
-			}
+			expired = now > expireAt
 		} else {
-			if ord.ExpireTime > 0 && now > ord.ExpireTime {
+			expired = ord.ExpireTime > 0 && now > ord.ExpireTime
+		}
+		if expired {
+			cancelKey := "cancel:" + strconv.FormatUint(ord.OrderID, 10)
+			if s.inBackoff(cancelKey, wallNow) {
 				continue
 			}
-			if st.BlockHeight < ord.CommitHeight+mkt.MinDelayBlocks {
-				continue
+			out, err := s.tx.Call(ctx, s.cfg.EngineRealm, "CancelOrder", []string{strconv.FormatUint(ord.OrderID, 10)}, "")
+			if err == nil {
+				s.clearFailure(cancelKey)
+				s.cancs.Add(1)
+				log.Printf("keeper: cancelled expired %s order #%d (%s): %s", ord.OrderType, ord.OrderID, ord.MarketID, out)
+			} else {
+				s.recordFailure(cancelKey, wallNow)
+				s.errs.Add(1)
+				log.Printf("keeper: CancelOrder #%d failed: %v", ord.OrderID, err)
 			}
-			orderKey := "order:" + strconv.FormatUint(ord.OrderID, 10)
-			if s.inBackoff(orderKey, wallNow) {
-				continue
-			}
-			readyCondByFeed[mkt.EffectiveFeedKey()] = append(readyCondByFeed[mkt.EffectiveFeedKey()], ord)
+			continue
+		}
+		orderKey := "order:" + strconv.FormatUint(ord.OrderID, 10)
+		if s.inBackoff(orderKey, wallNow) {
+			continue
+		}
+		if st.BlockHeight < ord.CommitHeight+mkt.MinDelayBlocks {
+			continue
+		}
+		feedKey := mkt.EffectiveFeedKey()
+		if ord.OrderType == "MARKET" {
+			readyMarketByFeed[feedKey] = append(readyMarketByFeed[feedKey], ord)
+		} else {
+			readyCondByFeed[feedKey] = append(readyCondByFeed[feedKey], ord)
 		}
 	}
 
@@ -946,17 +943,46 @@ func (s *Service) StepOnce(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) processLPRequests(ctx context.Context, st ChainState, markets []Market, now int64, wallNow time.Time) {
-	var lpWrap struct {
-		Requests []LPRequest `json:"requests"`
+func (s *Service) fetchAllPendingLPRequests(ctx context.Context) ([]LPRequest, error) {
+	var all []LPRequest
+	seen := make(map[uint64]struct{})
+	offset := 0
+	for page := 0; page < exportMaxPages; page++ {
+		var wrap struct {
+			Total    int         `json:"total"`
+			Requests []LPRequest `json:"requests"`
+		}
+		expr := fmt.Sprintf("%s.ExportPendingLPRequestsJSON(%d,%d)", s.cfg.EngineRealm, offset, exportPageSize)
+		if err := s.rpc.QEvalJSON(ctx, expr, &wrap); err != nil {
+			return nil, err
+		}
+		if len(wrap.Requests) == 0 {
+			break
+		}
+		for _, req := range wrap.Requests {
+			if _, dup := seen[req.RequestID]; dup {
+				continue
+			}
+			seen[req.RequestID] = struct{}{}
+			all = append(all, req)
+		}
+		offset += len(wrap.Requests)
+		if (wrap.Total > 0 && offset >= wrap.Total) || len(wrap.Requests) < exportPageSize {
+			break
+		}
 	}
-	if err := s.rpc.QEvalJSON(ctx, fmt.Sprintf("%s.ExportPendingLPRequestsJSON(0,100)", s.cfg.EngineRealm), &lpWrap); err != nil {
+	return all, nil
+}
+
+func (s *Service) processLPRequests(ctx context.Context, st ChainState, markets []Market, now int64, wallNow time.Time) {
+	requests, err := s.fetchAllPendingLPRequests(ctx)
+	if err != nil {
 		s.errs.Add(1)
 		log.Printf("keeper: ExportPendingLPRequestsJSON failed: %v", err)
 		return
 	}
-	s.pendingLPCount.Store(int64(len(lpWrap.Requests)))
-	if len(lpWrap.Requests) == 0 {
+	s.pendingLPCount.Store(int64(len(requests)))
+	if len(requests) == 0 {
 		return
 	}
 
@@ -997,12 +1023,13 @@ func (s *Service) processLPRequests(ctx context.Context, st ChainState, markets 
 		if res, ok := tickWinCache[k]; ok {
 			return res.tick, res.err
 		}
-		tk, err := s.ora.FetchTickAfter(ctx, fid, commitTime+1, commitTime+maxTickOff)
+		// FetchTickAfter accepts timestamps strictly > afterTs; passing commitTime allows [commitTime+1..commitTime+maxTickOff].
+		tk, err := s.ora.FetchTickAfter(ctx, fid, commitTime, commitTime+maxTickOff)
 		tickWinCache[k] = lpWinRes{tick: tk, err: err}
 		return tk, err
 	}
 
-	for _, req := range lpWrap.Requests {
+	for _, req := range requests {
 		idStr := strconv.FormatUint(req.RequestID, 10)
 		if now > req.CommitTime+st.LPMaxSettleWindowSec {
 			cancKey := "lpcancel:" + idStr
@@ -1049,7 +1076,7 @@ func (s *Service) processLPRequests(ctx context.Context, st ChainState, markets 
 		for _, rm := range activeRatios {
 			baseTk := ticksByFeed[rm.FeedID]
 			quoteTk := ticksByFeed[rm.QuoteFeedID]
-			if !withinLegSkew(baseTk.Timestamp, quoteTk.Timestamp, rm.MaxLegSkewSec) {
+			if !withinLegSkew(baseTk.EffectiveTimestamp(), quoteTk.EffectiveTimestamp(), rm.MaxLegSkewSec) {
 				log.Printf("keeper: LP req #%d skipped due to ratio leg skew %s", req.RequestID, rm.MarketID)
 				ready = false
 				break

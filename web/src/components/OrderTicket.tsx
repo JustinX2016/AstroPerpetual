@@ -595,8 +595,8 @@ export function OrderTicket({
       setRfqFetchError("No RFQ quoter endpoint configured on this network.");
       return;
     }
-    if (rfqFillSize8 <= 0n) {
-      setRfqFetchError("Enter a positive RFQ notional USD amount first.");
+    if (rfqFillSize8 <= 0n || rfqFillSize8 > BigInt(Number.MAX_SAFE_INTEGER)) {
+      setRfqFetchError("Enter an RFQ notional USD amount between $0.01 and $90,000,000.");
       return;
     }
     setRfqFetching(true);

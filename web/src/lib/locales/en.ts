@@ -138,7 +138,7 @@ export const en: Messages = {
           "Once GNOT >= 1.20 GNOT is detected, click Claim +10k aUSDC in Step 04 to mint 10,000 free testnet aUSDC directly on-chain.",
         ],
         tip: "All Onyx testnet tokens (GNOT, aUSDC, ALP, sALP) are non-monetary test assets. Use a fresh testnet-only wallet.",
-        warning: "Always ensure at least 0.15 GNOT sits in your wallet before submitting orders so keeper execution bounties do not fail.",
+        warning: "Always ensure at least 1.20 GNOT sits in your wallet before submitting orders so keeper execution bounties do not fail.",
         actionLabel: "Launch Setup Checklist",
         actionKind: "onboarding",
         pins: [

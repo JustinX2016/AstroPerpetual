@@ -237,3 +237,86 @@ func TestHTTPValidationAndConcurrentNonces(t *testing.T) {
 		seen[n] = true
 	}
 }
+
+type countingGnoReader struct {
+	stubGnoReader
+	mu         sync.Mutex
+	stateCalls int
+}
+
+func (c *countingGnoReader) QEvalJSON(ctx context.Context, expr string, dst any) error {
+	if len(expr) >= len(".ExportStateJSON()") && expr[len(expr)-len(".ExportStateJSON()"):] == ".ExportStateJSON()" {
+		c.mu.Lock()
+		c.stateCalls++
+		c.mu.Unlock()
+		time.Sleep(15 * time.Millisecond)
+	}
+	return c.stubGnoReader.QEvalJSON(ctx, expr, dst)
+}
+
+func TestCacheSingleflightSanitizedErrorsAndRateLimit(t *testing.T) {
+	oraSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "internal secret backend stacktrace", http.StatusInternalServerError)
+	}))
+	defer oraSrv.Close()
+	oraCli := oracle.NewClient(oraSrv.URL, "", 2*time.Second)
+
+	cntRPC := &countingGnoReader{
+		stubGnoReader: stubGnoReader{
+			stateJSON:   `{"chain_id":"onyx-1","rfq_enabled":true,"rfq_taker_fee_bps":2,"rfq_maker_fee_bps":1,"rfq_max_oracle_dev_bps":100}`,
+			marketsJSON: `{"markets":[{"market_id":"BTC-USD","feed_id":"BTC/USD","min_order_size_usd":1000000000,"paused":false}]}`,
+		},
+	}
+	svc, err := NewService(Config{
+		ChainID:     "onyx-1",
+		EngineRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/engine",
+		NowFunc:     func() time.Time { return time.Unix(1_760_000_000, 0) },
+	}, cntRPC, oraCli)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	// Verify loadChainMeta serializes cold-cache RPC refreshes
+	var wg sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, _ = svc.loadChainMeta(context.Background())
+		}()
+	}
+	wg.Wait()
+	if cntRPC.stateCalls != 1 {
+		t.Fatalf("expected 1 serialized ExportStateJSON call on cold cache, got %d", cntRPC.stateCalls)
+	}
+
+	// Verify CORS header is omitted when CORSOrigin is empty and 5xx error strings are sanitized
+	h := svc.Handler()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/quote", bytes.NewBufferString(`{"market_id":"BTC-USD","taker_is_buy":true,"fill_size_usd":10000000000}`))
+	req.RemoteAddr = "198.51.100.44:12345"
+	req.Header.Set("Origin", "https://evil.example")
+	h.ServeHTTP(rec, req)
+	if rec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("expected no wildcard CORS header when CORSOrigin is empty")
+	}
+	if rec.Code != http.StatusServiceUnavailable || bytes.Contains(rec.Body.Bytes(), []byte("127.0.0.1")) || bytes.Contains(rec.Body.Bytes(), []byte("missing fresh tick")) {
+		t.Fatalf("expected sanitized 503 response, got code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Verify per-IP rate limiter rejects abusive burst (>30 requests) with 429
+	got429 := false
+	for i := 0; i < 35; i++ {
+		rRec := httptest.NewRecorder()
+		rReq := httptest.NewRequest(http.MethodGet, "/v1/info", nil)
+		rReq.RemoteAddr = "198.51.100.99:5555"
+		h.ServeHTTP(rRec, rReq)
+		if rRec.Code == http.StatusTooManyRequests {
+			got429 = true
+			break
+		}
+	}
+	if !got429 {
+		t.Fatalf("expected HTTP 429 rate limit after burst")
+	}
+}

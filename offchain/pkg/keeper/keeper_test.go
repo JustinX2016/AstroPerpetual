@@ -548,8 +548,10 @@ func TestConditionalLimitRespectsDelayAndExpiry(t *testing.T) {
 	if err := svc.StepOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(tx.calls) != 1 || tx.calls[0].fn != "ExecuteOrderBatch" || len(tx.calls[0].args) < 2 || tx.calls[0].args[1] != "3" {
-		t.Fatalf("expected only eligible conditional order #3 in single ExecuteOrderBatch (skipping #1 delay and #2 expired), got calls=%+v", tx.calls)
+	if len(tx.calls) != 2 ||
+		tx.calls[0].fn != "CancelOrder" || len(tx.calls[0].args) != 1 || tx.calls[0].args[0] != "2" ||
+		tx.calls[1].fn != "ExecuteOrderBatch" || len(tx.calls[1].args) < 2 || tx.calls[1].args[1] != "3" {
+		t.Fatalf("expected CancelOrder(#2) + ExecuteOrderBatch(#3) (skipping #1 delay), got calls=%+v", tx.calls)
 	}
 }
 
@@ -801,7 +803,68 @@ func TestStepOnceProcessesAndCancelsLPRequests(t *testing.T) {
 	if tx.calls[1].fn != "ExecuteLPRequest" || len(tx.calls[1].args) != 2 || tx.calls[1].args[0] != "3" || tx.calls[1].args[1] != "BTC/USD|obs-BTC/USD" {
 		t.Fatalf("unexpected execute call: %+v", tx.calls[1])
 	}
-	if len(ora.calls) != 1 || ora.calls[0] != "BTC/USD:1700000481:1700000486" {
-		t.Fatalf("expected post-commit FetchTickAfter [481..486] for active BTC/USD only, got %v", ora.calls)
+	if len(ora.calls) != 1 || ora.calls[0] != "BTC/USD:1700000480:1700000486" {
+		t.Fatalf("expected post-commit FetchTickAfter [481..486] with afterTs=480 for active BTC/USD only, got %v", ora.calls)
+	}
+}
+
+type pagedLPAndCondRPC struct {
+	state      ChainState
+	markets    []Market
+	orders     []Order
+	lpRequests []LPRequest
+}
+
+func (p *pagedLPAndCondRPC) QEval(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
+
+func (p *pagedLPAndCondRPC) QEvalJSON(_ context.Context, expr string, dst any) error {
+	var raw []byte
+	switch {
+	case strings.Contains(expr, "ExportStateJSON"):
+		raw, _ = json.Marshal(p.state)
+	case strings.Contains(expr, "ExportMarketsJSON"):
+		raw, _ = json.Marshal(map[string]any{"markets": p.markets})
+	case strings.Contains(expr, "ExportPendingOrdersJSON"):
+		raw, _ = json.Marshal(map[string]any{"total": len(p.orders), "orders": p.orders})
+	case strings.Contains(expr, "ExportAllOpenPositionsJSON"):
+		raw = []byte(`{"total":0,"positions":[]}`)
+	case strings.Contains(expr, "ExportPendingLPRequestsJSON"):
+		var offset, limit int
+		_, _ = fmt.Sscanf(expr[strings.Index(expr, "("):], "(%d,%d)", &offset, &limit)
+		if offset > len(p.lpRequests) {
+			offset = len(p.lpRequests)
+		}
+		end := offset + limit
+		if end > len(p.lpRequests) {
+			end = len(p.lpRequests)
+		}
+		raw, _ = json.Marshal(map[string]any{"total": len(p.lpRequests), "requests": p.lpRequests[offset:end]})
+	case strings.Contains(expr, "ExportVaultJSON"):
+		raw = []byte(`{"ugnot_factor_bps":8500}`)
+	}
+	return json.Unmarshal(raw, dst)
+}
+
+func TestKeeperPaginatesLPRequestsAndCancelsExpiredCondOrder(t *testing.T) {
+	reqs := make([]LPRequest, 0, 105)
+	for i := uint64(1); i <= 104; i++ {
+		reqs = append(reqs, LPRequest{RequestID: i, Action: "DEPOSIT", Tranche: "JUNIOR", Amount: 1_000_000, CommitHeight: 205, CommitTime: 1700000495})
+	}
+	reqs = append(reqs, LPRequest{RequestID: 105, Action: "DEPOSIT", Tranche: "JUNIOR", Amount: 1_000_000, CommitHeight: 190, CommitTime: 1700000400})
+	rpc := &pagedLPAndCondRPC{
+		state:   ChainState{BlockHeight: 205, BlockTime: 1700000500, LPMinDelayBlocks: 1, LPMaxTickOffsetSec: 6, LPMaxSettleWindowSec: 45},
+		markets: []Market{{MarketID: "BTC-USD", FeedID: "BTC/USD", MinDelayBlocks: 1, MaxTickOffset: 6, MaxSettleWin: 45}},
+		orders:  []Order{{OrderID: 99, MarketID: "BTC-USD", Side: "LONG", OrderType: "LIMIT", CommitHeight: 150, CommitTime: 1700000100, ExpireTime: 1700000400}},
+		lpRequests: reqs,
+	}
+	tx := &mockBroadcaster{}
+	svc := NewService(Config{EngineRealm: "gno.land/r/astroperp/engine", VaultRealm: "gno.land/r/astroperp/lp_vault"}, rpc, &lpWindowOracle{}, tx)
+	if err := svc.StepOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if svc.pendingLPCount.Load() != 105 || svc.cancs.Load() != 1 || svc.lpCancs.Load() != 1 {
+		t.Fatalf("expected pendingLP=105 cancs=1 lpCancs=1, got pendingLP=%d cancs=%d lpCancs=%d", svc.pendingLPCount.Load(), svc.cancs.Load(), svc.lpCancs.Load())
 	}
 }

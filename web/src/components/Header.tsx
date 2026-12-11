@@ -160,8 +160,8 @@ export function Header({
         >
           <AstroLogo size={17} />
           <span>AstroPerp</span>
-          <span className={`brand-tag ${selectedNetwork.id === "onyx" ? "is-v2" : ""}`}>
-            {selectedNetwork.id === "onyx" ? "v2" : selectedNetwork.id === "onyx-v1" ? "v1" : "DEV"}
+          <span className={`brand-tag ${selectedNetwork.id === "onyx" || selectedNetwork.id === "onyx-v2" ? "is-v2" : ""}`}>
+            {selectedNetwork.id === "onyx" ? "v3" : selectedNetwork.id === "onyx-v2" ? "v2" : selectedNetwork.id === "onyx-v1" ? "v1" : "DEV"}
           </span>
         </button>
 

@@ -135,10 +135,10 @@ export const tr: Messages = {
           "Gno.land cüzdanınız yoksa Adım 01 bağlantısından Adena Wallet tarayıcı eklentisini kurun.",
           "Adım 02 üzerinde Connect Adena düğmesine tıklayın; cüzdan adresiniz bağlanır ve ağ otomatik olarak onyx-1 seçilir.",
           "Adım 03 bağlantısından Onyx Faucet ile yerel GNOT alın — her emir 1,20 GNOT keeper ödülü ve ağ ücreti ayırır.",
-          "GNOT >= 0,10 olduğunda Adım 04 altındaki Claim +10k aUSDC düğmesiyle zincir üstünde ücretsiz 10.000 test aUSDC basın.",
+          "GNOT >= 1,20 olduğunda Adım 04 altındaki Claim +10k aUSDC düğmesiyle zincir üstünde ücretsiz 10.000 test aUSDC basın.",
         ],
         tip: "Onyx üzerindeki tüm tokenlar (GNOT, aUSDC, ALP, sALP) parasal değeri olmayan test varlıklarıdır; ayrı bir testnet cüzdanı kullanın.",
-        warning: "Keeper yürütme ödüllerinin reddedilmemesi için cüzdanınızda en az 0,15 GNOT bulundurun.",
+        warning: "Keeper yürütme ödüllerinin reddedilmemesi için cüzdanınızda en az 1,20 GNOT bulundurun.",
         actionLabel: "Kurulum Rehberini Aç",
         actionKind: "onboarding",
         pins: [
@@ -727,7 +727,7 @@ export const tr: Messages = {
       },
       {
         q: "Karşı-Skew teşvikleri nasıl çalışır ve 5.000 aUSDC İade Havuzu nasıl beslenir?",
-        a: "Net havuz dengesizliğini azaltan emirler %0 açılış ücreti öder, anında +2 bps aUSDC yapıcı iadesi kazanır ve tutma şartı sonrası zararda %20'ye kadar zarar iadesi alır. Havuz protokol ücretlerinin %10'u ve kalabalık yön fonlamasının %20'si ile beslenir.",
+        a: "Net havuz dengesizliğini azaltan emirler %0 açılış ücreti öder, anında +2 bps aUSDC yapıcı iadesi kazanır ve tutma şartı sonrası zararda %20'ye kadar zarar iadesi alır. Havuz protokol ücretlerinin %5'i ve kalabalık yön fonlamasının %20'si ile beslenir.",
       },
       {
         q: "Senior sALP ile Junior ALP arasındaki risk ve getiri farkı nedir?",

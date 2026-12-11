@@ -505,7 +505,7 @@ export function HomeView({
 
               <div className="hv2-stage-list">
                 {stageMarkets.length === 0 ? (
-                  <div className="empty-cell">Loading live Onyx v2 markets...</div>
+                  <div className="empty-cell">Loading live Onyx v3 markets...</div>
                 ) : (
                   stageMarkets.map((m) => {
                     const tk = deriveMarketTick(m, ticksByFeed);
@@ -1036,9 +1036,9 @@ export function HomeView({
                   <span
                     className="hv2-softliq-marker is-long"
                     style={{ left: `${Math.min(97, (newHardLiqPct / liqMaxDrawdown) * 100)}%` }}
-                    title={`Engine v2 Post-Trim Hard Liq at -${newHardLiqPct.toFixed(2)}%`}
+                    title={`Engine v3 Post-Trim Hard Liq at -${newHardLiqPct.toFixed(2)}%`}
                   >
-                    <em className="mono">v2 Hard -{newHardLiqPct.toFixed(2)}%</em>
+                    <em className="mono">v3 Hard -{newHardLiqPct.toFixed(2)}%</em>
                   </span>
                 </div>
               </div>

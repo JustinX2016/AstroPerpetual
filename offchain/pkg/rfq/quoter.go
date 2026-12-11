@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/big"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -79,6 +81,11 @@ type Config struct {
 	NowFunc            func() time.Time
 }
 
+type rateBucket struct {
+	tokens float64
+	last   time.Time
+}
+
 type Service struct {
 	cfg       Config
 	rpc       GnoReader
@@ -89,11 +96,16 @@ type Service struct {
 	nonce     atomic.Uint64
 	nowFn     func() time.Time
 
-	cacheMu     sync.Mutex
-	cachedAt    time.Time
-	cachedEng   EngineSnapshot
-	cachedMkts  map[string]MarketMeta
-	hasCache    bool
+	cacheFetchMu sync.Mutex
+	cacheMu      sync.Mutex
+	cachedAt     time.Time
+	cachedEng    EngineSnapshot
+	cachedMkts   map[string]MarketMeta
+	hasCache     bool
+
+	inFlight    chan struct{}
+	rateMu      sync.Mutex
+	rateBuckets map[string]*rateBucket
 }
 
 type QuoteRequest struct {
@@ -265,14 +277,16 @@ func NewService(cfg Config, rpc GnoReader, ora *oracle.Client) (*Service, error)
 	}
 
 	s := &Service{
-		cfg:        cfg,
-		rpc:        rpc,
-		ora:        ora,
-		privKey:    priv,
-		pubKeyHex:  pubHex,
-		signed:     signed,
-		nowFn:      nowFn,
-		cachedMkts: make(map[string]MarketMeta),
+		cfg:         cfg,
+		rpc:         rpc,
+		ora:         ora,
+		privKey:     priv,
+		pubKeyHex:   pubHex,
+		signed:      signed,
+		nowFn:       nowFn,
+		cachedMkts:  make(map[string]MarketMeta),
+		inFlight:    make(chan struct{}, 32),
+		rateBuckets: make(map[string]*rateBucket),
 	}
 	s.nonce.Store(uint64(nowFn().UnixMicro()))
 	return s, nil
@@ -284,6 +298,7 @@ func (s *Service) InitMinNonce(ctx context.Context) {
 	}
 	raw, err := s.rpc.QEval(ctx, fmt.Sprintf("%s.RFQMakerMinNonce(%q)", s.cfg.EngineRealm, s.cfg.MakerAddress))
 	if err != nil {
+		log.Printf("rfq: warning: failed to query RFQMakerMinNonce for %s: %v", s.cfg.MakerAddress, err)
 		return
 	}
 	if m := parseUintFromQEval(raw); m > 0 {
@@ -311,14 +326,32 @@ func parseUintFromQEval(raw string) uint64 {
 	return v
 }
 
+func copyMarketMap(src map[string]MarketMeta) map[string]MarketMeta {
+	dst := make(map[string]MarketMeta, len(src))
+	for k, v := range src {
+		dst[k] = v
+	}
+	return dst
+}
+
 func (s *Service) loadChainMeta(ctx context.Context) (EngineSnapshot, map[string]MarketMeta, error) {
 	s.cacheMu.Lock()
 	if s.hasCache && s.nowFn().Sub(s.cachedAt) < defaultCacheTTL {
 		eng := s.cachedEng
-		mkts := make(map[string]MarketMeta, len(s.cachedMkts))
-		for k, v := range s.cachedMkts {
-			mkts[k] = v
-		}
+		mkts := copyMarketMap(s.cachedMkts)
+		s.cacheMu.Unlock()
+		return eng, mkts, nil
+	}
+	s.cacheMu.Unlock()
+
+	// Serialize upstream cache refreshes so concurrent requests do not stampede RPC nodes.
+	s.cacheFetchMu.Lock()
+	defer s.cacheFetchMu.Unlock()
+
+	s.cacheMu.Lock()
+	if s.hasCache && s.nowFn().Sub(s.cachedAt) < defaultCacheTTL {
+		eng := s.cachedEng
+		mkts := copyMarketMap(s.cachedMkts)
 		s.cacheMu.Unlock()
 		return eng, mkts, nil
 	}
@@ -350,7 +383,7 @@ func (s *Service) loadChainMeta(ctx context.Context) (EngineSnapshot, map[string
 	s.hasCache = true
 	s.cacheMu.Unlock()
 
-	return eng, mkts, nil
+	return eng, copyMarketMap(mkts), nil
 }
 
 func (s *Service) resolveOraclePriceAndObs(ctx context.Context, m MarketMeta) (uint64, string, error) {
@@ -529,13 +562,10 @@ func (s *Service) BuildQuote(ctx context.Context, req QuoteRequest) (QuoteRespon
 
 func (s *Service) withCORS(next http.Handler) http.Handler {
 	allowed := strings.TrimSpace(s.cfg.CORSOrigin)
-	if allowed == "" {
-		allowed = "*"
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if allowed == "*" {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
-		} else {
+		} else if allowed != "" {
 			origin := r.Header.Get("Origin")
 			for _, candidate := range strings.Split(allowed, ",") {
 				if strings.TrimSpace(candidate) == origin && origin != "" {
@@ -553,6 +583,78 @@ func (s *Service) withCORS(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err != nil {
+		host = strings.TrimSpace(r.RemoteAddr)
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
+			if parsed := net.ParseIP(realIP); parsed != nil {
+				return parsed.String()
+			}
+		}
+	}
+	if host == "" {
+		return "unknown"
+	}
+	return host
+}
+
+func (s *Service) allowRate(ip string) bool {
+	const (
+		refillPerSec = 12.0
+		maxBurst     = 30.0
+	)
+	now := s.nowFn()
+	s.rateMu.Lock()
+	defer s.rateMu.Unlock()
+	if s.rateBuckets == nil {
+		s.rateBuckets = make(map[string]*rateBucket)
+	}
+	if len(s.rateBuckets) > 4096 {
+		for k, b := range s.rateBuckets {
+			if now.Sub(b.last) > 5*time.Minute {
+				delete(s.rateBuckets, k)
+			}
+		}
+	}
+	b, ok := s.rateBuckets[ip]
+	if !ok {
+		s.rateBuckets[ip] = &rateBucket{tokens: maxBurst - 1, last: now}
+		return true
+	}
+	elapsed := now.Sub(b.last).Seconds()
+	if elapsed > 0 {
+		b.tokens += elapsed * refillPerSec
+		if b.tokens > maxBurst {
+			b.tokens = maxBurst
+		}
+		b.last = now
+	}
+	if b.tokens < 1.0 {
+		return false
+	}
+	b.tokens -= 1.0
+	return true
+}
+
+func (s *Service) guardRoute(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.allowRate(clientIP(r)) {
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
+			return
+		}
+		select {
+		case s.inFlight <- struct{}{}:
+			defer func() { <-s.inFlight }()
+			next(w, r)
+		default:
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "server busy"})
+		}
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -581,7 +683,7 @@ func (s *Service) Handler() http.Handler {
 		})
 	})
 
-	mux.HandleFunc("/v1/info", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/v1/info", s.guardRoute(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -607,12 +709,13 @@ func (s *Service) Handler() http.Handler {
 			"max_oracle_dev_bps": eng.RFQMaxOracleDevBp,
 		}
 		if err != nil {
-			resp["rpc_error"] = err.Error()
+			log.Printf("rfq: /v1/info loadChainMeta error: %v", err)
+			resp["rpc_error"] = "upstream RPC unavailable"
 		}
 		writeJSON(w, http.StatusOK, resp)
-	})
+	}))
 
-	mux.HandleFunc("/v1/quote", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/v1/quote", s.guardRoute(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
 			return
@@ -633,11 +736,16 @@ func (s *Service) Handler() http.Handler {
 		}
 		resp, status, err := s.BuildQuote(r.Context(), req)
 		if err != nil {
+			if status >= http.StatusInternalServerError {
+				log.Printf("rfq: /v1/quote internal error (%d): %v", status, err)
+				writeJSON(w, status, map[string]string{"error": "market data or RPC temporarily unavailable"})
+				return
+			}
 			writeJSON(w, status, map[string]string{"error": err.Error()})
 			return
 		}
 		writeJSON(w, status, resp)
-	})
+	}))
 
 	return s.withCORS(mux)
 }
