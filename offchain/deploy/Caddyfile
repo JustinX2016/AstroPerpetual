@@ -1,0 +1,11 @@
+# Replace with your domain when hosting on a VPS with automatic TLS.
+:80 {
+	handle /indexer/* {
+		uri strip_prefix /indexer
+		reverse_proxy astro-indexer:8092
+	}
+	handle /keeper/* {
+		uri strip_prefix /keeper
+		reverse_proxy astro-keeper:8091
+	}
+}

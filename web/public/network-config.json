@@ -1,0 +1,71 @@
+{
+  "defaultNetwork": "onyx",
+  "networks": [
+    {
+      "id": "onyx",
+      "label": "Gno.land Onyx Testnet (v2)",
+      "chainId": "onyx-1",
+      "rpcUrl": "https://gno.rpc.testnet.cumulo.me:443",
+      "proxyRpcPath": "/api/onyx-rpc",
+      "fallbackRpcUrls": [
+        "https://gnoland-testnet-rpc.itrocket.net:443",
+        "https://rpc.onyx.testnets.gno.land:443"
+      ],
+      "gnowebUrl": "https://onyx.testnets.gno.land",
+      "explorerUrl": "https://gnoscan.io",
+      "faucetUrl": "https://onyx.testnets.gno.land/faucet",
+      "boltUrl": "https://astro-oracle-six.vercel.app/api/bolt",
+      "aggregatorUrl": "https://astro-oracle-six.vercel.app/api/pull",
+      "indexerUrl": "http://127.0.0.1:8092",
+      "engineRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/engine",
+      "vaultRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/lp_vault",
+      "ausdcRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/ausdc",
+      "adapterRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v2/oracle_adapter",
+      "oracleRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
+      "porRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por"
+    },
+    {
+      "id": "onyx-v1",
+      "label": "Gno.land Onyx Testnet (v1 Legacy)",
+      "chainId": "onyx-1",
+      "rpcUrl": "https://gno.rpc.testnet.cumulo.me:443",
+      "proxyRpcPath": "/api/onyx-rpc",
+      "fallbackRpcUrls": [
+        "https://gnoland-testnet-rpc.itrocket.net:443",
+        "https://rpc.onyx.testnets.gno.land:443"
+      ],
+      "gnowebUrl": "https://onyx.testnets.gno.land",
+      "explorerUrl": "https://gnoscan.io",
+      "faucetUrl": "https://onyx.testnets.gno.land/faucet",
+      "boltUrl": "https://astro-oracle-six.vercel.app/api/bolt",
+      "aggregatorUrl": "https://astro-oracle-six.vercel.app/api/pull",
+      "indexerUrl": "",
+      "engineRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/engine",
+      "vaultRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/lp_vault",
+      "ausdcRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/ausdc",
+      "adapterRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/oracle_adapter",
+      "oracleRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
+      "porRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por"
+    },
+    {
+      "id": "local",
+      "label": "Local Devnet (gnodev)",
+      "chainId": "dev",
+      "rpcUrl": "http://127.0.0.1:26657",
+      "proxyRpcPath": "/api/local-rpc",
+      "fallbackRpcUrls": [],
+      "gnowebUrl": "http://127.0.0.1:8888",
+      "explorerUrl": "",
+      "faucetUrl": "",
+      "boltUrl": "http://127.0.0.1:8090",
+      "aggregatorUrl": "http://127.0.0.1:8080",
+      "indexerUrl": "http://127.0.0.1:8092",
+      "engineRealm": "gno.land/r/astroperp/engine",
+      "vaultRealm": "gno.land/r/astroperp/lp_vault",
+      "ausdcRealm": "gno.land/r/astroperp/ausdc",
+      "adapterRealm": "gno.land/r/astroperp/oracle_adapter",
+      "oracleRealm": "gno.land/r/astrooracle/oracle_v2",
+      "porRealm": "gno.land/r/astrooracle/por"
+    }
+  ]
+}

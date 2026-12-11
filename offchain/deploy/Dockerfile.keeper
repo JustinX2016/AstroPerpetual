@@ -1,0 +1,21 @@
+FROM golang:1.25-alpine AS builder
+WORKDIR /src
+COPY go.mod ./
+COPY pkg ./pkg
+COPY cmd ./cmd
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/astro-keeper ./cmd/astro-keeper
+
+FROM golang:1.25-alpine AS gnokey-builder
+ARG GNO_VERSION=v1.8.1
+RUN apk add --no-cache git ca-certificates && \
+    CGO_ENABLED=0 GOOS=linux go install -trimpath -ldflags="-s -w" github.com/gnolang/gno/gno.land/cmd/gnokey@${GNO_VERSION}
+
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates
+COPY --from=builder /out/astro-keeper /usr/local/bin/astro-keeper
+COPY --from=gnokey-builder /go/bin/gnokey /usr/local/bin/gnokey
+ENV GNOHOME=/gnohome
+ENV ASTROPERP_GNOKEY_BIN=/usr/local/bin/gnokey
+VOLUME ["/gnohome"]
+EXPOSE 8091
+ENTRYPOINT ["/usr/local/bin/astro-keeper"]

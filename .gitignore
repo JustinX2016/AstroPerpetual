@@ -1,0 +1,43 @@
+# Binaries and build outputs
+bin/
+bin-e2e/
+build/
+offchain/bin/
+offchain/bin-e2e/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.txt
+
+# Web UI & SDK build artifacts and dependencies
+*.tsbuildinfo
+web/node_modules/
+web/dist/
+sdk/ts/node_modules/
+sdk/ts/dist/
+
+# Secrets, key homes, local data, and environment files
+data/
+gnohome/
+.env
+.env.*
+!.env.example
+!**/.env*.example
+*.key
+*.pem
+*.seed
+*.seeds
+*.token
+*.pid
+offchain/scripts/*.local.env
+offchain/logs/
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

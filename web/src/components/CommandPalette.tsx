@@ -1,0 +1,275 @@
+import {
+  Activity,
+  BarChart3,
+  BookOpen,
+  Coins,
+  Compass,
+  Copy,
+  FileCheck2,
+  Gift,
+  Layers,
+  Search,
+  ShieldCheck,
+  Trophy,
+  Vault,
+  Wallet,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { copyToClipboard } from "../lib/clipboard";
+import { deriveMarketTick, formatMarketPrice, isRatioMarket } from "../lib/perpMath";
+import type { BoltTickFrame, MarketInfo } from "../types/perp";
+import { AssetBadge } from "./AssetBadge";
+import type { AppTab } from "./Header";
+
+interface CommandPaletteProps {
+  open: boolean;
+  onClose: () => void;
+  markets: MarketInfo[];
+  ticksByFeed: Record<string, BoltTickFrame>;
+  account: string;
+  engineRealm: string;
+  onSelectMarket: (marketId: string) => void;
+  onNavigate: (tab: AppTab) => void;
+  onOpenOnboarding: () => void;
+  onConnect: () => void;
+  onCopied: (msg: string) => void;
+}
+
+interface PaletteItem {
+  id: string;
+  group: "Markets" | "Pages" | "Quick Actions";
+  label: string;
+  hint: string;
+  badge?: string;
+  icon: ReactNode;
+  run: () => void;
+}
+
+export function CommandPalette({
+  open,
+  onClose,
+  markets,
+  ticksByFeed,
+  account,
+  engineRealm,
+  onSelectMarket,
+  onNavigate,
+  onOpenOnboarding,
+  onConnect,
+  onCopied,
+}: CommandPaletteProps) {
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery("");
+    setActiveIndex(0);
+    const id = setTimeout(() => inputRef.current?.focus(), 20);
+    return () => clearTimeout(id);
+  }, [open]);
+
+  const items = useMemo<PaletteItem[]>(() => {
+    const q = query.trim().toLowerCase();
+    const out: PaletteItem[] = [];
+
+    for (const m of markets) {
+      const hay = `${m.market_id} ${m.feed_id} ${m.quote_feed_id ?? ""}`.toLowerCase();
+      if (q && !hay.includes(q)) continue;
+      const tk = deriveMarketTick(m, ticksByFeed);
+      const ratio = isRatioMarket(m);
+      const priceText = tk && tk.mark_price > 0 ? formatMarketPrice(tk.mark_price, m, ratio) : "—";
+      out.push({
+        id: `mkt-${m.market_id}`,
+        group: "Markets",
+        label: m.market_id,
+        hint: `${priceText} · ${Math.round(m.max_leverage_bps / 10_000)}x`,
+        badge: ratio ? "RATIO" : "PERP",
+        icon: <AssetBadge symbol={m.market_id} size={18} />,
+        run: () => {
+          onSelectMarket(m.market_id);
+          onClose();
+        },
+      });
+    }
+
+    const pages: Array<{ id: AppTab; label: string; hint: string; icon: ReactNode }> = [
+      { id: "home", label: "Overview", hint: "Homepage & Engine v2 architecture", icon: <Compass size={14} /> },
+      { id: "trade", label: "Trade Terminal", hint: "Order book, chart & commit-reveal", icon: <Activity size={14} /> },
+      { id: "markets", label: "Markets Explorer", hint: "Funding APR, Skew Edge & specs", icon: <BarChart3 size={14} /> },
+      { id: "vault", label: "ALP Vault", hint: "Senior sALP & Junior ALP liquidity", icon: <Vault size={14} /> },
+      { id: "portfolio", label: "Portfolio Dashboard", hint: "Equity, margin, PnL & CSV export", icon: <Layers size={14} /> },
+      { id: "rewards", label: "Rewards & Quests", hint: "Skew Rebate Pool, CoW batches & checklist", icon: <Gift size={14} /> },
+      { id: "leaderboard", label: "Leaderboard", hint: "Top indexed traders on Onyx", icon: <Trophy size={14} /> },
+      { id: "docs", label: "Docs & Specs", hint: "Litepaper, fee matrix & Indexer API", icon: <BookOpen size={14} /> },
+      { id: "status", label: "Status & Oracle", hint: "SSE stream, RPC latency & Engine v2 stats", icon: <ShieldCheck size={14} /> },
+      { id: "solvency", label: "Proof of Solvency", hint: "ASTRO_POR_V1 balance sheet & signers", icon: <FileCheck2 size={14} /> },
+    ];
+
+    for (const p of pages) {
+      if (q && !`${p.label} ${p.hint} ${p.id}`.toLowerCase().includes(q)) continue;
+      out.push({
+        id: `page-${p.id}`,
+        group: "Pages",
+        label: p.label,
+        hint: p.hint,
+        icon: p.icon,
+        run: () => {
+          onNavigate(p.id);
+          onClose();
+        },
+      });
+    }
+
+    const actions: PaletteItem[] = [
+      {
+        id: "act-onboard",
+        group: "Quick Actions",
+        label: "Open Testnet Faucet & Setup Guide",
+        hint: "Adena setup, GNOT faucet & +10k aUSDC",
+        icon: <Coins size={14} />,
+        run: () => {
+          onClose();
+          onOpenOnboarding();
+        },
+      },
+      ...(!account
+        ? [
+            {
+              id: "act-connect",
+              group: "Quick Actions" as const,
+              label: "Connect Adena Wallet",
+              hint: "Authorize signer for Onyx testnet",
+              icon: <Wallet size={14} />,
+              run: () => {
+                onClose();
+                onConnect();
+              },
+            },
+          ]
+        : []),
+      {
+        id: "act-copy-realm",
+        group: "Quick Actions",
+        label: "Copy Engine v2 Realm Path",
+        hint: engineRealm,
+        icon: <Copy size={14} />,
+        run: () => {
+          void copyToClipboard(engineRealm).then((ok) => {
+            if (ok) onCopied("Copied Engine v2 realm path.");
+          });
+          onClose();
+        },
+      },
+    ];
+
+    for (const a of actions) {
+      if (q && !`${a.label} ${a.hint}`.toLowerCase().includes(q)) continue;
+      out.push(a);
+    }
+
+    return out;
+  }, [markets, ticksByFeed, query, account, engineRealm, onSelectMarket, onNavigate, onOpenOnboarding, onConnect, onCopied, onClose]);
+
+  useEffect(() => {
+    setActiveIndex((idx) => (items.length === 0 ? 0 : Math.min(idx, items.length - 1)));
+  }, [items.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveIndex((i) => (items.length ? (i + 1) % items.length : 0));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveIndex((i) => (items.length ? (i - 1 + items.length) % items.length : 0));
+      } else if (e.key === "Enter" && items[activeIndex]) {
+        e.preventDefault();
+        items[activeIndex].run();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, items, activeIndex, onClose]);
+
+  if (!open) return null;
+
+  const groups: Array<PaletteItem["group"]> = ["Markets", "Pages", "Quick Actions"];
+
+  return (
+    <div
+      className="ap-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Quick navigation command palette"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="ap-modal cmd-modal">
+        <div className="cmd-input-row">
+          <Search size={15} color="var(--brand-tint)" />
+          <input
+            ref={inputRef}
+            className="cmd-input"
+            placeholder="Search markets (ETH-BTC), pages, or quick actions..."
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveIndex(0);
+            }}
+          />
+          <button type="button" className="btn-ghost" aria-label="Close search" onClick={onClose}>
+            <X size={14} />
+          </button>
+        </div>
+
+        <div className="cmd-list">
+          {items.length === 0 ? (
+            <div className="empty-cell" style={{ padding: 24, textAlign: "center" }}>
+              No matching markets, pages, or actions for "{query}".
+            </div>
+          ) : (
+            groups.map((grp) => {
+              const subset = items.filter((it) => it.group === grp);
+              if (subset.length === 0) return null;
+              return (
+                <div key={grp} className="cmd-group">
+                  <div className="cmd-group-title">{grp}</div>
+                  {subset.map((item) => {
+                    const idx = items.indexOf(item);
+                    const active = idx === activeIndex;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`cmd-item ${active ? "is-active" : ""}`}
+                        onMouseEnter={() => setActiveIndex(idx)}
+                        onClick={item.run}
+                      >
+                        <span className="cmd-item-left">
+                          {item.icon}
+                          <strong>{item.label}</strong>
+                          {item.badge && (
+                            <span className={item.badge === "RATIO" ? "ratio-pill" : "v2-pill"}>{item.badge}</span>
+                          )}
+                        </span>
+                        <span className="cmd-item-hint mono">{item.hint}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

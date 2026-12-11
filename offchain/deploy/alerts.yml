@@ -1,0 +1,31 @@
+groups:
+  - name: astroperp-alerts
+    rules:
+      - alert: KeeperStale
+        expr: (time() - astroperp_keeper_last_ok_timestamp) > 60
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "AstroPerp keeper has not completed a healthy cycle for >60s"
+      - alert: KeeperErrorsHigh
+        expr: increase(astroperp_keeper_errors_total[5m]) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AstroPerp keeper error rate elevated"
+      - alert: KeeperPendingOrdersBacklog
+        expr: astroperp_keeper_oldest_pending_age_seconds > 60
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AstroPerp pending order has waited >60s for settlement or cancellation"
+      - alert: IndexerStale
+        expr: (time() - astroperp_indexer_last_ok_timestamp) > 60
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "AstroPerp indexer has not synced cleanly for >60s"

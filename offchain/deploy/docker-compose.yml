@@ -1,0 +1,61 @@
+# Production deployment notes:
+# 1. Copy .env.onyx.example to .env.onyx and update env_file entries below.
+# 2. Import a dedicated low-privilege keeper hot wallet into the keeper_home volume.
+# 3. Switch astro-keeper command from -dry-run=true to -dry-run=false once funded with GNOT.
+# 4. Run `docker compose --profile proxy up -d` to include Caddy HTTPS reverse proxy.
+services:
+  astro-keeper:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.keeper
+    env_file:
+      - .env.onyx.example
+    command:
+      - -listen=0.0.0.0:8091
+      - -dry-run=true
+    volumes:
+      - keeper_home:/gnohome
+    ports:
+      - "127.0.0.1:8091:8091"
+    restart: unless-stopped
+
+  astro-indexer:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.indexer
+    env_file:
+      - .env.onyx.example
+    command:
+      - -listen=0.0.0.0:8092
+      - -data=/data/indexer
+    volumes:
+      - indexer_data:/data
+    ports:
+      - "127.0.0.1:8092:8092"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.9-alpine
+    profiles: ["proxy"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - astro-indexer
+      - astro-keeper
+    restart: unless-stopped
+
+volumes:
+  keeper_home:
+  indexer_data:

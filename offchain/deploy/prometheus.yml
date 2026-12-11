@@ -1,0 +1,13 @@
+global:
+  scrape_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: astro-keeper
+    static_configs:
+      - targets: ["astro-keeper:8091"]
+  - job_name: astro-indexer
+    static_configs:
+      - targets: ["astro-indexer:8092"]

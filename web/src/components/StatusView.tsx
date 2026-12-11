@@ -1,0 +1,846 @@
+import {
+  Activity,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  FileCheck2,
+  Layers,
+  Percent,
+  RefreshCw,
+  Repeat,
+  Scissors,
+  ShieldCheck,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { copyToClipboard } from "../lib/clipboard";
+import { probeEndpoints } from "../lib/oracle";
+import { formatCompactUsd8, formatPrice, formatPriceNum, formatToken6, formatUsd8, formatUtcIso } from "../lib/perpMath";
+import { safeHttpUrl } from "../lib/url";
+import type {
+  BoltTickFrame,
+  EndpointProbeResult,
+  EngineState,
+  NetworkConfig,
+  OracleState,
+  OracleTelemetry,
+  RpcTelemetry,
+  SolvencySnapshot,
+  TradeRecordInfo,
+  VaultState,
+} from "../types/perp";
+import { AnimatedTabs, type AnimatedTabItem } from "./animate-ui";
+
+interface StatusViewProps {
+  network: NetworkConfig;
+  engineState?: EngineState;
+  vaultState?: VaultState;
+  solvency?: SolvencySnapshot;
+  recentTrades?: TradeRecordInfo[];
+  oracleState?: OracleState;
+  oracleTelemetry: OracleTelemetry;
+  rpcTelemetry: RpcTelemetry;
+  ticksByFeed: Record<string, BoltTickFrame>;
+  initialSection?: "telemetry" | "solvency";
+  onSectionChange?: (section: "telemetry" | "solvency") => void;
+}
+
+export function StatusView({
+  network,
+  engineState,
+  vaultState,
+  solvency,
+  recentTrades = [],
+  oracleState,
+  oracleTelemetry,
+  rpcTelemetry,
+  ticksByFeed,
+  initialSection = "telemetry",
+  onSectionChange,
+}: StatusViewProps) {
+  const [section, setSection] = useState<"telemetry" | "solvency">(initialSection);
+  const [probes, setProbes] = useState<EndpointProbeResult[]>([]);
+  const [probing, setProbing] = useState(false);
+  const [copiedPath, setCopiedPath] = useState("");
+  const [clientDigest, setClientDigest] = useState<string>("");
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const probeReqRef = useRef(0);
+
+  useEffect(() => {
+    probeReqRef.current += 1;
+    setProbes([]);
+    setProbing(false);
+  }, [network.id]);
+
+  useEffect(() => {
+    return () => {
+      probeReqRef.current += 1;
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  async function copyValue(key: string, text: string) {
+    const ok = await copyToClipboard(text);
+    if (!ok) return;
+    setCopiedPath(key);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedPath(""), 1600);
+  }
+
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!solvency || typeof window === "undefined" || !window.crypto?.subtle) {
+      setClientDigest("");
+      return;
+    }
+    const payload = JSON.stringify(solvency);
+    const bytes = new TextEncoder().encode(payload);
+    void window.crypto.subtle
+      .digest("SHA-256", bytes)
+      .then((buf) => {
+        if (cancelled) return;
+        const hex = Array.from(new Uint8Array(buf))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join("");
+        setClientDigest(hex);
+      })
+      .catch(() => {
+        if (!cancelled) setClientDigest("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [solvency]);
+
+  function handleSwitchSection(next: "telemetry" | "solvency") {
+    setSection(next);
+    onSectionChange?.(next);
+  }
+
+  async function handleProbe() {
+    const reqId = ++probeReqRef.current;
+    setProbing(true);
+    try {
+      const results = await probeEndpoints(network);
+      if (reqId !== probeReqRef.current) return;
+      setProbes(results);
+    } finally {
+      if (reqId === probeReqRef.current) {
+        setProbing(false);
+      }
+    }
+  }
+
+  function handleDownloadSolvency() {
+    if (!solvency) return;
+    const blob = new Blob(
+      [JSON.stringify({ schema: "ASTRO_POR_V1", snapshot_sha256_client: clientDigest, solvency }, null, 2)],
+      { type: "application/json" }
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `astroperp-solvency-${network.chainId}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  const realms = [
+    { label: "Perp Engine", path: network.engineRealm, addr: engineState?.self_address },
+    { label: "LP Vault (ALP)", path: network.vaultRealm, addr: vaultState?.self_address },
+    { label: "Oracle Adapter", path: network.adapterRealm },
+    { label: "aUSDC Token", path: network.ausdcRealm },
+    { label: "AstroOracle v2", path: network.oracleRealm },
+    { label: "Astro PoR", path: network.porRealm },
+  ];
+
+  const samples = oracleTelemetry.samples;
+  const maxSampleMs = Math.max(50, ...samples.map((s) => s.ms));
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  const feedRows = Array.from(
+    new Set([
+      ...Object.keys(ticksByFeed),
+      ...(oracleState?.feeds?.map((f) => f.feed_id) ?? []),
+    ])
+  ).sort();
+
+  const onChainByFeed = new Map((oracleState?.feeds ?? []).map((f) => [f.feed_id, f]));
+
+  const sectionTabs: AnimatedTabItem<"telemetry" | "solvency">[] = [
+    { id: "telemetry", label: "System & Oracle", icon: <Activity size={13} /> },
+    { id: "solvency", label: "Proof of Solvency", icon: <FileCheck2 size={13} /> },
+  ];
+
+  const liqEvents = recentTrades.filter((t) => {
+    const mode = `${t.clearing_mode ?? ""} ${t.order_type ?? ""}`.toUpperCase();
+    return mode.includes("LIQ");
+  });
+
+  const seniorAusdc = (vaultState?.senior_pool_ausdc ?? 0) / 1e6;
+  const juniorAusdc =
+    (vaultState?.salp_total_supply !== undefined ? (vaultState.junior_pool_ausdc ?? 0) : (vaultState?.lp_pool_ausdc ?? 0)) / 1e6;
+  const insuranceAusdc = (vaultState?.insurance_ausdc ?? (solvency?.insurance_usd ?? 0) / 100) / 1e6;
+  const rebateAusdc = (vaultState?.loss_rebate_ausdc ?? (solvency?.loss_rebate_usd ?? 0) / 100) / 1e6;
+  const stackTotal = Math.max(1, seniorAusdc + juniorAusdc + insuranceAusdc + rebateAusdc);
+
+  return (
+    <div className="page-container">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <AnimatedTabs
+          items={sectionTabs}
+          value={section}
+          onChange={handleSwitchSection}
+          layoutId="status-solvency-tabs"
+          variant="segmented"
+          ariaLabel="Diagnostics view section"
+        />
+        <span className="mono text-muted" style={{ fontSize: 11 }}>
+          Chain {network.chainId} · Quorum {oracleState ? `${oracleState.threshold}/${oracleState.signer_count}` : "—"} · Height #
+          {engineState?.block_height ?? solvency?.block_height ?? oracleState?.block_height ?? "—"}
+        </span>
+      </div>
+
+      {section === "telemetry" ? (
+        <>
+          <div className="grid-4">
+            <div className="kpi-tile">
+              <span className="stat-label">Oracle Stream Transport</span>
+              <span className="kpi-val" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span
+                  className={`live-dot ${
+                    oracleTelemetry.transport === "sse"
+                      ? "is-live"
+                      : oracleTelemetry.transport === "offline"
+                        ? "is-off"
+                        : "is-poll"
+                  }`}
+                />
+                <span>{oracleTelemetry.transport.toUpperCase()}</span>
+              </span>
+              <span className="kpi-sub">
+                Ticks: <span className="mono">{oracleTelemetry.tickCount}</span> · Reconnects:{" "}
+                <span className="mono">{oracleTelemetry.reconnectCount}</span> · Errors:{" "}
+                <span className="mono">{oracleTelemetry.errorCount}</span>
+              </span>
+            </div>
+
+            <div className="kpi-tile">
+              <span className="stat-label">Oracle Latency (Last / P50 / P95)</span>
+              <span className="kpi-val">
+                {oracleTelemetry.lastRttMs ?? "—"}ms / {oracleTelemetry.p50Ms ?? "—"}ms /{" "}
+                {oracleTelemetry.p95Ms ?? "—"}ms
+              </span>
+              <span className="kpi-sub">
+                Server Sign Fetch: <span className="mono">{oracleTelemetry.serverFetchMs ?? "—"} ms</span>
+              </span>
+            </div>
+
+            <div className="kpi-tile">
+              <span className="stat-label">Active RPC Node</span>
+              <span className="kpi-val" style={{ fontSize: 14, wordBreak: "break-all" }}>
+                {rpcTelemetry.activeUrl ? rpcTelemetry.activeUrl.replace(/^https?:\/\//, "") : "Connecting..."}
+              </span>
+              <span className="kpi-sub">
+                Last RTT: <span className="mono">{rpcTelemetry.lastRttMs ?? "—"}ms</span> · Failovers:{" "}
+                <span className="mono">{rpcTelemetry.failoverCount}</span>
+              </span>
+            </div>
+
+            <div className="kpi-tile">
+              <span className="stat-label">Protocol Status ({network.chainId})</span>
+              <span className={`kpi-val ${engineState?.paused ? "pos-short" : "pos-long"}`}>
+                {engineState ? (engineState.paused ? "Paused" : engineState.close_only ? "Close-Only" : "Operational") : "—"}
+              </span>
+              <span className="kpi-sub">
+                Height <span className="mono">#{engineState?.block_height ?? oracleState?.block_height ?? "—"}</span> · Pos{" "}
+                <span className="mono">{engineState?.open_position_count ?? 0}</span> · Ord{" "}
+                <span className="mono">{engineState?.pending_order_count ?? 0}</span>
+              </span>
+            </div>
+          </div>
+
+          <div className="grid-2">
+            <div className="card-panel">
+              <div className="pane-bar">
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <Activity size={13} color="var(--accent)" />
+                  <strong style={{ fontSize: 12 }}>Real-Time Stream Latency Samples (Last {samples.length})</strong>
+                </div>
+                <span className="mono text-muted" style={{ fontSize: 11 }}>
+                  Max {maxSampleMs}ms
+                </span>
+              </div>
+              <div className="card-panel-body">
+                <div className="sparkline-wrap" role="img" aria-label="Oracle latency sparkline">
+                  {samples.length === 0 ? (
+                    <span className="text-muted" style={{ fontSize: 11, margin: "auto" }}>
+                      Collecting stream samples...
+                    </span>
+                  ) : (
+                    samples.map((s, idx) => {
+                      const pct = Math.max(8, Math.min(100, (s.ms / maxSampleMs) * 100));
+                      const barColor =
+                        s.ms < 300 ? "var(--long)" : s.ms < 700 ? "var(--warn)" : "var(--short)";
+                      return (
+                        <div
+                          key={`${s.ts}-${idx}`}
+                          className="spark-col"
+                          title={`${s.transport.toUpperCase()} · ${s.ms}ms · age ${s.ageSec}s`}
+                        >
+                          <div className="spark-bar" style={{ height: `${pct}%`, background: barColor }} />
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="card-panel">
+              <div className="pane-bar">
+                <strong style={{ fontSize: 12 }}>On-Demand Endpoint Benchmark</strong>
+                <button className="btn btn-ghost" disabled={probing} onClick={handleProbe}>
+                  <RefreshCw size={11} style={{ marginRight: 4 }} />
+                  {probing ? "Probing..." : "Run Live Probe"}
+                </button>
+              </div>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Endpoint</th>
+                      <th>Status</th>
+                      <th>RTT</th>
+                      <th>Detail</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {probes.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="empty-cell">
+                          Click "Run Live Probe" to measure live latency from your browser to Bolt, Pull, and Onyx RPCs.
+                        </td>
+                      </tr>
+                    ) : (
+                      probes.map((p) => (
+                        <tr key={p.label}>
+                          <td>{p.label}</td>
+                          <td>
+                            <span className={`badge-soft ${p.ok ? "badge-long" : "badge-short"}`}>
+                              {p.ok ? `OK (${p.status})` : p.status > 0 ? `HTTP ${p.status}` : "ERR"}
+                            </span>
+                          </td>
+                          <td className="mono">{p.ms}ms</td>
+                          <td className="mono text-secondary">{p.detail}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div className="card-panel">
+            <div className="pane-bar">
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <strong style={{ fontSize: 12 }}>Engine v2 Module Telemetry</strong>
+                <span className={`v2-pill ${engineState?.total_cow_matched_usd !== undefined ? "v2" : "v1"}`}>
+                  {engineState?.total_cow_matched_usd !== undefined ? "Engine v2" : "Engine v1 (Live)"}
+                </span>
+              </div>
+              <span className="mono text-muted" style={{ fontSize: 11 }}>
+                CoW · PnL-Share · Skew Rebate · Soft Liq · Two-Tranche Vault
+              </span>
+            </div>
+            <div className="card-panel-body">
+              <div className="v2-telemetry-grid">
+                <div className="v2-telemetry-item">
+                  <span className="stat-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <Repeat size={11} color="var(--brand-tint)" /> CoW Batch Netting
+                  </span>
+                  <strong className="mono">
+                    {engineState?.total_cow_matched_usd !== undefined
+                      ? formatCompactUsd8(engineState.total_cow_matched_usd)
+                      : "—"}
+                  </strong>
+                  <span className="text-muted">
+                    {engineState?.total_cow_matched_usd !== undefined
+                      ? `Saved ${formatUsd8(engineState.total_cow_fee_saved_usd ?? 0)} · ${engineState.total_cow_batches ?? 0} batches`
+                      : "Requires Engine v2"}
+                  </span>
+                </div>
+
+                <div className="v2-telemetry-item">
+                  <span className="stat-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <Percent size={11} color="#34d399" /> Zero-Upfront PnL-Share
+                  </span>
+                  <strong className="mono">
+                    {engineState?.total_pnl_share_fees_usd !== undefined
+                      ? formatUsd8(engineState.total_pnl_share_fees_usd)
+                      : "—"}
+                  </strong>
+                  <span className="text-muted">
+                    {engineState?.total_pnl_share_fees_usd !== undefined ? "Win-share fees collected" : "Requires Engine v2"}
+                  </span>
+                </div>
+
+                <div className="v2-telemetry-item">
+                  <span className="stat-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <ShieldCheck size={11} color="var(--cyan)" /> Skew Rebate Pool &amp; Paid
+                  </span>
+                  <strong className="mono">
+                    {vaultState?.loss_rebate_ausdc !== undefined
+                      ? `${formatToken6(vaultState.loss_rebate_ausdc)} aUSDC`
+                      : engineState?.loss_rebate_ausdc !== undefined
+                        ? `${formatToken6(engineState.loss_rebate_ausdc)} aUSDC`
+                        : "—"}
+                  </strong>
+                  <span className="text-muted">
+                    {engineState?.total_loss_rebates_usd !== undefined
+                      ? `Waived ${formatUsd8(engineState.total_skew_fee_waived_usd ?? 0)} · Maker ${formatUsd8(engineState.total_maker_rebates_usd ?? 0)} · Loss ${formatUsd8(engineState.total_loss_rebates_usd)}`
+                      : "Requires Engine v2"}
+                  </span>
+                </div>
+
+                <div className="v2-telemetry-item">
+                  <span className="stat-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <Scissors size={11} color="var(--warn)" /> Soft Partial Liquidation
+                  </span>
+                  <strong className="mono">
+                    {engineState?.total_soft_liq_closed_usd !== undefined
+                      ? formatCompactUsd8(engineState.total_soft_liq_closed_usd)
+                      : "—"}
+                  </strong>
+                  <span className="text-muted">
+                    {engineState?.total_soft_liq_count !== undefined
+                      ? `${engineState.total_soft_liq_count} partial trims`
+                      : "Requires Engine v2"}
+                  </span>
+                </div>
+
+                <div className="v2-telemetry-item">
+                  <span className="stat-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <Layers size={11} color="var(--brand-tint)" /> Two-Tranche Vault Split
+                  </span>
+                  <strong className="mono">
+                    {vaultState?.salp_total_supply !== undefined
+                      ? `${formatToken6(vaultState.senior_pool_ausdc ?? 0)} / ${formatToken6(vaultState.junior_pool_ausdc ?? 0)}`
+                      : "—"}
+                  </strong>
+                  <span className="text-muted">
+                    {vaultState?.salp_total_supply !== undefined
+                      ? `Senior / Junior aUSDC · Min cushion ${((vaultState.min_junior_ratio_bps ?? 2000) / 100).toFixed(0)}%`
+                      : "Single-tranche v1 ALP"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid-2">
+            <div className="card-panel">
+              <div className="pane-bar">
+                <strong style={{ fontSize: 12 }}>AstroOracle v2 Feeds (Live Bolt + On-Chain State)</strong>
+                <span className="mono pos-long" style={{ fontSize: 11 }}>
+                  Quorum {oracleState ? `${oracleState.threshold}/${oracleState.signer_count}` : "—"}
+                </span>
+              </div>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Feed</th>
+                      <th>Bolt Mark</th>
+                      <th>Spread (bps)</th>
+                      <th>Age</th>
+                      <th>On-Chain Round</th>
+                      <th>Dev Cap</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {feedRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="empty-cell">
+                          Loading AstroOracle feeds...
+                        </td>
+                      </tr>
+                    ) : (
+                      feedRows.map((fid) => {
+                        const tk = ticksByFeed[fid];
+                        const oc = onChainByFeed.get(fid);
+                        const age = tk ? Math.max(0, nowSec - tk.timestamp) : null;
+                        const spread =
+                          tk && tk.mark_price > 0
+                            ? (((tk.ask_price - tk.bid_price) / tk.mark_price) * 10_000).toFixed(2)
+                            : "—";
+                        return (
+                          <tr key={fid}>
+                            <td style={{ fontWeight: 600 }}>{fid}</td>
+                            <td className="mono">{tk ? formatPrice(tk.mark_price) : oc ? `$${oc.formatted_price}` : "—"}</td>
+                            <td className="mono text-secondary">{spread}</td>
+                            <td className="mono" style={{ color: age !== null && age <= 6 ? "var(--long)" : "var(--warn)" }}>
+                              {age !== null ? `${age}s` : "—"}
+                            </td>
+                            <td className="mono text-secondary">
+                              {oc ? `${formatPriceNum(oc.price / 1e8)} (#${oc.round_id})` : "—"}
+                            </td>
+                            <td className="mono text-muted">
+                              {oc?.effective_max_deviation_bps ? `${oc.effective_max_deviation_bps} bps` : "—"}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="card-panel">
+              <div className="pane-bar">
+                <strong style={{ fontSize: 12 }}>Deployed Realms ({network.chainId})</strong>
+                <span className="mono text-muted" style={{ fontSize: 11 }}>
+                  Namespace {network.engineRealm.split("/")[2]?.slice(0, 10)}...
+                </span>
+              </div>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Component</th>
+                      <th>Realm Path / Package Addr</th>
+                      <th style={{ textAlign: "right" }}>Links</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {realms.map((r) => {
+                      const realmUrl = safeHttpUrl(
+                        `${network.gnowebUrl.trim().replace(/\/+$/, "")}/${r.path.replace(/^gno\.land\//, "")}`
+                      );
+                      return (
+                      <tr key={r.label}>
+                        <td style={{ fontWeight: 500 }}>{r.label}</td>
+                        <td style={{ whiteSpace: "normal", wordBreak: "break-all" }}>
+                          <div className="mono" style={{ fontSize: 11 }}>
+                            {r.path}
+                          </div>
+                          {r.addr && (
+                            <div className="mono text-muted" style={{ fontSize: 10 }}>
+                              SelfAddress: {r.addr}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          <div style={{ display: "inline-flex", gap: 6 }}>
+                            <button
+                              className="btn-ghost"
+                              onClick={() => void copyValue(r.path, r.path)}
+                              title="Copy realm path"
+                            >
+                              {copiedPath === r.path ? <Check size={11} /> : <Copy size={11} />}
+                            </button>
+                            {realmUrl && (
+                              <a
+                                className="btn-ghost"
+                                href={realmUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Open in gnoweb"
+                              >
+                                <ExternalLink size={11} />
+                              </a>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="vault-hero-banner">
+            <div className="vault-hero-copy">
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span className="v2-pill cow">ASTRO_POR_V1</span>
+                <span className="badge-soft badge-long">
+                  Backing {solvency ? `${(solvency.backing_ratio_bps / 100).toFixed(2)}%` : "—"}
+                </span>
+                {solvency && (() => {
+                  const iso = formatUtcIso(solvency.timestamp);
+                  return (
+                    <span className="mono text-muted" style={{ fontSize: 11 }}>
+                      Block #{solvency.block_height} · {iso === "—" ? "—" : `${iso.replace("T", " ").slice(0, 19)} UTC`}
+                    </span>
+                  );
+                })()}
+              </div>
+              <h2>Stateless On-Chain Proof of Solvency</h2>
+              <p className="text-secondary" style={{ margin: 0, fontSize: 12.5 }}>
+                Queried directly via <span className="mono">ExportSolvencyStatelessJSON("")</span>. Compare vault custody
+                against all trader margin, pending commits, and LP liabilities.
+              </p>
+              {clientDigest && (
+                <div className="mono text-muted" style={{ fontSize: 11, wordBreak: "break-all" }}>
+                  Snapshot SHA-256 (client JSON; run astro-solvency CLI for canonical ASTRO_POR_V1 binary digest):{" "}
+                  {clientDigest}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!solvency}
+                onClick={() => {
+                  if (!solvency) return;
+                  void copyValue("solvency-json", JSON.stringify(solvency, null, 2));
+                }}
+              >
+                {copiedPath === "solvency-json" ? <Check size={12} /> : <Copy size={12} />}
+                <span>{copiedPath === "solvency-json" ? "Copied JSON" : "Copy Proof JSON"}</span>
+              </button>
+              <button type="button" className="btn btn-primary btn-sm" disabled={!solvency} onClick={handleDownloadSolvency}>
+                <Download size={12} />
+                <span>Download JSON</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="card-panel">
+            <div className="pane-bar">
+              <strong style={{ fontSize: 12 }}>Reserve &amp; Tranche Capital Stack (aUSDC)</strong>
+              <span className="mono text-secondary" style={{ fontSize: 11 }}>
+                Total Reserves {formatToken6((seniorAusdc + juniorAusdc + insuranceAusdc + rebateAusdc) * 1e6)} aUSDC
+              </span>
+            </div>
+            <div className="card-panel-body">
+              <div className="solv-stack-bar" aria-label="Solvency reserve capital stack">
+                <div style={{ width: `${(seniorAusdc / stackTotal) * 100}%`, background: "#34d399" }} title="Senior sALP" />
+                <div style={{ width: `${(juniorAusdc / stackTotal) * 100}%`, background: "var(--brand-light)" }} title="Junior ALP" />
+                <div style={{ width: `${(insuranceAusdc / stackTotal) * 100}%`, background: "var(--warn)" }} title="Insurance Fund" />
+                <div style={{ width: `${(rebateAusdc / stackTotal) * 100}%`, background: "var(--cyan)" }} title="Skew Rebate Pool" />
+              </div>
+
+              <div className="alloc-legend">
+                <div className="alloc-legend-item">
+                  <span className="alloc-dot" style={{ background: "#34d399" }} />
+                  <span className="text-secondary">Senior sALP</span>
+                  <strong className="mono">${seniorAusdc.toLocaleString("en-US", { maximumFractionDigits: 2 })}</strong>
+                </div>
+                <div className="alloc-legend-item">
+                  <span className="alloc-dot" style={{ background: "var(--brand-light)" }} />
+                  <span className="text-secondary">Junior ALP</span>
+                  <strong className="mono">${juniorAusdc.toLocaleString("en-US", { maximumFractionDigits: 2 })}</strong>
+                </div>
+                <div className="alloc-legend-item">
+                  <span className="alloc-dot" style={{ background: "var(--warn)" }} />
+                  <span className="text-secondary">Insurance Fund</span>
+                  <strong className="mono">${insuranceAusdc.toLocaleString("en-US", { maximumFractionDigits: 2 })}</strong>
+                </div>
+                <div className="alloc-legend-item">
+                  <span className="alloc-dot" style={{ background: "var(--cyan)" }} />
+                  <span className="text-secondary">Skew Rebate Pool</span>
+                  <strong className="mono">${rebateAusdc.toLocaleString("en-US", { maximumFractionDigits: 2 })}</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="card-panel">
+            <div className="pane-bar">
+              <strong style={{ fontSize: 12 }}>Assets vs Liabilities Balance Sheet</strong>
+              <span className="mono text-muted" style={{ fontSize: 11 }}>
+                CLI PoR binary: go run ./cmd/astro-solvency (offchain)
+              </span>
+            </div>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Account Line</th>
+                    <th>Side</th>
+                    <th>Live Value</th>
+                    <th>Description</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Total Verified Assets</td>
+                    <td><span className="badge-soft badge-long">ASSET</span></td>
+                    <td className="mono">{solvency ? formatUsd8(solvency.total_assets_usd) : "—"}</td>
+                    <td className="text-secondary">
+                      Combined vault aUSDC holdings plus valued native GNOT margin (oracle-priced).
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>LP Pool Equity (Senior + Junior)</td>
+                    <td><span className="badge-soft">LIABILITY / LP</span></td>
+                    <td className="mono">{solvency ? formatUsd8(solvency.pool_equity_usd) : "—"}</td>
+                    <td className="text-secondary">Backing Senior sALP and Junior ALP liquidity shares.</td>
+                  </tr>
+                  <tr>
+                    <td>Insurance Fund</td>
+                    <td><span className="badge-soft">RESERVE</span></td>
+                    <td className="mono">{solvency ? formatUsd8(solvency.insurance_usd) : "—"}</td>
+                    <td className="text-secondary">Backstops bad debt ahead of ALP tranche drawdowns.</td>
+                  </tr>
+                  <tr>
+                    <td>Skew Loss Rebate Pool</td>
+                    <td><span className="badge-soft">RESERVE</span></td>
+                    <td className="mono">{solvency ? formatUsd8(solvency.loss_rebate_usd ?? 0) : "—"}</td>
+                    <td className="text-secondary">Dedicated pool paying counter-skew maker &amp; loss rebates.</td>
+                  </tr>
+                  <tr>
+                    <td>Trader Margin + Pending Commits</td>
+                    <td><span className="badge-soft">LIABILITY</span></td>
+                    <td className="mono">
+                      {solvency ? formatUsd8(solvency.trader_margins_usd + solvency.pending_usd) : "—"}
+                    </td>
+                    <td className="text-secondary">Locked isolated collateral + unexecuted commit escrows.</td>
+                  </tr>
+                  <tr>
+                    <td>Net Trader Unrealized PnL</td>
+                    <td><span className="badge-soft">DYNAMIC</span></td>
+                    <td className="mono">{solvency ? formatUsd8(solvency.net_trader_upnl_usd || "0") : "—"}</td>
+                    <td className="text-secondary">Live net mark-to-market obligation across all open positions.</td>
+                  </tr>
+                  <tr>
+                    <td>Protocol Fees &amp; Keeper Treasury</td>
+                    <td><span className="badge-soft">RESERVE</span></td>
+                    <td className="mono">
+                      {solvency ? `${formatUsd8(solvency.protocol_fees_usd)} · ${formatToken6(solvency.treasury_ugnot)} GNOT` : "—"}
+                    </td>
+                    <td className="text-secondary">Accrued protocol fee share and native GNOT bounty treasury.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="grid-2">
+            <div className="card-panel">
+              <div className="pane-bar">
+                <strong style={{ fontSize: 12 }}>Liquidation Events (Soft vs Hard)</strong>
+                <span className="v2-pill soft">
+                  {engineState?.total_soft_liq_count ?? 0} total soft trims
+                </span>
+              </div>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Market</th>
+                      <th>Mode</th>
+                      <th>Size Closed</th>
+                      <th style={{ textAlign: "right" }}>Block</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {liqEvents.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="empty-cell">
+                          No liquidation events in the recent buffer (cumulative soft trims:{" "}
+                          <span className="mono">{engineState?.total_soft_liq_count ?? 0}</span> · closed{" "}
+                          <span className="mono">
+                            {engineState?.total_soft_liq_closed_usd !== undefined
+                              ? formatUsd8(engineState.total_soft_liq_closed_usd)
+                              : "$0.00"}
+                          </span>
+                          ).
+                        </td>
+                      </tr>
+                    ) : (
+                      liqEvents.map((t, idx) => (
+                        <tr key={`liq-${t.order_id}-${t.order_type || "L"}-${t.block_height}-${idx}`}>
+                          <td style={{ fontWeight: 600 }}>{t.market_id}</td>
+                          <td>
+                            <span
+                              className={`v2-pill ${
+                                t.order_type === "SOFT_LIQ" || (t.clearing_mode ?? "").includes("SOFT") ? "soft" : "cow"
+                              }`}
+                            >
+                              {t.clearing_mode || t.order_type}
+                            </span>
+                          </td>
+                          <td className="mono">{formatUsd8(t.size_usd)}</td>
+                          <td className="mono text-muted" style={{ textAlign: "right" }}>
+                            #{t.block_height}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="card-panel">
+              <div className="pane-bar">
+                <strong style={{ fontSize: 12 }}>AstroOracle v2 Ed25519 Signer Registry</strong>
+                <span className="mono pos-long" style={{ fontSize: 11 }}>
+                  Threshold {oracleState ? `${oracleState.threshold} / ${oracleState.signer_count}` : "—"}
+                </span>
+              </div>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Signer Label</th>
+                      <th>Public Key (Hex)</th>
+                      <th style={{ textAlign: "right" }}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(oracleState?.signers ?? []).length === 0 ? (
+                      <tr>
+                        <td colSpan={3} className="empty-cell">
+                          Loading on-chain Ed25519 signer set...
+                        </td>
+                      </tr>
+                    ) : (
+                      (oracleState?.signers ?? []).map((s) => (
+                        <tr key={s.pub_key_hex}>
+                          <td style={{ fontWeight: 600 }}>{s.label || "Signer"}</td>
+                          <td className="mono text-secondary">
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                              <span>{s.pub_key_hex.slice(0, 14)}...{s.pub_key_hex.slice(-8)}</span>
+                              <button
+                                type="button"
+                                className="btn-ghost"
+                                title="Copy public key"
+                                onClick={() => void copyValue(s.pub_key_hex, s.pub_key_hex)}
+                              >
+                                {copiedPath === s.pub_key_hex ? <Check size={10} /> : <Copy size={10} />}
+                              </button>
+                            </div>
+                          </td>
+                          <td style={{ textAlign: "right" }}>
+                            <span className={`badge-soft ${s.active ? "badge-long" : "badge-short"}`}>
+                              {s.active ? "ACTIVE" : "INACTIVE"}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
