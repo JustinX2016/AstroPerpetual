@@ -1,6 +1,7 @@
 import { Activity, ArrowRight, Check, Copy, Search, Trophy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
+import { useI18n } from "../lib/i18n";
 import { formatCompactUsd8, formatToken6, formatUsd8 } from "../lib/perpMath";
 import type { LeaderboardEntry, VaultState } from "../types/perp";
 import { SpotlightCard } from "./animate-ui";
@@ -14,6 +15,8 @@ interface LeaderboardViewProps {
 }
 
 export function LeaderboardView({ entries, indexerConnected, vaultState, onLaunchTrade }: LeaderboardViewProps) {
+  const { m } = useI18n();
+  const ml = m.dapp.leaderboard;
   const [copiedAddr, setCopiedAddr] = useState("");
   const [query, setQuery] = useState("");
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -44,29 +47,29 @@ export function LeaderboardView({ entries, indexerConnected, vaultState, onLaunc
     <div className="page-container">
       <div className="grid-4">
         <div className="kpi-tile">
-          <span className="stat-label">Indexed Traders</span>
+          <span className="stat-label">{ml.tradersLabel}</span>
           <span className="kpi-val">{entries.length}</span>
-          <span className="kpi-sub">Active wallet addresses settled</span>
+          <span className="kpi-sub">Onyx</span>
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">Cumulative Volume</span>
+          <span className="stat-label">{ml.volLabel}</span>
           <span className="kpi-val">{totalVol > 0 ? formatCompactUsd8(totalVol) : "$0"}</span>
-          <span className="kpi-sub">Settled notional across all markets</span>
+          <span className="kpi-sub">USD / Ratio</span>
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">Settled Executions</span>
+          <span className="stat-label">{ml.execsLabel}</span>
           <span className="kpi-val">{totalTrades}</span>
-          <span className="kpi-sub">CoW, Market, Conditional &amp; Soft Liq fills</span>
+          <span className="kpi-sub">CoW · Limit · Soft Liq</span>
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">Live Skew Rebate Pool</span>
+          <span className="stat-label">{ml.poolLabel}</span>
           <span className="kpi-val pos-long">
             {vaultState ? `${formatToken6(vaultState.loss_rebate_ausdc ?? 0, 0)} aUSDC` : "—"}
           </span>
-          <span className="kpi-sub">0% counter-skew taker fee +2 bps maker</span>
+          <span className="kpi-sub">{m.home.kpiRebateSub}</span>
         </div>
       </div>
 
@@ -115,9 +118,9 @@ export function LeaderboardView({ entries, indexerConnected, vaultState, onLaunc
         <div className="pane-bar">
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Trophy size={14} color="var(--warn)" />
-            <strong style={{ fontSize: 13 }}>Trader Leaderboard</strong>
+            <strong style={{ fontSize: 13 }}>{m.titles.leaderboard}</strong>
             <span className="mono text-muted" style={{ fontSize: 11 }}>
-              ({indexerConnected === true ? "Indexer Connected" : "Offline"})
+              ({indexerConnected === true ? "Live" : "Offline"})
             </span>
           </div>
 
@@ -127,13 +130,13 @@ export function LeaderboardView({ entries, indexerConnected, vaultState, onLaunc
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter trader g1..."
-                aria-label="Filter trader address"
+                placeholder={ml.searchPlaceholder}
+                aria-label={ml.searchPlaceholder}
               />
             </div>
             {onLaunchTrade && (
               <button type="button" className="btn btn-primary btn-sm" onClick={onLaunchTrade}>
-                <span>Trade Now</span>
+                <span>{ml.tradeNow}</span>
                 <ArrowRight size={12} />
               </button>
             )}
@@ -160,19 +163,11 @@ export function LeaderboardView({ entries, indexerConnected, vaultState, onLaunc
                       <span className="dapp-empty-icon">
                         <Activity size={16} />
                       </span>
-                      <strong>
-                        {entries.length === 0
-                          ? "No settled Engine v2 trades indexed yet"
-                          : "No trader addresses match your filter"}
-                      </strong>
-                      <span className="text-muted">
-                        {entries.length === 0
-                          ? "Open a Flat or $0-upfront PnL-Share position on Onyx to populate the live leaderboard."
-                          : "Try clearing the search query."}
-                      </span>
+                      <strong>{ml.emptyTitle}</strong>
+                      <span className="text-muted">{ml.emptyDesc}</span>
                       {entries.length === 0 && onLaunchTrade && (
                         <button type="button" className="btn btn-primary btn-sm" onClick={onLaunchTrade}>
-                          Launch Terminal
+                          {ml.tradeNow}
                         </button>
                       )}
                     </div>

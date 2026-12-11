@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Layers, Share2, X, Zap } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { executeContractMessagesViaAdena, type AdenaCallMessage } from "../lib/adena";
+import { useI18n } from "../lib/i18n";
 import type { PnlCardData } from "./PnlShareModal";
 import { fetchLatestFeedTick, fetchMarketTick } from "../lib/oracle";
 import {
@@ -94,6 +95,8 @@ export function PortfolioTabs({
   onActionDone,
   onError,
 }: PortfolioTabsProps) {
+  const { m } = useI18n();
+  const mt = m.dapp.trade;
   const [tab, setTab] = useState<"positions" | "orders" | "trades">("positions");
   const [activeOnly, setActiveOnly] = useState(false);
   const [busyKey, setBusyKey] = useState("");
@@ -534,7 +537,7 @@ export function PortfolioTabs({
               />
             )}
             <span className="animated-tab-label">
-              Positions
+              {mt.tabPositions}
               <span className="u-tab-count">{visiblePositions.length}</span>
             </span>
           </button>
@@ -550,7 +553,7 @@ export function PortfolioTabs({
               />
             )}
             <span className="animated-tab-label">
-              Open Orders
+              {mt.tabOrders}
               <span className="u-tab-count">{visibleOrders.length}</span>
             </span>
           </button>
@@ -566,7 +569,7 @@ export function PortfolioTabs({
               />
             )}
             <span className="animated-tab-label">
-              Trade History
+              {mt.tabHistory}
               <span className="u-tab-count">{visibleTrades.length}</span>
             </span>
           </button>
@@ -616,22 +619,20 @@ export function PortfolioTabs({
                       <span className="dapp-empty-icon">
                         <Layers size={15} />
                       </span>
-                      <strong>{account ? "No open isolated positions" : "Connect Adena to trade & manage positions"}</strong>
+                      <strong>{account ? mt.emptyOpenTitle : mt.emptyConnectTitle}</strong>
                       <span className="text-muted">
-                        {account
-                          ? "Submit a Flat or $0-upfront PnL-Share order in the ticket on the right."
-                          : "Commit-reveal perpetuals settled directly in aUSDC or native GNOT."}
+                        {account ? mt.emptyOpenDesc : mt.emptyConnectDesc}
                       </span>
                       {!account && (onConnect || onOpenOnboarding) && (
                         <div style={{ display: "inline-flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
                           {onConnect && (
                             <button type="button" className="btn btn-primary btn-sm" onClick={onConnect}>
-                              Connect Adena Wallet
+                              {mt.connectToTrade}
                             </button>
                           )}
                           {onOpenOnboarding && (
                             <button type="button" className="btn btn-sm" onClick={onOpenOnboarding}>
-                              Setup Guide
+                              {mt.setupGuideBtn}
                             </button>
                           )}
                         </div>

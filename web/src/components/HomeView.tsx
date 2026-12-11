@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowRight,
   ArrowUpRight,
+  BookOpen,
   Check,
   ChevronDown,
   Coins,
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
+import { useI18n } from "../lib/i18n";
 import {
   deriveMarketTick,
   deriveMarketTickHistory,
@@ -83,157 +85,6 @@ interface HomeViewProps {
   onOpenLegal: (tab: LegalTab) => void;
 }
 
-interface ExecutionStep {
-  num: string;
-  title: string;
-  subtitle: string;
-  entrypoint: string;
-  boundPill: string;
-  protection: string;
-  detail: string;
-}
-
-const EXECUTION_STEPS: ExecutionStep[] = [
-  {
-    num: "01",
-    title: "Commit Order",
-    subtitle: "Lock collateral + pick Flat or $0 PnL-Share",
-    entrypoint: "engine.CreateOrderWithFeeMode",
-    boundPill: "180s Lock · $0 Open Option",
-    protection: "Anti-Free-Option Lock",
-    detail:
-      "Trader commits isolated margin in aUSDC (100%) or native ugnot (85% factor) at H_commit with either standard Flat fee or Zero-Upfront PNL_SHARE mode. MARKET cancellations lock for 180s to prevent free-option cherry-picking.",
-  },
-  {
-    num: "02",
-    title: "Causal Delay",
-    subtitle: "Enforce commit-to-settle block gap",
-    entrypoint: "H_current >= H_commit + MinDelayBlocks",
-    boundPill: "MinDelayBlocks = 1 (~3.6s Onyx)",
-    protection: "Latency Front-Run Guard",
-    detail:
-      "Mandatory 1-block causal separation guarantees no market order executes against an oracle round timestamped before or within the commitment block, neutralizing latency arbitrage.",
-  },
-  {
-    num: "03",
-    title: "CoW & Skew Batch",
-    subtitle: "Frequent Batch Auction + dual-leg Ed25519",
-    entrypoint: "engine.ExecuteOrderBatch",
-    boundPill: "-50% CoW Fee · <=30s Leg Skew",
-    protection: "Up to 32 Orders / Proof",
-    detail:
-      "Opposing orders in the same batch match first via CoW netting for a 50% fee discount. Unmatched residual settles against the Skew Curve — counter-skew flow receives 0% fee + +2 bps maker rebate — with ratio pairs verifying both legs within 30s skew.",
-  },
-  {
-    num: "04",
-    title: "Soft Liq & Finality",
-    subtitle: "Gradual 25% trims + permissionless Settle",
-    entrypoint: "LiquidateBatch / Settle / Refund",
-    boundPill: "1.50x Soft Liq · ASTRO_POR_V1",
-    protection: "Zero Sequencer Lock-In",
-    detail:
-      "At-risk positions enter the Soft Partial Liquidation zone at 1.50x MMR and trim 25% per cycle instead of instant wipeout. astro-keeper or any user via Adena can settle or refund permissionlessly.",
-  },
-];
-
-const CORE_MODULE_CARDS = [
-  {
-    icon: Repeat,
-    tag: "ETH-BTC · GNOT-ATOM · BTC-GNOT",
-    title: "Ratio / Pair Perpetuals",
-    body: "Synthesize relative value markets on-chain from dual Ed25519 legs guarded by an explicit 30s leg-timestamp skew check and shared GNOT margin reuse.",
-  },
-  {
-    icon: Sparkles,
-    tag: "0% Taker · +2 bps Maker · 20% Pool",
-    title: "Negative Counter-Skew Fees",
-    body: "Orders that balance net OI pay 0% taker fee, earn +2 bps instant aUSDC maker rebate, and qualify for up to 20% partial loss reimbursement.",
-  },
-  {
-    icon: Scissors,
-    tag: "1.50x MMR Buffer · 25% Trim Step",
-    title: "Soft Partial Liquidation",
-    body: "Incremental 25% exposure reductions keep surviving collateral intact to improve equity health ratios instead of liquidating 100% on a wick.",
-  },
-  {
-    icon: Cpu,
-    tag: "192-Bit Math · 2.4M+ Fuzz Runs",
-    title: "Deterministic Custody & PoR",
-    body: "Schoolbook U128/I128 favor-pool rounding, explicit custody buckets, LP transfer cooldown propagation, and live ASTRO_POR_V1 SHA-256 solvency proofs.",
-  },
-];
-
-const COMPARISON_ROWS = [
-  {
-    cap: "Order Clearing & MEV",
-    astro: "2-phase commit-reveal + CoW Batch Netting (-50% matched fee, 1-block delay)",
-    legacy: "Single-tx oracle pull vulnerable to latency sniping",
-    cex: "Opaque private matching engine priority",
-  },
-  {
-    cap: "Fee & Rebate Model",
-    astro: "Flat OR $0-open PnL-Share (15% win), 0% counter-skew +2 bps maker & 20% loss rebate",
-    legacy: "Flat taker fee paid upfront on every open & close",
-    cex: "Volume-tiered VIP fees + non-transparent rebate programs",
-  },
-  {
-    cap: "Market Suite",
-    astro: "USD Perps + native dual-leg Ratio Perps (ETH-BTC, GNOT-ATOM, BTC-GNOT)",
-    legacy: "USD-quoted single-asset perps only",
-    cex: "Separate isolated spot/perp/FX margin books",
-  },
-  {
-    cap: "Liquidation Engine",
-    astro: "2-stage Soft Partial Liquidation (25% trim @ 1.50x MMR before hard close)",
-    legacy: "All-or-nothing sudden 100% liquidation",
-    cex: "Opaque ADL queues + punitive liquidation penalties",
-  },
-  {
-    cap: "LP Liquidity Vault",
-    astro: "Two-Tranche Senior (sALP protected) / Junior (ALP first-loss) + 20% cushion guard",
-    legacy: "Single undifferentiated LP pool share",
-    cex: "Unverified market-maker balance sheets",
-  },
-  {
-    cap: "Collateral & Solvency",
-    astro: "Dual 100% aUSDC + 85% native ugnot · stateless ASTRO_POR_V1 digest",
-    legacy: "Wrapped collateral only · gas-heavy ad-hoc queries",
-    cex: "Custodial IOUs & delayed attestation PDFs",
-  },
-];
-
-const FAQ_ITEMS: Array<{ q: string; a: string; onboardCta?: boolean }> = [
-  {
-    q: "How does $0-open PnL-Share trading work, and is there a minimum hold period?",
-    a: "In PnL-Share mode you pay $0 trading fee on entry. At settlement/close, the protocol takes 15% strictly from positive realized PnL — if your trade closes at a loss after the 60s minimum-hold guard, your close fee is $0.",
-  },
-  {
-    q: "What token settles Synthetic Ratio Perps (ETH-BTC, GNOT-ATOM, BTC-GNOT)?",
-    a: "Every ratio market computes a synthetic index price (base_price / quote_price) on-chain from two bounded AstroOracle v2 feeds while settling margin and PnL directly in aUSDC or native GNOT — zero token wrapping or dual-leg funding.",
-  },
-  {
-    q: "Why does AstroPerp use 2-phase Commit-Reveal and a 0.10 GNOT keeper bounty?",
-    a: "Phase 1 locks collateral on-chain without trusting any price; Phase 2 settles at the first AstroOracle M-of-N Ed25519 proof at least 1 block later (~3.6s), preventing front-running and sandwich attacks. The 0.10 GNOT bounty reimburses any keeper that settles or runs Soft Liq.",
-  },
-  {
-    q: "How does CoW Frequent Batch Auction save 50% on taker fees?",
-    a: "Orders targeting the same market within the commit block window pair opposing Long vs Short delta peer-to-peer at Oracle Mid before touching LP Skew impact, halving standard taker fees on matched flow.",
-  },
-  {
-    q: "How is Counter-Skew incentivized and how is the 5,000 aUSDC Rebate Pool funded?",
-    a: "Counter-skew trades reducing net pool imbalance pay 0% open fee and earn an instant +2 bps aUSDC maker rebate, plus up to 20% realized-loss rebate if closed at a loss after hold guard. The pool is replenished on-chain by 10% of protocol aUSDC fees and 20% of crowded-side funding.",
-  },
-  {
-    q: "What is the risk/yield difference between Senior sALP and Junior ALP?",
-    a: "Junior ALP receives 70% of fee splits and 80% of vault gains while absorbing net trader profit drawdowns first. Senior sALP earns 30% of fees and stays cushioned by Junior equity (with a 20% minimum junior cushion guard blocking excess Junior withdrawals).",
-  },
-  {
-    q: "How do I get testnet GNOT and aUSDC to trade on Onyx?",
-    a: "Install Adena Wallet, switch to onyx-1, claim native GNOT for gas & keeper bounties from the Onyx faucet, then mint 10,000 free testnet aUSDC directly in one click.",
-    onboardCta: true,
-  },
-];
-
 type MarketKindTab = "all" | "usd" | "ratio";
 type IncentiveScenario = "win" | "loss" | "counter";
 
@@ -266,6 +117,8 @@ export function HomeView({
   onOpenOnboarding,
   onOpenLegal,
 }: HomeViewProps) {
+  const { m } = useI18n();
+  const mh = m.home;
   const [stageFilter, setStageFilter] = useState<MarketKindTab>("all");
   const [tableFilter, setTableFilter] = useState<MarketKindTab>("all");
   const [previewMarketId, setPreviewMarketId] = useState<string>("BTC-USD");
@@ -394,12 +247,39 @@ export function HomeView({
     : (!v2SoftTriggered ? liqNotional : postTrimNotional) * (bouncePct / 100) + v2Equity;
 
   const marketTabs: AnimatedTabItem<MarketKindTab>[] = [
-    { id: "all", label: `All (${markets.length})` },
-    { id: "usd", label: `USD Perps (${marketMeta.usdMarkets.length})` },
-    { id: "ratio", label: `Ratio Perps (${marketMeta.ratioMarkets.length})` },
+    { id: "all", label: `${mh.stageAll} (${markets.length})` },
+    { id: "usd", label: `${mh.stageUsd} (${marketMeta.usdMarkets.length})` },
+    { id: "ratio", label: `${mh.stageRatio} (${marketMeta.ratioMarkets.length})` },
   ];
 
-  const currentStep = EXECUTION_STEPS[activeStep] ?? EXECUTION_STEPS[0];
+  const coreModules = [
+    {
+      icon: Repeat,
+      tag: "ETH-BTC · GNOT-ATOM · BTC-GNOT",
+      title: mh.bentoRatioTitle,
+      body: mh.bentoRatioDesc,
+    },
+    {
+      icon: Sparkles,
+      tag: "0% Taker · +2 bps Maker · 20% Pool",
+      title: mh.bentoSkewTitle,
+      body: mh.bentoSkewDesc,
+    },
+    {
+      icon: Scissors,
+      tag: "1.50x MMR Buffer · 25% Trim Step",
+      title: mh.bentoSoftTitle,
+      body: mh.bentoSoftDesc,
+    },
+    {
+      icon: Cpu,
+      tag: "192-Bit Math · 2.4M+ Fuzz Runs",
+      title: mh.bentoPorTitle,
+      body: mh.bentoPorDesc,
+    },
+  ];
+
+  const currentStep = mh.pipeSteps[activeStep] ?? mh.pipeSteps[0];
 
   const realms = [
     {
@@ -490,7 +370,7 @@ export function HomeView({
                   onClick={() => onNavigate("status")}
                 >
                   <span className="live-dot is-live" />
-                  <span>{isV2Engine ? "Engine v2 Live" : "Live"} on {network.chainId}</span>
+                  <span>{isV2Engine ? mh.heroLiveOn : mh.heroOffline} {network.chainId}</span>
                   {engineState?.block_height ? (
                     <>
                       <span className="text-muted">·</span>
@@ -502,34 +382,30 @@ export function HomeView({
                 <span className="badge-soft badge-brand mono">AstroOracle v2 · Ed25519</span>
 
                 <span className="badge-soft badge-neutral">
-                  <ShimmeringText>{markets.length || 7} Markets · Zero KYC</ShimmeringText>
+                  <ShimmeringText>{markets.length || 7} Perps</ShimmeringText>
                 </span>
               </div>
 
               <h1 className="hv2-title">
-                <span>Trade Without</span>
-                <GradientText>Upfront Fees.</GradientText>
-                <span className="hv2-title-sub">Deterministic Perps on Gno.land.</span>
+                <span>{mh.heroTitleTop}</span>
+                <GradientText>{mh.heroTitleAccent}</GradientText>
+                <span className="hv2-title-sub">{mh.heroTitleSub}</span>
               </h1>
 
-              <p className="home-lead">
-                CoW frequent batch auctions, USD &amp; synthetic Ratio Perps (ETH-BTC, GNOT-ATOM, BTC-GNOT),{" "}
-                $0-open PnL-Share trading, negative counter-skew maker rebates, and Soft Partial Liquidations —
-                backed by a Two-Tranche Senior/Junior ALP Vault on Onyx.
-              </p>
+              <p className="home-lead">{mh.heroDesc}</p>
 
               <div className="hv2-pill-strip mono">
                 <span>
                   <ShieldCheck size={12} color="var(--brand-tint)" />
-                  Self-Custody · Zero KYC
+                  {mh.pill1}
                 </span>
                 <span>
                   <Percent size={12} color="var(--long)" />
-                  $0 Open · 15% Win-Share
+                  {mh.pill2}
                 </span>
                 <span>
                   <Coins size={12} color="var(--cyan)" />
-                  Native GNOT · Zero Wrap
+                  {mh.pill3}
                 </span>
               </div>
 
@@ -539,7 +415,7 @@ export function HomeView({
                   className="home-cta"
                   onClick={() => onLaunchTrade(focusedMarket?.market_id)}
                 >
-                  <span>Start Trading</span>
+                  <span>{mh.ctaStartTrading}</span>
                   <ArrowRight size={14} />
                 </RippleButton>
                 <RippleButton
@@ -548,8 +424,16 @@ export function HomeView({
                   onClick={() => onNavigate("vault")}
                 >
                   <Vault size={14} />
-                  <span>Earn with sALP / ALP</span>
+                  <span>{mh.ctaEarnVault}</span>
                 </RippleButton>
+                <button
+                  type="button"
+                  className="btn-ghost home-cta-ghost"
+                  onClick={() => onNavigate("guide")}
+                >
+                  <BookOpen size={13} />
+                  <span>{mh.ctaGuide}</span>
+                </button>
                 <button
                   type="button"
                   className="btn-ghost home-cta-ghost"
@@ -557,7 +441,7 @@ export function HomeView({
                   onClick={onClaimFaucet}
                 >
                   <Coins size={13} />
-                  <span>+10k Testnet aUSDC</span>
+                  <span>{mh.ctaFaucet}</span>
                 </button>
               </div>
             </div>
@@ -567,7 +451,7 @@ export function HomeView({
               <div className="pane-bar">
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span className="live-dot is-live" />
-                  <strong style={{ fontSize: 12 }}>Interactive Market Stage</strong>
+                  <strong style={{ fontSize: 12 }}>{mh.stageTitle}</strong>
                 </div>
                 <div className="mono text-secondary" style={{ fontSize: 11, display: "flex", gap: 8 }}>
                   <span>
@@ -586,9 +470,9 @@ export function HomeView({
                 <div className="chip-group" role="group" aria-label="Filter stage markets">
                   {(
                     [
-                      ["all", `All (${markets.length})`],
-                      ["usd", `USD (${marketMeta.usdMarkets.length})`],
-                      ["ratio", `Ratio (${marketMeta.ratioMarkets.length})`],
+                      ["all", `${mh.stageAll} (${markets.length})`],
+                      ["usd", `${mh.stageUsd} (${marketMeta.usdMarkets.length})`],
+                      ["ratio", `${mh.stageRatio} (${marketMeta.ratioMarkets.length})`],
                     ] as const
                   ).map(([id, lbl]) => (
                     <button
@@ -602,7 +486,7 @@ export function HomeView({
                   ))}
                 </div>
                 <span className="mono text-muted" style={{ fontSize: 10.5 }}>
-                  Click row to preview
+                  {mh.stageClickHint}
                 </span>
               </div>
 
@@ -722,16 +606,16 @@ export function HomeView({
 
                 <div className="hv2-stage-preview-bot">
                   <div className="mono" style={{ fontSize: 11.5 }}>
-                    <span className="text-muted">Mark </span>
+                    <span className="text-muted">{mh.stagePreviewMark} </span>
                     <strong>
                       {focusedTick && focusedMarket
                         ? formatMarketPrice(focusedTick.mark_price, focusedMarket, isRatioMarket(focusedMarket))
                         : "—"}
                     </strong>
-                    <span className="text-muted"> · Open Fee </span>
+                    <span className="text-muted"> · {mh.stageOpenFee} </span>
                     <strong className={effectivePreviewMode === "PNL_SHARE" ? "pos-long" : ""}>
                       {effectivePreviewMode === "PNL_SHARE"
-                        ? `$0.00 (${samplePnlPct}% win)`
+                        ? `$0.00 (${samplePnlPct}%)`
                         : `$${sampleFlatFeeUsd.toFixed(2)}`}
                     </strong>
                   </div>
@@ -741,7 +625,7 @@ export function HomeView({
                     className="btn btn-primary btn-sm"
                     onClick={() => onLaunchTrade(focusedMarket?.market_id)}
                   >
-                    <span>Trade {focusedMarket?.market_id ?? "Perps"}</span>
+                    <span>{mh.stageTradeBtn} {focusedMarket?.market_id ?? ""}</span>
                     <ArrowRight size={12} />
                   </button>
                 </div>
@@ -753,7 +637,7 @@ export function HomeView({
         {/* 3. Hairline-Divided Protocol KPI Ribbon */}
         <section className="hv2-kpi-ribbon" aria-label="Live Protocol Telemetry">
           <SpotlightCard className="kpi-card">
-            <span className="stat-label">LP Vault Liquidity</span>
+            <span className="stat-label">{mh.kpiLpTitle}</span>
             <span className="kpi-val">
               {vaultState ? (
                 <CountingNumber number={Math.round(vaultState.lp_pool_ausdc / 1e6)} prefix="$" />
@@ -769,7 +653,7 @@ export function HomeView({
           </SpotlightCard>
 
           <SpotlightCard className="kpi-card" delay={0.05} glowColor="rgba(16, 185, 129, 0.16)">
-            <span className="stat-label">Solvency Backing</span>
+            <span className="stat-label">{mh.kpiSolvencyTitle}</span>
             <span className="kpi-val" style={{ color: "var(--long)" }}>
               {backingDisplay}
             </span>
@@ -779,7 +663,7 @@ export function HomeView({
           </SpotlightCard>
 
           <SpotlightCard className="kpi-card" delay={0.1} glowColor="rgba(34, 211, 238, 0.14)">
-            <span className="stat-label">Skew Loss Rebate Pool</span>
+            <span className="stat-label">{mh.kpiRebateTitle}</span>
             <span className="kpi-val" style={{ color: "var(--cyan)" }}>
               {vaultState ? (
                 <CountingNumber number={Math.round((vaultState.loss_rebate_ausdc ?? 0) / 1e6)} prefix="$" />
@@ -787,25 +671,23 @@ export function HomeView({
                 "—"
               )}
             </span>
-            <span className="kpi-sub">
-              0% counter-skew fee · +2 bps maker rebate
-            </span>
+            <span className="kpi-sub">{mh.kpiRebateSub}</span>
           </SpotlightCard>
 
           <SpotlightCard className="kpi-card" delay={0.15}>
-            <span className="stat-label">Oracle Stream Speed</span>
+            <span className="stat-label">{mh.kpiOracleTitle}</span>
             <span className="kpi-val">
               {streamSpeedMs !== null ? <SlidingNumber number={streamSpeedMs} suffix=" ms" /> : "—"}
             </span>
             <span className="kpi-sub">
-              {streamBadgeLabel} · {markets.length || 7} live markets
+              {streamBadgeLabel} · {markets.length || 7} live
             </span>
           </SpotlightCard>
         </section>
 
         {/* Built-With Ecosystem Stack Strip */}
         <div className="hv2-eco-strip mono" aria-label="Core Protocol Stack">
-          <span className="hv2-eco-label">BUILT ON VERIFIABLE PRIMITIVES</span>
+          <span className="hv2-eco-label">{mh.ecoLabel}</span>
           <div className="hv2-eco-items">
             <span>Gno.land {network.chainId}</span>
             <span>AstroOracle v2 · Ed25519 Bolt</span>
@@ -820,8 +702,8 @@ export function HomeView({
         <section className="home-section hv2-markets-section" aria-label="Bootstrapped Onyx Markets">
           <div className="home-section-head">
             <div>
-              <span className="stat-label">Live On-Chain Configuration</span>
-              <h2>USD &amp; Synthetic Ratio Perpetuals</h2>
+              <span className="stat-label">{mh.marketsEyebrow}</span>
+              <h2>{mh.marketsTitle}</h2>
             </div>
 
             <AnimatedTabs
@@ -839,14 +721,14 @@ export function HomeView({
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Market</th>
-                    <th>24h Session</th>
-                    <th>Oracle Mark</th>
-                    <th>Max Lev</th>
-                    <th>v2 Engine Modules</th>
-                    <th>Funding / 1h</th>
-                    <th>OI Cap (L / S)</th>
-                    <th style={{ textAlign: "right" }}>Action</th>
+                    <th>{mh.thMarket}</th>
+                    <th>{mh.thTrend}</th>
+                    <th>{mh.thOracleMark}</th>
+                    <th>{mh.thMaxLev}</th>
+                    <th>{mh.thV2Modules}</th>
+                    <th>{mh.thFunding1h}</th>
+                    <th>{mh.thOiCap}</th>
+                    <th style={{ textAlign: "right" }}>{mh.thAction}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -922,7 +804,7 @@ export function HomeView({
                           </td>
                           <td style={{ textAlign: "right" }}>
                             <button className="btn btn-sm" onClick={() => onLaunchTrade(m.market_id)}>
-                              <span>Trade</span>
+                              <span>{mh.tradeBtn}</span>
                               <ArrowRight size={11} />
                             </button>
                           </td>
@@ -947,12 +829,10 @@ export function HomeView({
           <div className="home-section-head">
             <div>
               <span className="stat-label">
-                {simMode === "fees" ? "Transparent On-Chain Economics" : "Liquidation Protection Engine"}
+                {simMode === "fees" ? mh.simFeesEyebrow : mh.simSoftEyebrow}
               </span>
               <h2>
-                {simMode === "fees"
-                  ? "Tangible Rebates Over Opaque Points"
-                  : "Soft Partial Liquidation vs All-or-Nothing Wipe"}
+                {simMode === "fees" ? mh.simFeesTitle : mh.simSoftTitle}
               </h2>
             </div>
             <div className="chip-group" role="group" aria-label="Simulator mode">
@@ -961,14 +841,14 @@ export function HomeView({
                 className={`chip-btn ${simMode === "fees" ? "active" : ""}`}
                 onClick={() => setSimMode("fees")}
               >
-                Fee &amp; Rebate
+                {mh.simTabFees}
               </button>
               <button
                 type="button"
                 className={`chip-btn ${simMode === "softliq" ? "active" : ""}`}
                 onClick={() => setSimMode("softliq")}
               >
-                Soft Partial Liq
+                {mh.simTabSoft}
               </button>
             </div>
           </div>
@@ -979,7 +859,7 @@ export function HomeView({
               <div className="hv2-calc-controls">
                 <div className="field-group" style={{ flex: 1 }}>
                   <div className="field-label">
-                    <span>Simulated Trade Notional</span>
+                    <span>{mh.simNotionalLabel}</span>
                     <strong className="mono" style={{ color: "var(--text-primary)" }}>
                       ${calcNotional.toLocaleString("en-US")}
                     </strong>
@@ -995,16 +875,16 @@ export function HomeView({
                     style={{
                       background: `linear-gradient(to right, var(--accent) ${((calcNotional - 500) / 24500) * 100}%, var(--border) ${((calcNotional - 500) / 24500) * 100}%)`,
                     }}
-                    aria-label="Simulated notional size USD"
+                    aria-label={mh.simNotionalLabel}
                   />
                 </div>
 
                 <div className="chip-group" role="group" aria-label="Trade outcome scenario">
                   {(
                     [
-                      ["win", "Win +20%"],
-                      ["loss", "Loss -10%"],
-                      ["counter", "Counter-Skew"],
+                      ["win", mh.scenWin],
+                      ["loss", mh.scenLoss],
+                      ["counter", mh.scenCounter],
                     ] as const
                   ).map(([id, label]) => (
                     <button
@@ -1021,56 +901,53 @@ export function HomeView({
 
               <div className="hv2-calc-cards">
                 <div className="hv2-calc-card">
-                  <span className="stat-label">Standard Flat · CoW</span>
+                  <span className="stat-label">{mh.calcFlatTitle}</span>
                   <strong className="mono">
                     ${calcFlatTotal.toFixed(2)} <span className="text-muted">({calcCowTotal.toFixed(2)} CoW)</span>
                   </strong>
                   <span className="text-secondary">
-                    6 bps open + close (${calcFlatOpen.toFixed(2)} each side); 50% off when matched in CoW batch.
+                    {mh.calcFlatDesc} (${calcFlatOpen.toFixed(2)} / side)
                   </span>
                 </div>
 
                 <div className="hv2-calc-card is-pnl">
-                  <span className="stat-label">Zero-Upfront PnL-Share</span>
+                  <span className="stat-label">{mh.calcPnlTitle}</span>
                   <strong className="mono pos-long">
-                    $0.00 open{" "}
+                    $0.00{" "}
                     <span className="text-secondary">
-                      ({calcScenario === "win" ? `+$${calcPnlShareClose.toFixed(2)} close` : "$0.00 close"})
+                      ({calcScenario === "win" ? `+$${calcPnlShareClose.toFixed(2)}` : "$0.00"})
                     </span>
                   </strong>
                   <span className="text-secondary">
                     {calcScenario === "win"
-                      ? `15% share on $${calcGrossWin.toLocaleString("en-US")} profit (>=60s hold).`
-                      : "Zero fee on entry and $0 close fee when closing at a loss after 60s min-hold."}
+                      ? `15% · $${calcGrossWin.toLocaleString("en-US")} (≥60s)`
+                      : "$0.00 (≥60s)"}
                   </span>
                 </div>
 
                 <div className="hv2-calc-card is-rebate">
-                  <span className="stat-label">Counter-Skew Flow</span>
+                  <span className="stat-label">{mh.calcRebateTitle}</span>
                   <strong className="mono" style={{ color: "var(--cyan)" }}>
                     +${calcMakerRebate.toFixed(2)}{" "}
                     <span className="text-secondary">
-                      {calcScenario === "loss" ? `+ $${calcLossRebate.toFixed(2)} loss rebate` : "instant maker rebate"}
+                      {calcScenario === "loss" ? `+ $${calcLossRebate.toFixed(2)}` : "+2 bps"}
                     </span>
                   </strong>
-                  <span className="text-secondary">
-                    0% taker fee + +2 bps aUSDC maker rebate paid on fill, plus up to 20% realized-loss rebate.
-                  </span>
+                  <span className="text-secondary">{mh.calcRebateDesc}</span>
                 </div>
               </div>
             </div>
 
             <SpotlightCard className="hv2-rebate-box" glowColor="rgba(34, 211, 238, 0.16)">
               <span className="v2-pill rebate" style={{ alignSelf: "flex-start" }}>
-                On-Chain Skew Loss Rebate Pool
+                {mh.rebateBoxBadge}
               </span>
               <div className="hv2-rebate-bal mono">
                 {vaultState ? `${formatToken6(vaultState.loss_rebate_ausdc ?? 0)} aUSDC` : "—"}
               </div>
               <p className="text-secondary" style={{ margin: 0, fontSize: 12 }}>
-                Continuously funded by{" "}
-                <strong>{((vaultState?.loss_rebate_share_bps ?? 1000) / 100).toFixed(0)}% of protocol aUSDC fees</strong>{" "}
-                and <strong>20% of crowded-side funding</strong> to pay counter-skew rebates on-chain.
+                <strong>{((vaultState?.loss_rebate_share_bps ?? 1000) / 100).toFixed(0)}%</strong> aUSDC fees +{" "}
+                <strong>20%</strong> funding
               </p>
               <button
                 type="button"
@@ -1078,7 +955,7 @@ export function HomeView({
                 style={{ marginTop: "auto", width: "100%" }}
                 onClick={() => onLaunchTrade()}
               >
-                <span>Capture Counter-Skew Edge</span>
+                <span>{mh.rebateBoxCta}</span>
                 <ArrowRight size={13} />
               </button>
             </SpotlightCard>
@@ -1088,7 +965,7 @@ export function HomeView({
               <div className="hv2-calc-controls">
                 <div className="field-group" style={{ flex: 1 }}>
                   <div className="field-label">
-                    <span>Simulated Adverse Move (LONG $1,000 Collateral)</span>
+                    <span>{mh.softMoveLabel}</span>
                     <strong className="mono pos-short">-{liqDrawdown.toFixed(1)}%</strong>
                   </div>
                   <input
@@ -1102,7 +979,7 @@ export function HomeView({
                     style={{
                       background: `linear-gradient(to right, var(--short) ${(liqDrawdown / liqMaxDrawdown) * 100}%, var(--border) ${(liqDrawdown / liqMaxDrawdown) * 100}%)`,
                     }}
-                    aria-label="Simulated adverse price drawdown percentage"
+                    aria-label={mh.softMoveLabel}
                   />
                 </div>
 
@@ -1117,7 +994,7 @@ export function HomeView({
                         setLiqDrawdown(lv === 20 ? 3.5 : 8.4);
                       }}
                     >
-                      {lv}x Leverage
+                      {lv === 10 ? mh.softLev10 : mh.softLev20}
                     </button>
                   ))}
                 </div>
@@ -1156,7 +1033,7 @@ export function HomeView({
               <div className="grid-2">
                 <div className={`hv2-calc-card ${tradLiquidated ? "is-dead" : ""}`}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <span className="stat-label">Traditional Perpetual DEX</span>
+                    <span className="stat-label">{mh.softTradTitle}</span>
                     <span className={`badge-soft ${tradLiquidated ? "badge-short" : "badge-long"}`}>
                       {tradLiquidated ? "WIPED AT -" + tradLiqPct.toFixed(1) + "%" : "OPEN"}
                     </span>
@@ -1164,46 +1041,40 @@ export function HomeView({
                   <strong className={`mono ${tradLiquidated ? "pos-short" : ""}`}>
                     ${tradEquity.toFixed(2)}{" "}
                     <span className="text-secondary">
-                      ({tradLiquidated ? "0% exposure left" : `-$${(liqColl - tradEquity).toFixed(0)} drawdown`})
+                      ({tradLiquidated ? "0%" : `-$${(liqColl - tradEquity).toFixed(0)}`})
                     </span>
                   </strong>
                   <span className="text-secondary">
                     {tradLiquidated
-                      ? `100% position liquidated at -${tradLiqPct.toFixed(1)}%. Even if market rebounds +${bouncePct.toFixed(1)}%, equity stays $0.`
-                      : `No partial cushion before -${tradLiqPct.toFixed(1)}% hard liquidation threshold.`}
+                      ? `100% @ -${tradLiqPct.toFixed(1)}% (+${bouncePct.toFixed(1)}% → $0)`
+                      : `Hard Liq @ -${tradLiqPct.toFixed(1)}%`}
                   </span>
                 </div>
 
                 <div className={`hv2-calc-card ${v2HardLiquidated ? "is-dead" : "is-pnl"}`}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <span className="stat-label">AstroPerp Engine v2 Soft Liq</span>
+                    <span className="stat-label">{mh.softV2Title}</span>
                     <span className={`badge-soft ${v2HardLiquidated ? "badge-short" : v2SoftTriggered ? "badge-long" : ""}`}>
-                      {v2HardLiquidated
-                        ? "HARD LIQUIDATED"
-                        : v2SoftTriggered
-                          ? "1 SOFT TRIM · ALIVE"
-                          : "HEALTHY"}
+                      {v2HardLiquidated ? "HARD LIQ" : v2SoftTriggered ? "25% TRIM · ALIVE" : "HEALTHY"}
                     </span>
                   </div>
                   <strong className={`mono ${v2HardLiquidated ? "pos-short" : "pos-long"}`}>
                     ${v2Equity.toFixed(2)}{" "}
                     <span className="text-secondary">
-                      ({v2HardLiquidated ? "0% left" : v2SoftTriggered ? "75% exposure survives" : "100% exposure"})
+                      ({v2HardLiquidated ? "0%" : v2SoftTriggered ? "75%" : "100%"})
                     </span>
                   </strong>
                   <span className="text-secondary">
                     {v2HardLiquidated
-                      ? `Crossed post-trim hard threshold (-${newHardLiqPct.toFixed(2)}%).`
+                      ? `-${newHardLiqPct.toFixed(2)}%`
                       : v2SoftTriggered
-                        ? `25% trimmed at -${softTrigPct.toFixed(1)}% pushes Hard Liq to -${newHardLiqPct.toFixed(2)}%. A +${bouncePct.toFixed(1)}% bounce recovers ~$${v2RecoveryEquity.toFixed(0)}.`
-                        : `Triggers 25% trim at -${softTrigPct.toFixed(1)}% (1.5x MMR), extending liquidation buffer before hard close.`}
+                        ? `-25% @ -${softTrigPct.toFixed(1)}% → Hard -${newHardLiqPct.toFixed(2)}% (+${bouncePct.toFixed(1)}% → ~$${v2RecoveryEquity.toFixed(0)})`
+                        : `25% @ -${softTrigPct.toFixed(1)}% (1.5x MMR)`}
                   </span>
                 </div>
               </div>
 
-              <div className="mono text-muted" style={{ fontSize: 11 }}>
-                Illustrative simulation for a single 25% soft-liq slice on $1,000 margin (2.0% MMR · 1.5x Soft Trigger · 25 bps bonus).
-              </div>
+              <div className="mono text-muted" style={{ fontSize: 11 }}>{mh.softFootnote}</div>
             </div>
           )}
         </section>
@@ -1212,9 +1083,10 @@ export function HomeView({
         <section className="home-section" aria-label="Engine v2 Core Differentiators">
           <div className="home-section-head">
             <div>
-              <span className="stat-label">Engine v2 Architecture</span>
-              <h2>Six Protocol-Level Innovations</h2>
+              <span className="stat-label">{mh.bentoEyebrow}</span>
+              <h2>{mh.bentoTitle}</h2>
             </div>
+            <span className="text-secondary" style={{ fontSize: 12 }}>{mh.bentoSub}</span>
           </div>
 
           <div className="hv2-bento-top">
@@ -1225,14 +1097,11 @@ export function HomeView({
                 </span>
                 <span className="mono home-bento-tag">-50% Fee Discount · Uniform Batch Clear</span>
               </div>
-              <h3>CoW Frequent Batch Auctions</h3>
-              <p>
-                Pending orders committed within the same block window net opposing Long vs Short exposure
-                peer-to-peer at Oracle Mid before touching LP Skew impact, cutting fees by 50%.
-              </p>
+              <h3>{mh.bentoCowTitle}</h3>
+              <p>{mh.bentoCowDesc}</p>
               <div className="hv2-micro-diagram mono">
                 <span className="pos-long">LONG Batch</span>
-                <span className="text-muted">⇄ CoW Match (-50% fee) ⇄</span>
+                <span className="text-muted">⇄ CoW (-50%) ⇄</span>
                 <span className="pos-short">SHORT Batch</span>
               </div>
             </SpotlightCard>
@@ -1244,20 +1113,17 @@ export function HomeView({
                 </span>
                 <span className="mono home-bento-tag">$0 Open · 15% Win Share · 60s Guard</span>
               </div>
-              <h3>Zero-Upfront PnL-Share Mode</h3>
-              <p>
-                Open leveraged positions with $0 upfront trading fee. The protocol takes 15% only from positive
-                realized PnL at close — zero close fee if held &ge;60s and closed at a loss.
-              </p>
+              <h3>{mh.bentoPnlTitle}</h3>
+              <p>{mh.bentoPnlDesc}</p>
               <div className="hv2-micro-diagram mono">
                 <span className="pos-long">$0.00 Entry</span>
-                <span className="text-muted">→ Close Profit: 15% Share · Close Loss: $0.00</span>
+                <span className="text-muted">→ +PnL: 15% · -PnL: $0.00</span>
               </div>
             </SpotlightCard>
           </div>
 
           <div className="hv2-bento-sub">
-            {CORE_MODULE_CARDS.map((item, idx) => {
+            {coreModules.map((item, idx) => {
               const Icon = item.icon;
               return (
                 <SpotlightCard key={item.title} className="home-bento-card" delay={0.08 + idx * 0.04}>
@@ -1279,12 +1145,12 @@ export function HomeView({
         <section className="home-section" aria-label="Two-Tranche Liquidity Vault">
           <div className="home-section-head">
             <div>
-              <span className="stat-label">Structured LP Liquidity</span>
-              <h2>Two-Tranche Risk Partitioned Vault</h2>
+              <span className="stat-label">{mh.vaultEyebrow}</span>
+              <h2>{mh.vaultTitle}</h2>
             </div>
             <button type="button" className="btn" onClick={() => onNavigate("vault")}>
               <Vault size={13} />
-              <span>Open Two-Tranche Vault</span>
+              <span>{mh.vaultExploreCta}</span>
             </button>
           </div>
 
@@ -1292,11 +1158,11 @@ export function HomeView({
             <div className="v2-cushion-wrap">
               <div className="field-label" style={{ marginBottom: 7 }}>
                 <span>
-                  Live Pool Allocation: {vaultState ? `${formatToken6(vaultState.lp_pool_ausdc, 0)} aUSDC` : "—"} (Junior{" "}
-                  {juniorPct.toFixed(1)}% / Senior {seniorPct.toFixed(1)}%)
+                  {mh.vaultSplitTitle}: {vaultState ? `${formatToken6(vaultState.lp_pool_ausdc, 0)} aUSDC` : "—"} (
+                  {juniorPct.toFixed(1)}% / {seniorPct.toFixed(1)}%)
                 </span>
                 <span className="mono text-muted" style={{ fontSize: 11 }}>
-                  Required Min Junior Cushion: {minJuniorPct.toFixed(0)}%
+                  Min Junior: {minJuniorPct.toFixed(0)}%
                 </span>
               </div>
               <div className="v2-cushion-bar">
@@ -1309,30 +1175,27 @@ export function HomeView({
             <div className="hv2-tranche-grid">
               <div className="hv2-tranche-mini is-junior">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <strong>ALP-Junior · ALP</strong>
-                  <span className="v2-pill pnl">First-Loss · High Yield</span>
+                  <strong>{mh.vaultJuniorTitle}</strong>
+                  <span className="v2-pill pnl">{juniorFeePct}% / {juniorGainPct}%</span>
                 </div>
                 <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
                   {formatToken6(juniorPoolAusdc, 2)} aUSDC
                 </div>
                 <span className="text-secondary" style={{ fontSize: 12 }}>
-                  Captures <strong>{juniorFeePct}%</strong> of LP fees and <strong>{juniorGainPct}%</strong> of LP
-                  realized gains while serving as the first-loss buffer protecting sALP.
+                  {mh.vaultJuniorDesc}
                 </span>
               </div>
 
               <div className="hv2-tranche-mini is-senior">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <strong>ALP-Senior · sALP</strong>
-                  <span className="v2-pill cow">Protected · Stable Yield</span>
+                  <strong>{mh.vaultSeniorTitle}</strong>
+                  <span className="v2-pill cow">{seniorFeePct}% / {seniorGainPct}%</span>
                 </div>
                 <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
                   {formatToken6(seniorPoolAusdc, 2)} aUSDC
                 </div>
                 <span className="text-secondary" style={{ fontSize: 12 }}>
-                  Shielded by the {minJuniorPct.toFixed(0)}%+ Junior cushion while streaming{" "}
-                  <strong>{seniorFeePct}%</strong> of protocol LP fee revenue and <strong>{seniorGainPct}%</strong> of
-                  LP PnL gains.
+                  {mh.vaultSeniorDesc}
                 </span>
               </div>
             </div>
@@ -1343,17 +1206,14 @@ export function HomeView({
         <section className="home-section" aria-label="Commit-Reveal and CoW Execution Lifecycle">
           <div className="home-section-head">
             <div>
-              <span className="stat-label">Trade Execution Architecture</span>
-              <h2>2-Phase Commit-Reveal + CoW Pipeline</h2>
+              <span className="stat-label">{mh.pipeEyebrow}</span>
+              <h2>{mh.pipeTitle}</h2>
             </div>
-            <span className="mono text-secondary" style={{ fontSize: 11 }}>
-              Click any phase to inspect on-chain enforcement
-            </span>
           </div>
 
           <div className="home-steps-wrap">
             <div className="home-steps-grid" role="tablist" aria-label="Execution phases">
-              {EXECUTION_STEPS.map((st, idx) => {
+              {mh.pipeSteps.map((st, idx) => {
                 const isActive = idx === activeStep;
                 return (
                   <button
@@ -1415,8 +1275,8 @@ export function HomeView({
         <section className="home-section" aria-label="Architecture Comparison">
           <div className="home-section-head">
             <div>
-              <span className="stat-label">Protocol Benchmark</span>
-              <h2>How AstroPerp v2 Compares</h2>
+              <span className="stat-label">{mh.compEyebrow}</span>
+              <h2>{mh.compTitle}</h2>
             </div>
           </div>
 
@@ -1425,16 +1285,16 @@ export function HomeView({
               <table className="data-table home-compare-table">
                 <thead>
                   <tr>
-                    <th>Capability</th>
+                    <th>{mh.compCap}</th>
                     <th className="home-compare-col" style={{ color: "var(--brand-tint)" }}>
                       AstroPerp Engine v2 (Onyx)
                     </th>
-                    <th>Single-Tx Oracle Perps</th>
-                    <th>Centralized-Sequencer Perps</th>
+                    <th>{mh.compLegacy}</th>
+                    <th>{mh.compCex}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {COMPARISON_ROWS.map((row) => (
+                  {mh.compRows.map((row) => (
                     <tr key={row.cap}>
                       <td style={{ fontWeight: 600 }}>{row.cap}</td>
                       <td className="home-compare-col">
@@ -1459,11 +1319,11 @@ export function HomeView({
             <div className="pane-bar">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Layers size={14} color="var(--brand-tint)" />
-                <strong>Modular Protocol Topology</strong>
+                <strong>{mh.topoTitle}</strong>
               </div>
-              <span className="mono text-muted" style={{ fontSize: 11 }}>
-                Deterministic + Stateless PoR
-              </span>
+              <button type="button" className="btn-ghost mono" style={{ fontSize: 11, padding: 0 }} onClick={() => onNavigate("docs")}>
+                {mh.topoCtaDocs}
+              </button>
             </div>
 
             <div className="card-panel-body">
@@ -1525,7 +1385,7 @@ export function HomeView({
             <div className="pane-bar">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Terminal size={14} color="var(--brand-tint)" />
-                <strong>Verified Onyx Realms ({network.chainId})</strong>
+                <strong>{mh.realmsTitle} ({network.chainId})</strong>
               </div>
               <span className="badge-soft badge-long">{isV2Engine ? "ENGINE V2 LIVE" : "ACTIVE"}</span>
             </div>
@@ -1586,11 +1446,11 @@ export function HomeView({
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, paddingTop: 4 }}>
                 <button className="btn" onClick={() => onNavigate("status")}>
                   <Radio size={13} />
-                  <span>Open Diagnostics</span>
+                  <span>{mh.realmsDiag}</span>
                 </button>
                 <button className="btn" disabled={busy} onClick={onOpenOnboarding}>
                   <Coins size={13} />
-                  <span>Setup &amp; Faucet Guide</span>
+                  <span>{mh.realmsSetup}</span>
                 </button>
               </div>
             </div>
@@ -1602,48 +1462,47 @@ export function HomeView({
           <SpotlightCard className="hv2-solv-strip" glowColor="rgba(16, 185, 129, 0.14)">
             <div className="hv2-solv-head">
               <div>
-                <span className="stat-label">Verifiable Solvency · ASTRO_POR_V1</span>
-                <h2 style={{ margin: "4px 0 6px" }}>On-Chain Backing &amp; Security Transparency</h2>
+                <span className="stat-label">{mh.solvEyebrow}</span>
+                <h2 style={{ margin: "4px 0 6px" }}>{mh.solvTitle}</h2>
                 <p className="text-secondary" style={{ margin: 0, fontSize: 12.5, maxWidth: 640 }}>
-                  Every Engine v2 liability — Senior sALP, Junior ALP, trader margins, and pending commits — is reconciled
-                  statelessly via <span className="mono">ExportSolvencyStatelessJSON</span>.
+                  {mh.solvDesc}
                 </p>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <span className="badge-soft" style={{ color: "var(--warn)", borderColor: "rgba(245, 158, 11, 0.35)", background: "rgba(245, 158, 11, 0.1)" }}>
-                  Testnet · Internal Review (Pre-Audit)
+                  {mh.solvBadgePreAudit}
                 </span>
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => onNavigate("solvency")}>
-                  <span>Inspect Proof of Solvency</span>
+                  <span>{mh.solvInspectBtn}</span>
                   <ArrowRight size={12} />
                 </button>
                 <button type="button" className="btn btn-sm" onClick={() => onOpenLegal("security")}>
-                  <span>Security &amp; Risks</span>
+                  <span>{mh.solvSecurityBtn}</span>
                 </button>
               </div>
             </div>
 
             <div className="hv2-solv-metrics">
               <div className="hv2-solv-cell">
-                <span className="stat-label">Backing Ratio</span>
+                <span className="stat-label">{mh.solvBackingLabel}</span>
                 <strong className="mono pos-long" style={{ fontSize: 20 }}>{backingDisplay}</strong>
               </div>
               <div className="hv2-solv-cell">
-                <span className="stat-label">Total Verified Assets</span>
+                <span className="stat-label">{mh.solvAssetsLabel}</span>
                 <strong className="mono">{solvency ? formatUsd8(solvency.total_assets_usd) : "—"}</strong>
               </div>
               <div className="hv2-solv-cell">
-                <span className="stat-label">Insurance Reserve</span>
+                <span className="stat-label">{mh.solvInsuranceLabel}</span>
                 <strong className="mono">{solvency ? formatUsd8(solvency.insurance_usd) : "—"}</strong>
               </div>
               <div className="hv2-solv-cell">
-                <span className="stat-label">Skew Loss Rebate Pool</span>
+                <span className="stat-label">{mh.solvRebateLabel}</span>
                 <strong className="mono" style={{ color: "var(--cyan)" }}>
                   {solvency ? formatUsd8(solvency.loss_rebate_usd ?? 0) : vaultState ? `${formatToken6(vaultState.loss_rebate_ausdc ?? 0)} aUSDC` : "—"}
                 </strong>
               </div>
               <div className="hv2-solv-cell">
-                <span className="stat-label">PoR Digest Tooling</span>
+                <span className="stat-label">{mh.solvDigestLabel}</span>
                 <button
                   type="button"
                   className="btn-ghost mono"
@@ -1668,58 +1527,30 @@ export function HomeView({
         <section className="home-section hv2-roadmap" aria-label="Protocol Roadmap">
           <div className="home-section-head">
             <div>
-              <span className="stat-label">Protocol Milestones</span>
-              <h2>AstroPerp Development Roadmap</h2>
+              <span className="stat-label">{mh.roadEyebrow}</span>
+              <h2>{mh.roadTitle}</h2>
             </div>
             <span className="mono text-muted" style={{ fontSize: 11 }}>
-              Onyx-1 Execution Timeline
+              {network.chainId}
             </span>
           </div>
 
           <div className="grid-4">
-            <div className="hv2-phase-card is-done">
-              <div className="hv2-phase-top">
-                <span className="mono stat-label">Phase 1</span>
-                <span className="badge-soft badge-long">DONE</span>
+            {mh.roadPhases.map((rp, idx) => (
+              <div
+                key={rp.phase}
+                className={`hv2-phase-card ${idx === 0 ? "is-done" : idx === 1 ? "is-live" : ""}`}
+              >
+                <div className="hv2-phase-top">
+                  <span className="mono stat-label">{rp.phase}</span>
+                  <span className={`badge-soft ${idx === 0 ? "badge-long" : idx === 1 ? "badge-cow" : ""}`}>
+                    {rp.badge}
+                  </span>
+                </div>
+                <strong>{rp.title}</strong>
+                <p className="text-secondary">{rp.desc}</p>
               </div>
-              <strong>Engine v1 &amp; AstroOracle</strong>
-              <p className="text-secondary">
-                Ed25519 M-of-N streaming proofs, 2-phase commit-reveal settlement, and dual aUSDC / native GNOT margin.
-              </p>
-            </div>
-
-            <div className="hv2-phase-card is-live">
-              <div className="hv2-phase-top">
-                <span className="mono stat-label">Phase 2</span>
-                <span className="badge-soft badge-cow">LIVE NOW</span>
-              </div>
-              <strong>Engine v2 on Onyx</strong>
-              <p className="text-secondary">
-                CoW batch netting, 3 synthetic Ratio Perps, $0-open PnL-Share, Skew Rebate Pool, Soft Liq, and Senior/Junior Vault.
-              </p>
-            </div>
-
-            <div className="hv2-phase-card">
-              <div className="hv2-phase-top">
-                <span className="mono stat-label">Phase 3</span>
-                <span className="badge-soft">NEXT</span>
-              </div>
-              <strong>Hardening &amp; SDK</strong>
-              <p className="text-secondary">
-                External security audit engagement, TypeScript trader/keeper SDK, funding analytics, and Onyx testnet campaign.
-              </p>
-            </div>
-
-            <div className="hv2-phase-card">
-              <div className="hv2-phase-top">
-                <span className="mono stat-label">Phase 4</span>
-                <span className="badge-soft">PLANNED</span>
-              </div>
-              <strong>Mainnet Readiness</strong>
-              <p className="text-secondary">
-                Gno.land mainnet deployment, permissionless market listing governance, and expanded cross-chain collateral.
-              </p>
-            </div>
+            ))}
           </div>
         </section>
 
@@ -1727,17 +1558,17 @@ export function HomeView({
         <section className="home-section hv2-faq" aria-label="Frequently Asked Questions">
           <div className="home-section-head">
             <div>
-              <span className="stat-label">Protocol FAQ</span>
-              <h2>Answers on Engine v2 Mechanics</h2>
+              <span className="stat-label">{mh.faqEyebrow}</span>
+              <h2>{mh.faqTitle}</h2>
             </div>
             <button type="button" className="btn-ghost" onClick={() => onNavigate("docs")}>
-              <span>Read Full Docs</span>
+              <span>{mh.faqDocsBtn}</span>
               <ArrowRight size={12} />
             </button>
           </div>
 
           <div className="hv2-faq-list">
-            {FAQ_ITEMS.map((item, idx) => {
+            {mh.faqItems.map((item, idx) => {
               const isOpen = openFaqIdx === idx;
               return (
                 <div key={item.q} className={`hv2-faq-item ${isOpen ? "is-open" : ""}`}>
@@ -1768,7 +1599,7 @@ export function HomeView({
                           onClick={onOpenOnboarding}
                         >
                           <Coins size={12} />
-                          <span>Open Testnet Onboarding &amp; Faucet Guide</span>
+                          <span>{mh.faqOnboardCta}</span>
                         </button>
                       )}
                     </div>
@@ -1782,39 +1613,39 @@ export function HomeView({
         {/* 11. Onboarding CTA Banner */}
         <section className="home-cta-banner" aria-label="Testnet Quickstart">
           <div className="home-cta-banner-copy">
-            <span className="stat-label">Testnet Onboarding</span>
-            <h2>Start Trading on Onyx in Three Steps</h2>
+            <span className="stat-label">{mh.ctaEyebrow}</span>
+            <h2>{mh.ctaTitle}</h2>
             <div className="home-onboard-steps mono">
               <span className={account ? "pos-long" : ""}>
-                {account ? <Check size={12} /> : <Lock size={12} />} 01 Connect Adena
+                {account ? <Check size={12} /> : <Lock size={12} />} {mh.ctaStep1}
               </span>
               <span>→</span>
               <span className={ugnotBalance >= 100_000 ? "pos-long" : ""}>
-                {ugnotBalance >= 100_000 ? <Check size={12} /> : null} 02 Fund GNOT Gas
+                {ugnotBalance >= 100_000 ? <Check size={12} /> : null} {mh.ctaStep2}
               </span>
               <span>→</span>
               <span className={ausdcBalance > 0 ? "pos-long" : ""}>
-                {ausdcBalance > 0 ? <Check size={12} /> : null} 03 Claim +10k aUSDC &amp; Trade
+                {ausdcBalance > 0 ? <Check size={12} /> : null} {mh.ctaStep3}
               </span>
             </div>
           </div>
 
           <div className="home-cta-row">
             <RippleButton variant="primary" className="home-cta" onClick={() => onLaunchTrade()}>
-              <span>Launch Terminal</span>
+              <span>{mh.ctaLaunch}</span>
               <ArrowRight size={14} />
             </RippleButton>
             <RippleButton variant="secondary" className="home-cta" onClick={onOpenOnboarding}>
               <Coins size={14} />
-              <span>Testnet Setup Guide</span>
+              <span>{mh.ctaSetup}</span>
             </RippleButton>
             {account ? (
               <button className="btn-ghost home-cta-ghost" disabled={busy} onClick={onClaimFaucet}>
-                <span>+10k aUSDC</span>
+                <span>{mh.ctaFaucet}</span>
               </button>
             ) : (
               <button className="btn-ghost home-cta-ghost" disabled={busy} onClick={onConnect}>
-                <span>Connect Adena</span>
+                <span>{mh.ctaConnect}</span>
               </button>
             )}
           </div>
@@ -1830,46 +1661,46 @@ export function HomeView({
                 <span className="brand-tag is-v2">v2</span>
               </div>
               <p className="text-secondary" style={{ margin: 0, fontSize: 12, lineHeight: 1.55 }}>
-                Deterministic perpetual futures on Gno.land with CoW batch auctions, synthetic Ratio Perps, $0-open
-                PnL-Share, Skew Loss Rebate Pool, and Two-Tranche ALP liquidity.
+                {mh.footerTagline}
               </p>
               <span className="mono text-muted" style={{ fontSize: 11 }}>
-                Onyx Testnet ({network.chainId}) · Non-monetary tokens · Pre-audit
+                {network.chainId} · {mh.footerDisclaimer}
               </span>
             </div>
 
             <div className="hv2-footer-col">
-              <h4>Product</h4>
-              <button type="button" onClick={() => onNavigate("home")}>Overview</button>
-              <button type="button" onClick={() => onNavigate("trade")}>Trade Terminal</button>
-              <button type="button" onClick={() => onNavigate("markets")}>Markets Explorer</button>
-              <button type="button" onClick={() => onNavigate("vault")}>ALP Vault</button>
-              <button type="button" onClick={() => onNavigate("portfolio")}>Portfolio</button>
-              <button type="button" onClick={() => onNavigate("rewards")}>Rewards &amp; Quests</button>
-              <button type="button" onClick={() => onNavigate("leaderboard")}>Leaderboard</button>
+              <h4>{mh.footerColProduct}</h4>
+              <button type="button" onClick={() => onNavigate("home")}>{m.nav.overview}</button>
+              <button type="button" onClick={() => onNavigate("trade")}>{m.nav.trade}</button>
+              <button type="button" onClick={() => onNavigate("markets")}>{m.nav.markets}</button>
+              <button type="button" onClick={() => onNavigate("vault")}>{m.nav.vault}</button>
+              <button type="button" onClick={() => onNavigate("portfolio")}>{m.nav.portfolio}</button>
+              <button type="button" onClick={() => onNavigate("guide")}>{m.nav.guide}</button>
+              <button type="button" onClick={() => onNavigate("rewards")}>{m.nav.moreItems.rewards.label}</button>
+              <button type="button" onClick={() => onNavigate("leaderboard")}>{m.nav.moreItems.leaderboard.label}</button>
             </div>
 
             <div className="hv2-footer-col">
-              <h4>Protocol</h4>
-              <button type="button" onClick={() => onNavigate("docs")}>Docs &amp; Fee Matrix</button>
-              <button type="button" onClick={() => onNavigate("solvency")}>Proof of Solvency</button>
-              <button type="button" onClick={() => onOpenLegal("terms")}>Terms of Use</button>
-              <button type="button" onClick={() => onOpenLegal("risk")}>Risk Disclosure</button>
-              <button type="button" onClick={() => onOpenLegal("security")}>Security &amp; Audit</button>
+              <h4>{mh.footerColProtocol}</h4>
+              <button type="button" onClick={() => onNavigate("docs")}>{m.nav.moreItems.docs.label}</button>
+              <button type="button" onClick={() => onNavigate("solvency")}>{m.nav.moreItems.solvency.label}</button>
+              <button type="button" onClick={() => onOpenLegal("terms")}>{mh.footerLegalTerms}</button>
+              <button type="button" onClick={() => onOpenLegal("risk")}>{mh.footerLegalRisk}</button>
+              <button type="button" onClick={() => onOpenLegal("security")}>{mh.footerLegalSecurity}</button>
             </div>
 
             <div className="hv2-footer-col">
-              <h4>Developers &amp; Network</h4>
-              <button type="button" onClick={() => onNavigate("status")}>Oracle &amp; RPC Status</button>
-              <button type="button" onClick={onOpenOnboarding}>Testnet Faucet Guide</button>
+              <h4>{mh.footerColDevs}</h4>
+              <button type="button" onClick={() => onNavigate("status")}>{m.nav.moreItems.status.label}</button>
+              <button type="button" onClick={onOpenOnboarding}>{mh.footerFaucetGuide}</button>
               {safeEngineGnowebUrl && (
                 <a href={safeEngineGnowebUrl} target="_blank" rel="noopener noreferrer">
-                  Engine v2 on gnoweb ↗
+                  Engine v2 gnoweb ↗
                 </a>
               )}
               {safeVaultGnowebUrl && (
                 <a href={safeVaultGnowebUrl} target="_blank" rel="noopener noreferrer">
-                  LP Vault on gnoweb ↗
+                  LP Vault gnoweb ↗
                 </a>
               )}
               {safeFaucetUrl && (
@@ -1881,8 +1712,8 @@ export function HomeView({
           </div>
 
           <div className="hv2-footer-bottom mono text-muted">
-            <span>AstroPerp Engine v2 · Powered by AstroOracle v2 (Ed25519 M-of-N)</span>
-            <span>Open-source Gno realms · Verify everything on-chain</span>
+            <span>{mh.footerBottomLeft}</span>
+            <span>{mh.footerBottomRight}</span>
           </div>
         </footer>
       </div>

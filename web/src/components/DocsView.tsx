@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
+import { useI18n } from "../lib/i18n";
 import { formatCompactUsd8, isRatioMarket } from "../lib/perpMath";
 import { safeHttpUrl } from "../lib/url";
 import type { EngineState, MarketInfo, NetworkConfig, VaultState } from "../types/perp";
@@ -56,9 +57,16 @@ export function DocsView({
   onOpenLegal,
   onNavigate,
 }: DocsViewProps) {
+  const { m } = useI18n();
+  const md = m.dapp.docs;
   const [section, setSection] = useState<DocSectionId>("overview");
   const [copiedId, setCopiedId] = useState("");
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const docSections = DOC_SECTIONS.map((s) => ({
+    id: s.id,
+    label: md.sections[s.id],
+  }));
 
   useEffect(() => {
     return () => {
@@ -150,10 +158,10 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
         <aside className="docs-toc" aria-label="Documentation sections">
           <div className="docs-toc-head">
             <BookOpen size={14} color="var(--brand-tint)" />
-            <strong>AstroPerp v2 Docs</strong>
+            <strong>{md.tocTitle}</strong>
           </div>
           <div className="docs-toc-list">
-            {DOC_SECTIONS.map((s) => (
+            {docSections.map((s) => (
               <button
                 key={s.id}
                 type="button"
@@ -164,10 +172,14 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
               </button>
             ))}
           </div>
-          <div className="docs-toc-foot">
+          <div className="docs-toc-foot" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <button type="button" className="btn btn-primary btn-sm" style={{ width: "100%" }} onClick={() => onLaunchTrade()}>
-              <span>Open Terminal</span>
+              <span>{md.openTerminal}</span>
               <ArrowRight size={12} />
+            </button>
+            <button type="button" className="btn btn-sm" style={{ width: "100%" }} onClick={() => onNavigate("guide")}>
+              <BookOpen size={12} />
+              <span>{md.openVisualGuide}</span>
             </button>
           </div>
         </aside>

@@ -1,5 +1,6 @@
 import { ArrowRight, Check, Gift, Repeat, ShieldCheck, Sparkles, Trophy, Wallet } from "lucide-react";
 import { useMemo } from "react";
+import { useI18n } from "../lib/i18n";
 import { formatCompactUsd8, formatToken6, formatUsd8, isRatioMarket } from "../lib/perpMath";
 import type { EngineState, MarketInfo, PositionInfo, TradeRecordInfo, VaultState } from "../types/perp";
 import { SpotlightCard } from "./animate-ui";
@@ -32,6 +33,8 @@ export function RewardsView({
   onLaunchTrade,
   onNavigate,
 }: RewardsViewProps) {
+  const { m } = useI18n();
+  const mr = m.dapp.rewards;
   const mktById = useMemo(() => new Map(markets.map((m) => [m.market_id, m])), [markets]);
 
   const userTrades = useMemo(
@@ -64,56 +67,24 @@ export function RewardsView({
   const hasRebate =
     positions.some((p) => Boolean(p.skew_rebate_eligible)) || userTrades.some((t) => (t.rebate_usd ?? 0) > 0);
 
-  const quests = [
-    {
-      id: "connect",
-      title: "1. Connect Adena Wallet",
-      desc: "Authorize Onyx testnet session for non-custodial signing.",
-      done: Boolean(account),
-      ctaLabel: account ? "Connected" : "Connect Adena",
-      onAction: account ? undefined : onConnect,
-    },
-    {
-      id: "faucet",
-      title: "2. Fund / Claim Testnet aUSDC",
-      desc: "Hold free Onyx testnet aUSDC collateral or open margin.",
-      done: hasFunded,
-      ctaLabel: "Setup Guide",
-      onAction: onOpenOnboarding,
-    },
-    {
-      id: "vault",
-      title: "3. Provide Two-Tranche Liquidity",
-      desc: "Mint Senior sALP or Junior ALP shares in the LP Vault.",
-      done: hasLp,
-      ctaLabel: "Open Vault",
-      onAction: () => onNavigate("vault"),
-    },
-    {
-      id: "pnl",
-      title: "4. Open a $0-Fee PnL-Share Trade",
-      desc: "Commit a position using Zero-Upfront PnL-Share mode.",
-      done: hasPnlShare,
-      ctaLabel: "Trade PnL-Share",
-      onAction: () => onLaunchTrade("BTC-USD"),
-    },
-    {
-      id: "ratio",
-      title: "5. Trade a Synthetic Ratio Perp",
-      desc: "Execute ETH-BTC, GNOT-ATOM, or BTC-GNOT relative strength.",
-      done: hasRatio,
-      ctaLabel: "Trade ETH-BTC",
-      onAction: () => onLaunchTrade("ETH-BTC"),
-    },
-    {
-      id: "rebate",
-      title: "6. Capture a Counter-Skew Rebate",
-      desc: "Take the uncrowded side to collect +2 bps aUSDC maker rebate.",
-      done: hasRebate,
-      ctaLabel: "Find Skew Edge",
-      onAction: () => onNavigate("markets"),
-    },
-  ];
+  const questStatusMap: Record<string, { done: boolean; onAction?: () => void }> = {
+    connect: { done: Boolean(account), onAction: account ? undefined : onConnect },
+    faucet: { done: hasFunded, onAction: onOpenOnboarding },
+    vault: { done: hasLp, onAction: () => onNavigate("vault") },
+    pnl: { done: hasPnlShare, onAction: () => onLaunchTrade("BTC-USD") },
+    ratio: { done: hasRatio, onAction: () => onLaunchTrade("ETH-BTC") },
+    rebate: { done: hasRebate, onAction: () => onNavigate("markets") },
+  };
+
+  const quests = mr.quests.map((q) => {
+    const st = questStatusMap[q.id] ?? { done: false };
+    return {
+      ...q,
+      done: st.done,
+      ctaLabel: st.done ? q.ctaDone : q.ctaPending,
+      onAction: st.onAction,
+    };
+  });
 
   const completedCount = quests.filter((q) => q.done).length;
   const progressPct = (completedCount / quests.length) * 100;
@@ -123,56 +94,55 @@ export function RewardsView({
       <SpotlightCard className="vault-hero-banner" glowColor="rgba(34, 211, 238, 0.16)">
         <div className="vault-hero-copy">
           <span className="stat-label" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <Gift size={12} color="var(--cyan)" /> Transparent On-Chain Incentives
+            <Gift size={12} color="var(--cyan)" /> {mr.eyebrow}
           </span>
-          <h2>Rebates, CoW Netting &amp; Onyx Checklist</h2>
+          <h2>{mr.title}</h2>
           <p className="text-secondary" style={{ margin: 0, maxWidth: 660, fontSize: 12.5 }}>
-            Real <span className="mono">aUSDC</span> fee waivers, CoW batch discounts, and counter-skew maker rebates paid
-            directly by Engine v2 on-chain — zero opaque points formulas.
+            {mr.desc}
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => onNavigate("leaderboard")}>
           <Trophy size={13} />
-          <span>View Leaderboard</span>
+          <span>{mr.viewLeaderboard}</span>
           <ArrowRight size={13} />
         </button>
       </SpotlightCard>
 
       <div className="grid-4">
         <div className="kpi-tile">
-          <span className="stat-label">Skew Loss Rebate Pool</span>
+          <span className="stat-label">{mr.poolLabel}</span>
           <span className="kpi-val" style={{ color: "var(--cyan)" }}>
             {vaultState?.loss_rebate_ausdc !== undefined
               ? `${formatToken6(vaultState.loss_rebate_ausdc)} aUSDC`
               : "—"}
           </span>
           <span className="kpi-sub">
-            Funded by {((vaultState?.loss_rebate_share_bps ?? 1000) / 100).toFixed(0)}% protocol fees + 20% funding
+            {((vaultState?.loss_rebate_share_bps ?? 1000) / 100).toFixed(0)}% fees + 20% funding
           </span>
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">Total Waivers &amp; Rebates Paid</span>
+          <span className="stat-label">{mr.waiversPaidLabel}</span>
           <span className="kpi-val pos-long">{formatUsd8(totalWaiversAndRebatesUsd8)}</span>
           <span className="kpi-sub">
-            Waived {formatUsd8(engineState?.total_skew_fee_waived_usd ?? 0)} · Loss {formatUsd8(engineState?.total_loss_rebates_usd ?? 0)}
+            {formatUsd8(engineState?.total_skew_fee_waived_usd ?? 0)} · {formatUsd8(engineState?.total_loss_rebates_usd ?? 0)}
           </span>
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">CoW Volume Matched</span>
+          <span className="stat-label">{mr.cowVolLabel}</span>
           <span className="kpi-val" style={{ color: "var(--brand-tint)" }}>
             {engineState?.total_cow_matched_usd !== undefined
               ? formatCompactUsd8(engineState.total_cow_matched_usd)
               : "—"}
           </span>
-          <span className="kpi-sub">{engineState?.total_cow_batches ?? 0} peer-to-peer clearing batches</span>
+          <span className="kpi-sub">{engineState?.total_cow_batches ?? 0} batches</span>
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">CoW Fees Saved</span>
+          <span className="stat-label">{mr.cowSavedLabel}</span>
           <span className="kpi-val">{formatUsd8(engineState?.total_cow_fee_saved_usd ?? 0)}</span>
-          <span className="kpi-sub">-50% taker fee savings on matched opposite flow</span>
+          <span className="kpi-sub">-50% CoW</span>
         </div>
       </div>
 
@@ -181,10 +151,10 @@ export function RewardsView({
         <div className="pane-bar">
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Sparkles size={13} color="var(--cyan)" />
-            <strong style={{ fontSize: 12 }}>On-Chain Onyx Testnet Feature Checklist</strong>
+            <strong style={{ fontSize: 12 }}>{mr.checklistTitle}</strong>
           </div>
           <span className="mono pos-long" style={{ fontSize: 11 }}>
-            {completedCount} / {quests.length} completed
+            {completedCount} / {quests.length} {mr.completedSuffix}
           </span>
         </div>
         <div className="card-panel-body" style={{ gap: 12 }}>
@@ -200,10 +170,10 @@ export function RewardsView({
                   <span className={`badge-soft ${q.done ? "badge-long" : ""}`}>
                     {q.done ? (
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                        <Check size={10} /> DONE
+                        <Check size={10} /> {mr.doneBadge}
                       </span>
                     ) : (
-                      "PENDING"
+                      mr.pendingBadge
                     )}
                   </span>
                 </div>
@@ -213,7 +183,7 @@ export function RewardsView({
                 <div style={{ marginTop: "auto", paddingTop: 4 }}>
                   {!account && q.id !== "faucet" && q.id !== "connect" ? (
                     <button type="button" className="btn-ghost" onClick={onConnect}>
-                      <Wallet size={11} style={{ marginRight: 4 }} /> Connect Adena first
+                      <Wallet size={11} style={{ marginRight: 4 }} /> {mr.connectFirst}
                     </button>
                   ) : (
                     <button
@@ -230,10 +200,6 @@ export function RewardsView({
               </div>
             ))}
           </div>
-
-          <div className="text-muted" style={{ fontSize: 11 }}>
-            Verification reads live wallet balances, open positions, LP vault shares, and loaded recent settlements.
-          </div>
         </div>
       </div>
 
@@ -242,9 +208,9 @@ export function RewardsView({
         <div className="card-panel">
           <div className="pane-bar">
             <strong style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}>
-              <Repeat size={13} color="var(--brand-tint)" /> Recent CoW Batch Matches
+              <Repeat size={13} color="var(--brand-tint)" /> {mr.recentCowTitle}
             </strong>
-            <span className="v2-pill cow">Live Settled Flow</span>
+            <span className="v2-pill cow">CoW</span>
           </div>
           <div className="table-wrap">
             <table className="data-table">
@@ -286,7 +252,7 @@ export function RewardsView({
         <div className="card-panel">
           <div className="pane-bar">
             <strong style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}>
-              <ShieldCheck size={13} color="var(--cyan)" /> Recent Skew Rebate Payouts
+              <ShieldCheck size={13} color="var(--cyan)" /> {mr.recentRebatesTitle}
             </strong>
             <span className="v2-pill rebate">10% Fees · 20% Funding</span>
           </div>

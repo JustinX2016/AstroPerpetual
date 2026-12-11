@@ -1,5 +1,6 @@
 import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
+import { useI18n } from "../lib/i18n";
 import {
   formatCompactUsd8,
   formatMarketPrice,
@@ -26,6 +27,8 @@ export function MarketDepthPanel({
   recentTrades,
   onPickNotional,
 }: MarketDepthPanelProps) {
+  const { m } = useI18n();
+  const mt = m.dapp.trade;
   const [paneTab, setPaneTab] = useState<"depth" | "tape">("depth");
   const [tapeMode, setTapeMode] = useState<"ticks" | "trades">("ticks");
   const reduced = useReducedMotion();
@@ -92,7 +95,7 @@ export function MarketDepthPanel({
                 transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34 }}
               />
             )}
-            <span className="animated-tab-label">Depth</span>
+            <span className="animated-tab-label">{mt.depthTab}</span>
           </button>
           <button
             className={`u-tab has-glider ${paneTab === "tape" ? "active" : ""}`}
@@ -105,7 +108,7 @@ export function MarketDepthPanel({
                 transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34 }}
               />
             )}
-            <span className="animated-tab-label">Tape</span>
+            <span className="animated-tab-label">{mt.tapeTab}</span>
           </button>
         </div>
 
@@ -200,7 +203,7 @@ export function MarketDepthPanel({
           <div className="depth-oi-footer">
             <div className="field-label" style={{ fontSize: 10 }}>
               <span className="pos-long">L {longPct}%</span>
-              <span className="text-muted">OI Pressure</span>
+              <span className="text-muted">{mt.oiPressure}</span>
               <span className="pos-short">S {shortPct}%</span>
             </div>
             <div className="oi-mini-bar" style={{ width: "100%", height: 4 }}>

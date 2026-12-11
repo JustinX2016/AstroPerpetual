@@ -1,5 +1,6 @@
 import { ArrowRight, Coins, Download, Layers, Share2, ShieldCheck, Vault, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useI18n } from "../lib/i18n";
 import {
   computePositionPnLUSD8,
   computeTrancheEquitiesUsd,
@@ -75,6 +76,8 @@ export function PortfolioView({
   onNavigateVault,
   onSharePnl,
 }: PortfolioViewProps) {
+  const { m } = useI18n();
+  const mp = m.dapp.portfolio;
   const [subTab, setSubTab] = useState<PortSubTab>("positions");
 
   const mktById = useMemo(() => new Map(markets.map((m) => [m.market_id, m])), [markets]);
@@ -211,19 +214,18 @@ export function PortfolioView({
             <span className="dapp-empty-icon">
               <Wallet size={17} />
             </span>
-            <h2 style={{ margin: "4px 0 0", fontSize: 18 }}>Connect Adena Wallet to View Portfolio</h2>
+            <h2 style={{ margin: "4px 0 0", fontSize: 18 }}>{mp.connectTitle}</h2>
             <p className="text-secondary" style={{ margin: 0, maxWidth: 520, fontSize: 13 }}>
-              Track live wallet balances, isolated perpetual margin &amp; unrealized PnL, Two-Tranche Senior/Junior vault
-              equity, realized CoW fee savings, and downloadable trade CSV history on {network.label}.
+              {mp.connectDesc} ({network.label})
             </p>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center", marginTop: 6 }}>
               <button type="button" className="btn btn-primary" onClick={onConnect}>
                 <Wallet size={13} />
-                <span>Connect Adena Wallet</span>
+                <span>{mp.connectBtn}</span>
               </button>
               <button type="button" className="btn" onClick={onOpenOnboarding}>
                 <Coins size={13} />
-                <span>Testnet Setup Guide</span>
+                <span>{mp.setupBtn}</span>
               </button>
             </div>
           </div>
@@ -261,10 +263,10 @@ export function PortfolioView({
   const allocDenom = Math.max(1, allocSegments.reduce((s, seg) => s + seg.val, 0));
 
   const subTabs: AnimatedTabItem<PortSubTab>[] = [
-    { id: "positions", label: "Positions", badge: positions.length },
-    { id: "orders", label: "Pending Orders", badge: userOrders.length },
-    { id: "lp", label: "Vault LP", badge: (userAlp > 0 ? 1 : 0) + (userSalp > 0 ? 1 : 0) },
-    { id: "history", label: "Trade History", badge: userTrades.length },
+    { id: "positions", label: mp.tabPositions, badge: positions.length },
+    { id: "orders", label: mp.tabOrders, badge: userOrders.length },
+    { id: "lp", label: mp.tabLp, badge: (userAlp > 0 ? 1 : 0) + (userSalp > 0 ? 1 : 0) },
+    { id: "history", label: mp.tabHistory, badge: userTrades.length },
   ];
 
   // Sparkline SVG coordinates
@@ -287,26 +289,26 @@ export function PortfolioView({
     <div className="page-container">
       <div className="grid-4">
         <div className="kpi-tile">
-          <span className="stat-label">Total Account Equity</span>
+          <span className="stat-label">{mp.totalEquity}</span>
           <span className="kpi-val">{formatUsd8(totalEquityUsd8)}</span>
           <span className="kpi-sub mono">
-            Wallet {formatToken6(ausdcBalance)} aUSDC · {formatToken6(ugnotBalance)} GNOT
+            {formatToken6(ausdcBalance)} aUSDC · {formatToken6(ugnotBalance)} GNOT
           </span>
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">Perp Margin &amp; uPnL</span>
+          <span className="stat-label">{mp.perpMarginUpnl}</span>
           <span className={`kpi-val ${perpUpnlUsd8 >= 0 ? "pos-long" : "pos-short"}`}>
             {perpUpnlUsd8 >= 0 ? "+" : ""}
             {formatUsd8(perpUpnlUsd8)}
           </span>
           <span className="kpi-sub">
-            Locked margin <span className="mono">{formatUsd8(perpLockedUsd8)}</span> across {positions.length} pos
+            <span className="mono">{formatUsd8(perpLockedUsd8)}</span> ({positions.length})
           </span>
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">LP Vault Holdings</span>
+          <span className="stat-label">{mp.lpHoldings}</span>
           <span className="kpi-val">{formatUsd8(lpTotalUsd8)}</span>
           <span className="kpi-sub mono">
             {formatToken6(userAlp)} ALP · {formatToken6(userSalp)} sALP
@@ -314,12 +316,12 @@ export function PortfolioView({
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">v2 Rebates &amp; CoW Saved</span>
+          <span className="stat-label">{mp.savingsLabel}</span>
           <span className="kpi-val" style={{ color: "var(--cyan)" }}>
             {formatUsd8(totalSavingsUsd8)}
           </span>
           <span className="kpi-sub">
-            Rebates {formatUsd8(totalRebatesUsd8)} · CoW est. {formatUsd8(estCowSavedUsd8)}
+            {formatUsd8(totalRebatesUsd8)} · CoW {formatUsd8(estCowSavedUsd8)}
           </span>
         </div>
       </div>
@@ -327,7 +329,7 @@ export function PortfolioView({
       <div className="grid-2">
         <div className="card-panel">
           <div className="pane-bar">
-            <strong style={{ fontSize: 12 }}>Capital Allocation Breakdown</strong>
+            <strong style={{ fontSize: 12 }}>{mp.allocTitle}</strong>
             <span className="mono text-muted" style={{ fontSize: 11 }}>
               {account.slice(0, 8)}...{account.slice(-5)}
             </span>
@@ -361,9 +363,9 @@ export function PortfolioView({
 
         <div className="card-panel">
           <div className="pane-bar">
-            <strong style={{ fontSize: 12 }}>Cumulative Realized PnL</strong>
+            <strong style={{ fontSize: 12 }}>{mp.curveTitle}</strong>
             <span className={`mono ${lastPnlUsd8 >= 0 ? "pos-long" : "pos-short"}`} style={{ fontSize: 11 }}>
-              {pnlSeries.length > 0 ? `${lastPnlUsd8 >= 0 ? "+" : ""}${formatUsd8(lastPnlUsd8)}` : "No settled PnL"}
+              {pnlSeries.length > 0 ? `${lastPnlUsd8 >= 0 ? "+" : ""}${formatUsd8(lastPnlUsd8)}` : "—"}
             </span>
           </div>
           <div className="card-panel-body">
@@ -406,11 +408,11 @@ export function PortfolioView({
             {subTab === "history" && userTrades.length > 0 && (
               <button type="button" className="btn btn-sm" onClick={handleExportCsv}>
                 <Download size={12} />
-                <span>Export CSV</span>
+                <span>{mp.exportCsv}</span>
               </button>
             )}
             <button type="button" className="btn btn-primary btn-sm" onClick={() => onLaunchTrade()}>
-              <span>Open Terminal</span>
+              <span>{mp.openTerminal}</span>
               <ArrowRight size={12} />
             </button>
           </div>
@@ -435,7 +437,7 @@ export function PortfolioView({
                 {positions.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="empty-cell">
-                      No open isolated perpetual positions for this wallet.
+                      {mp.noPositions}
                     </td>
                   </tr>
                 ) : (
@@ -536,7 +538,7 @@ export function PortfolioView({
                               <Share2 size={11} />
                             </button>
                             <button type="button" className="btn-ghost" onClick={() => onLaunchTrade(p.market_id)}>
-                              Manage
+                              {mp.manageBtn}
                             </button>
                           </div>
                         </td>
@@ -564,7 +566,7 @@ export function PortfolioView({
                 {userOrders.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="empty-cell">
-                      No active pending commits for this wallet.
+                      {mp.noOrders}
                     </td>
                   </tr>
                 ) : (
@@ -612,7 +614,7 @@ export function PortfolioView({
                   </td>
                   <td style={{ textAlign: "right" }}>
                     <button type="button" className="btn-ghost" onClick={onNavigateVault}>
-                      Manage Vault
+                      {mp.manageBtn} ALP
                     </button>
                   </td>
                 </tr>
@@ -631,7 +633,7 @@ export function PortfolioView({
                     <td style={{ textAlign: "right" }}>
                       <button type="button" className="btn-ghost" onClick={onNavigateVault}>
                         <Vault size={11} style={{ marginRight: 4 }} />
-                        Manage sALP
+                        {mp.manageBtn} sALP
                       </button>
                     </td>
                   </tr>
@@ -657,7 +659,7 @@ export function PortfolioView({
                 {userTrades.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="empty-cell">
-                      No settled trades recorded for this wallet yet.
+                      {mp.noTrades}
                     </td>
                   </tr>
                 ) : (

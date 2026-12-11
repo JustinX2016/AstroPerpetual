@@ -3,6 +3,7 @@ import { Check, Copy, Settings2, Sparkles, Terminal, TrendingDown, TrendingUp, Z
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildGnokeyCallCommand, executeContractMessagesViaAdena } from "../lib/adena";
 import { copyToClipboard } from "../lib/clipboard";
+import { useI18n } from "../lib/i18n";
 import {
   ceilDiv,
   computeFlashTargets,
@@ -94,6 +95,8 @@ export function OrderTicket({
   onFlashPresetSaved,
   onFlashPreviewChange,
 }: OrderTicketProps) {
+  const { m } = useI18n();
+  const mt = m.dapp.trade;
   const [ticketMode, setTicketMode] = useState<TicketMode>("pro");
   const [side, setSide] = useState<Side>("LONG");
   const [orderType, setOrderType] = useState<OrderType>("MARKET");
@@ -549,12 +552,12 @@ export function OrderTicket({
     return (
       <div className="field-group" style={{ gap: 4 }}>
         <div className="field-label">
-          <span>Fee Model</span>
+          <span>{mt.feeModelLabel}</span>
           <span className="mono text-muted" style={{ fontSize: 10 }}>
             {hint}
           </span>
         </div>
-        <div className="v2-fee-toggle" role="group" aria-label="Fee model selector">
+        <div className="v2-fee-toggle" role="group" aria-label={mt.feeModelLabel}>
           <button
             type="button"
             disabled={flatLocked}
@@ -562,7 +565,7 @@ export function OrderTicket({
             className={`v2-fee-btn ${effectiveFeeMode === "FLAT" ? "active" : ""}`}
             onClick={() => setFeeMode("FLAT")}
           >
-            <strong>Flat</strong>
+            <strong>{mt.flatLabel}</strong>
             <span>{market?.taker_fee_bps ?? 6} bps</span>
           </button>
           <button
@@ -579,10 +582,10 @@ export function OrderTicket({
             onClick={() => setFeeMode("PNL_SHARE")}
           >
             <strong>
-              PnL-Share
-              {pnlShareEnabled && <em className="v2-free-tag">$0 OPEN</em>}
+              {mt.pnlShareLabel}
+              {pnlShareEnabled && <em className="v2-free-tag">{mt.freeOpenTag}</em>}
             </strong>
-            <span>$0 open · {sharePct}% win</span>
+            <span>$0 · {sharePct}%</span>
           </button>
         </div>
       </div>
@@ -1141,7 +1144,7 @@ export function OrderTicket({
           {!reduceOnly && (
             <div className="field-group">
               <div className="field-label">
-                <span>Leverage</span>
+                <span>{mt.leverageLabel}</span>
                 <span className="mono" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
                   {effectiveLev}x <span className="text-muted">/ {maxLev}x</span>
                 </span>
@@ -1156,7 +1159,7 @@ export function OrderTicket({
                 style={{
                   background: `linear-gradient(to right, var(--accent) ${sliderPct}%, var(--border) ${sliderPct}%)`,
                 }}
-                aria-label="Leverage"
+                aria-label={mt.leverageLabel}
               />
               <div style={{ display: "flex", justifyContent: "space-between", gap: 4 }}>
                 {visibleStops.map((stop) => (
@@ -1183,7 +1186,7 @@ export function OrderTicket({
               cursor: "pointer",
             }}
           >
-            <span>Reduce-Only</span>
+            <span>{mt.reduceOnlyLabel}</span>
             <input
               type="checkbox"
               checked={reduceOnly}
@@ -1287,7 +1290,7 @@ export function OrderTicket({
 
           {!account ? (
             <RippleButton variant="primary" style={{ height: 40, width: "100%" }} onClick={onConnect}>
-              Connect Adena Wallet
+              {mt.connectToTrade}
             </RippleButton>
           ) : (
             <RippleButton
@@ -1297,8 +1300,8 @@ export function OrderTicket({
               onClick={submitOrder}
             >
               {busy
-                ? "Signing in Adena..."
-                : `${reduceOnly ? "Reduce" : side} ${market?.market_id ?? ""} (${orderType})`}
+                ? "..."
+                : `${reduceOnly ? mt.reduceOnlyLabel : side === "LONG" ? mt.placeLong : mt.placeShort} ${market?.market_id ?? ""} (${orderType})`}
             </RippleButton>
           )}
         </>

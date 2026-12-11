@@ -1,6 +1,7 @@
 import { Check, ShieldCheck, Vault } from "lucide-react";
 import { useState } from "react";
 import { executeContractMessagesViaAdena } from "../lib/adena";
+import { useI18n } from "../lib/i18n";
 import {
   ceilDiv,
   computeTrancheEquitiesUsd,
@@ -46,6 +47,8 @@ export function VaultView({
   onActionDone,
   onError,
 }: VaultViewProps) {
+  const { m } = useI18n();
+  const mv = m.dapp.vault;
   const [selectedTranche, setSelectedTranche] = useState<VaultTranche>("JUNIOR");
   const [depositAmt, setDepositAmt] = useState("1000");
   const [withdrawShares, setWithdrawShares] = useState("500");
@@ -300,31 +303,30 @@ export function VaultView({
         <div className="vault-hero-copy">
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <Vault size={15} color="var(--brand-tint)" />
-            <strong style={{ fontSize: 14 }}>AstroPerp Two-Tranche Liquidity Architecture</strong>
+            <strong style={{ fontSize: 14 }}>{mv.title}</strong>
             <span className={`v2-pill ${trancheEnabled ? "v2" : "v1"}`}>
-              {trancheEnabled ? "Engine v2 Live" : "v1 Preview"}
+              {trancheEnabled ? mv.eyebrow : "v1"}
             </span>
           </div>
           <span className="text-secondary" style={{ fontSize: 12 }}>
-            Choose protected senior yield (<strong>sALP</strong>) backed by a {minJuniorPct.toFixed(0)}%+ first-loss
-            Junior buffer (<strong>ALP</strong>), paired with an automated Skew Loss Rebate Reserve.
+            {mv.desc}
           </span>
         </div>
 
         <div className="vault-hero-pills mono">
           <span className="v2-pill cow">
             <ShieldCheck size={11} />
-            Backing {solvency ? `${(solvency.backing_ratio_bps / 100).toFixed(2)}%` : "—"}
+            {mv.solvencyLabel} {solvency ? `${(solvency.backing_ratio_bps / 100).toFixed(2)}%` : "—"}
           </span>
           <span className="v2-pill rebate">
-            Rebate Pool {vault ? formatToken6(vault.loss_rebate_ausdc ?? 0, 0) : "0"} aUSDC
+            {m.home.kpiRebateTitle} {vault ? formatToken6(vault.loss_rebate_ausdc ?? 0, 0) : "0"} aUSDC
           </span>
         </div>
       </div>
 
       <div className="grid-4">
         <div className="kpi-tile">
-          <span className="stat-label">LP Pool TVL (aUSDC)</span>
+          <span className="stat-label">{mv.tvlLabel}</span>
           <span className="kpi-val">{vault ? `${formatToken6(vault.lp_pool_ausdc)} aUSDC` : "—"}</span>
           <span className="kpi-sub">
             ALP: <span className="mono">{vault ? formatToken6(vault.alp_total_supply) : "—"}</span>
@@ -338,32 +340,32 @@ export function VaultView({
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">{activeShareSymbol} Share Price</span>
+          <span className="stat-label">{activeShareSymbol} · {mv.sharePriceLabel}</span>
           <span className="kpi-val">${activeShareNav.toFixed(4)}</span>
           <span className="kpi-sub">
-            Your {activeShareSymbol}: <span className="mono">{vault ? formatToken6(userActiveBalance) : "0.00"}</span>
+            {activeShareSymbol}: <span className="mono">{vault ? formatToken6(userActiveBalance) : "0.00"}</span>
           </span>
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">Pool Utilization (Cap {maxUtilPct}%)</span>
+          <span className="stat-label">{mv.utilizationLabel} (Cap {maxUtilPct}%)</span>
           <span className="kpi-val">{utilPct.toFixed(2)}%</span>
           <div className="gauge-track">
             <div className="gauge-fill" style={{ width: `${utilPct}%` }} />
             <div className="gauge-cap-mark" style={{ left: `${maxUtilPct}%` }} title={`Cap ${maxUtilPct}%`} />
           </div>
           <span className="kpi-sub">
-            OI Reserved: <span className="mono">{formatUsd8(totalReservedUSD)}</span>
+            OI: <span className="mono">{formatUsd8(totalReservedUSD)}</span>
           </span>
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">Solvency & Insurance</span>
+          <span className="stat-label">{mv.solvencyLabel}</span>
           <span className="kpi-val pos-long">
             {solvency ? `${(solvency.backing_ratio_bps / 100).toFixed(2)}%` : "—"}
           </span>
           <span className="kpi-sub">
-            Insurance: <span className="mono">{vault ? formatToken6(vault.insurance_ausdc) : "—"}</span>
+            Ins: <span className="mono">{vault ? formatToken6(vault.insurance_ausdc) : "—"}</span>
             {" · Rebate: "}
             <span className="mono">{vault ? formatToken6(vault.loss_rebate_ausdc ?? 0) : "0.00"}</span>
           </span>
@@ -373,7 +375,7 @@ export function VaultView({
       <div className="card-panel">
         <div className="pane-bar">
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <strong style={{ fontSize: 12 }}>Two-Tranche Liquidity Vault (ALP-Junior & ALP-Senior)</strong>
+            <strong style={{ fontSize: 12 }}>{mv.selectTrancheTitle}</strong>
             <span className={`v2-pill ${trancheEnabled ? "v2" : "v1"}`}>
               {trancheEnabled ? "Engine v2 Live" : "v1 Preview · Single-Tranche Pool"}
             </span>
@@ -499,7 +501,7 @@ export function VaultView({
       <div className="grid-3">
         <div className="card-panel">
           <div className="pane-bar">
-            <strong style={{ fontSize: 12 }}>Deposit aUSDC → Mint {activeShareSymbol}</strong>
+            <strong style={{ fontSize: 12 }}>{mv.depositTitlePrefix} → {activeShareSymbol}</strong>
             <span className="mono text-muted" style={{ fontSize: 11 }}>
               {selectedTranche} · Fee {lpFeeBps / 100}%
             </span>
@@ -540,14 +542,14 @@ export function VaultView({
               disabled={busy || seniorDisabledV1 || depositCushionBreach}
               onClick={depositLP}
             >
-              {seniorDisabledV1 ? "Deploy Engine v2 to mint sALP" : `Approve & Mint ${activeShareSymbol}`}
+              {seniorDisabledV1 ? "Engine v2 required" : `${mv.approveMintBtnPrefix} ${activeShareSymbol}`}
             </button>
           </div>
         </div>
 
         <div className="card-panel">
           <div className="pane-bar">
-            <strong style={{ fontSize: 12 }}>Burn {activeShareSymbol} → Withdraw aUSDC</strong>
+            <strong style={{ fontSize: 12 }}>{mv.withdrawTitlePrefix} ({activeShareSymbol})</strong>
             <span className="mono" style={{ fontSize: 11, color: cooldownRemain > 0 ? "var(--warn)" : "var(--text-muted)" }}>
               {cooldownRemain > 0
                 ? `Lock ${Math.ceil(cooldownRemain / 60)}m`
@@ -590,14 +592,14 @@ export function VaultView({
               disabled={busy || seniorDisabledV1 || withdrawCushionBreach}
               onClick={withdrawLP}
             >
-              {seniorDisabledV1 ? "Deploy Engine v2 to redeem sALP" : `Redeem ${activeShareSymbol}`}
+              {seniorDisabledV1 ? "Engine v2 required" : `${mv.redeemBtnPrefix} ${activeShareSymbol}`}
             </button>
           </div>
         </div>
 
         <div className="card-panel">
           <div className="pane-bar">
-            <strong style={{ fontSize: 12 }}>Treasury GNOT Rebalance</strong>
+            <strong style={{ fontSize: 12 }}>{mv.rebalanceTitle}</strong>
             <span className="badge-soft badge-long">{(vault?.rebalance_discount_bps ?? 50) / 100}% Discount</span>
           </div>
           <div className="card-panel-body">
@@ -614,7 +616,7 @@ export function VaultView({
               </div>
             </div>
             <button className="btn" style={{ height: 36, width: "100%" }} disabled={busy} onClick={buyTreasuryUgnot}>
-              Swap aUSDC for Treasury GNOT
+              {mv.swapGnotBtn}
             </button>
           </div>
         </div>

@@ -1,5 +1,6 @@
 import { ArrowDownUp, ArrowRight, ChevronDown, Search, Sparkles } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
+import { useI18n } from "../lib/i18n";
 import {
   deriveMarketTick,
   deriveMarketTickHistory,
@@ -39,6 +40,8 @@ export function MarketsView({
   tickHistoryByFeed,
   onLaunchTrade,
 }: MarketsViewProps) {
+  const { m } = useI18n();
+  const mk = m.dapp.markets;
   const [filter, setFilter] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortCol>("oi");
@@ -133,24 +136,24 @@ export function MarketsView({
   }
 
   const tabs: AnimatedTabItem<KindFilter>[] = [
-    { id: "all", label: `All (${markets.length})` },
-    { id: "usd", label: `USD (${stats.usdCount})` },
-    { id: "ratio", label: `Ratio (${stats.ratioCount})` },
+    { id: "all", label: `${m.home.stageAll} (${markets.length})` },
+    { id: "usd", label: `${m.home.stageUsd} (${stats.usdCount})` },
+    { id: "ratio", label: `${m.home.stageRatio} (${stats.ratioCount})` },
   ];
 
   return (
     <div className="page-container">
       <div className="grid-4">
         <div className="kpi-tile">
-          <span className="stat-label">Active Markets</span>
+          <span className="stat-label">{mk.activeMarkets}</span>
           <span className="kpi-val">{markets.length}</span>
           <span className="kpi-sub">
-            {stats.usdCount} USD · {stats.ratioCount} Synthetic Ratio
+            {stats.usdCount} {m.home.stageUsd} · {stats.ratioCount} {m.home.stageRatio}
           </span>
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">Total Open Interest</span>
+          <span className="stat-label">{mk.totalOi}</span>
           <span className="kpi-val">{formatCompactUsd8(stats.totalOi)}</span>
           <span className="kpi-sub mono">
             L {formatCompactUsd8(stats.totalLong)} · S {formatCompactUsd8(stats.totalShort)}
@@ -158,23 +161,23 @@ export function MarketsView({
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">Cumulative CoW Matched</span>
+          <span className="stat-label">{mk.cowMatched}</span>
           <span className="kpi-val" style={{ color: "var(--brand-tint)" }}>
             {engineState?.total_cow_matched_usd !== undefined
               ? formatCompactUsd8(engineState.total_cow_matched_usd)
               : "—"}
           </span>
           <span className="kpi-sub">
-            Saved {engineState?.total_cow_fee_saved_usd !== undefined ? formatCompactUsd8(engineState.total_cow_fee_saved_usd) : "$0"} in taker fees
+            -{engineState?.total_cow_fee_saved_usd !== undefined ? formatCompactUsd8(engineState.total_cow_fee_saved_usd) : "$0"} fee
           </span>
         </div>
 
         <div className="kpi-tile">
-          <span className="stat-label">Active Counter-Skew Pairs</span>
+          <span className="stat-label">{mk.counterSkewPairs}</span>
           <span className="kpi-val" style={{ color: "var(--cyan)" }}>
             {stats.skewedCount} / {markets.length}
           </span>
-          <span className="kpi-sub">0% fee + +2 bps maker rebate on counter-skew side</span>
+          <span className="kpi-sub">{m.home.kpiRebateSub}</span>
         </div>
       </div>
 
@@ -186,12 +189,10 @@ export function MarketsView({
           </span>
           <div>
             <strong style={{ fontSize: 13 }}>
-              {topSkewed.length > 0 ? "Live Counter-Skew Opportunities" : "All Markets Currently Balanced (50% / 50%)"}
+              {topSkewed.length > 0 ? mk.oppActiveTitle : mk.oppBalancedTitle}
             </strong>
             <div className="text-secondary" style={{ fontSize: 12 }}>
-              {topSkewed.length > 0
-                ? "Take the under-crowded side to waive taker fees, collect +2 bps maker rebate, and qualify for up to 20% loss rebates."
-                : "Counter-skew incentives (0% open fee + +2 bps maker rebate + up to 20% loss rebate) activate automatically whenever Long/Short OI tilts."}
+              {topSkewed.length > 0 ? mk.oppActiveDesc : mk.oppBalancedDesc}
             </div>
           </div>
         </div>
@@ -242,10 +243,10 @@ export function MarketsView({
             <input
               type="search"
               className="lb-search"
-              placeholder="Search BTC-USD, ETH-BTC..."
+              placeholder={mk.searchPlaceholder}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              aria-label="Filter markets"
+              aria-label={mk.searchPlaceholder}
             />
           </div>
         </div>
@@ -256,32 +257,32 @@ export function MarketsView({
               <tr>
                 <th>
                   <button type="button" className="th-sort" onClick={() => toggleSort("market")}>
-                    Market <ArrowDownUp size={10} />
+                    {mk.thMarket} <ArrowDownUp size={10} />
                   </button>
                 </th>
                 <th>
                   <button type="button" className="th-sort" onClick={() => toggleSort("price")}>
-                    Mark Price <ArrowDownUp size={10} />
+                    {mk.thMark} <ArrowDownUp size={10} />
                   </button>
                 </th>
-                <th>24h / Session Trend</th>
+                <th>{mk.thTrend}</th>
                 <th>
                   <button type="button" className="th-sort" onClick={() => toggleSort("oi")}>
-                    Open Interest (L / S) <ArrowDownUp size={10} />
+                    {mk.thOi} <ArrowDownUp size={10} />
                   </button>
                 </th>
                 <th>
                   <button type="button" className="th-sort" onClick={() => toggleSort("funding")}>
-                    Est. Funding / 1h · APR <ArrowDownUp size={10} />
+                    {mk.thFunding} <ArrowDownUp size={10} />
                   </button>
                 </th>
-                <th>Skew Edge</th>
+                <th>{mk.thSkewEdge}</th>
                 <th>
                   <button type="button" className="th-sort" onClick={() => toggleSort("lev")}>
-                    Max Lev <ArrowDownUp size={10} />
+                    {mk.thMaxLev} <ArrowDownUp size={10} />
                   </button>
                 </th>
-                <th style={{ textAlign: "right" }}>Actions</th>
+                <th style={{ textAlign: "right" }}>{mk.thActions}</th>
               </tr>
             </thead>
             <tbody>
@@ -358,7 +359,7 @@ export function MarketsView({
                             </span>
                           ) : (
                             <span className="mono text-muted" style={{ fontSize: 11 }}>
-                              Balanced 50/50
+                              {mk.balancedText}
                             </span>
                           )}
                         </td>
@@ -371,7 +372,7 @@ export function MarketsView({
                               aria-expanded={isExp}
                               onClick={() => setExpandedId(isExp ? "" : m.market_id)}
                             >
-                              <span>Specs</span>
+                              <span>{mk.specsBtn}</span>
                               <ChevronDown
                                 size={11}
                                 style={{
@@ -386,7 +387,7 @@ export function MarketsView({
                               className="btn btn-primary btn-sm"
                               onClick={() => onLaunchTrade(m.market_id)}
                             >
-                              <span>Trade</span>
+                              <span>{mk.tradeBtn}</span>
                               <ArrowRight size={11} />
                             </button>
                           </div>

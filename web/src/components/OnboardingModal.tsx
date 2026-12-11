@@ -1,6 +1,7 @@
 import { ArrowRight, Check, Coins, Copy, ExternalLink, ShieldAlert, Wallet, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
+import { useI18n } from "../lib/i18n";
 import { formatToken6 } from "../lib/perpMath";
 import { safeHttpUrl } from "../lib/url";
 import type { NetworkConfig } from "../types/perp";
@@ -32,6 +33,8 @@ export function OnboardingModal({
   onClaimFaucet,
   onLaunchTrade,
 }: OnboardingModalProps) {
+  const { m } = useI18n();
+  const t = m.modals.onboarding;
   const [copiedAddr, setCopiedAddr] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -74,13 +77,13 @@ export function OnboardingModal({
       <div className="ap-modal" style={{ maxWidth: 560 }}>
         <div className="ap-modal-head">
           <div>
-            <span className="stat-label">Testnet Onboarding Checklist</span>
+            <span className="stat-label">{t.eyebrow}</span>
             <h3 id="onboard-title" style={{ margin: "2px 0 0", fontSize: 16 }}>
-              Get Started on {network.label}
+              {t.titlePrefix} {network.label}
             </h3>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span className="v2-pill cow mono">{completedCount}/4 Ready</span>
+            <span className="v2-pill cow mono">{completedCount}/4 {t.readySuffix}</span>
             <button type="button" className="btn-ghost" aria-label="Close onboarding modal" onClick={onClose}>
               <X size={15} />
             </button>
@@ -91,11 +94,9 @@ export function OnboardingModal({
           <div className={`onboard-step ${step1Done ? "is-done" : ""}`}>
             <div className="onboard-step-num mono">{step1Done ? <Check size={13} /> : "01"}</div>
             <div className="onboard-step-copy">
-              <strong>Install Adena Wallet</strong>
+              <strong>{t.step1Title}</strong>
               <span className="text-secondary">
-                {hasAdena
-                  ? "Adena browser extension detected."
-                  : "Install the Gno.land Adena browser extension to sign Onyx commit-reveal transactions."}
+                {hasAdena ? t.step1Detected : t.step1Missing}
               </span>
             </div>
             <a
@@ -105,7 +106,7 @@ export function OnboardingModal({
               rel="noopener noreferrer"
               style={{ textDecoration: "none" }}
             >
-              <span>{hasAdena ? "Website" : "Install Adena"}</span>
+              <span>{hasAdena ? t.step1BtnHave : t.step1BtnInstall}</span>
               <ExternalLink size={12} />
             </a>
           </div>
@@ -113,7 +114,7 @@ export function OnboardingModal({
           <div className={`onboard-step ${step2Done ? "is-done" : ""}`}>
             <div className="onboard-step-num mono">{step2Done ? <Check size={13} /> : "02"}</div>
             <div className="onboard-step-copy">
-              <strong>Connect Wallet &amp; Switch to {network.chainId}</strong>
+              <strong>{t.step2TitlePrefix} {network.chainId}</strong>
               <span className="text-secondary mono">
                 {account ? `${account.slice(0, 11)}...${account.slice(-6)}` : `Chain ID: ${network.chainId}`}
               </span>
@@ -131,12 +132,12 @@ export function OnboardingModal({
                 }}
               >
                 {copiedAddr ? <Check size={12} /> : <Copy size={12} />}
-                <span>{copiedAddr ? "Copied" : "Copy"}</span>
+                <span>{copiedAddr ? m.modals.pnlShare.copied : "Copy"}</span>
               </button>
             ) : (
               <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={onConnect}>
                 <Wallet size={12} />
-                <span>Connect Adena</span>
+                <span>{t.step2ConnectBtn}</span>
               </button>
             )}
           </div>
@@ -144,10 +145,9 @@ export function OnboardingModal({
           <div className={`onboard-step ${step3Done ? "is-done" : ""}`}>
             <div className="onboard-step-num mono">{step3Done ? <Check size={13} /> : "03"}</div>
             <div className="onboard-step-copy">
-              <strong>Fund Testnet GNOT for Gas &amp; Keeper Bounty</strong>
+              <strong>{t.step3Title}</strong>
               <span className="text-secondary">
-                Live balance: <span className="mono">{formatToken6(ugnotBalance)} GNOT</span> · Each commit reserves{" "}
-                <span className="mono">0.10 GNOT</span> keeper bounty.
+                <span className="mono">{formatToken6(ugnotBalance)} GNOT</span> · 0.10 GNOT keeper bounty
               </span>
             </div>
             {safeFaucetUrl ? (
@@ -158,7 +158,7 @@ export function OnboardingModal({
                 rel="noopener noreferrer"
                 style={{ textDecoration: "none" }}
               >
-                <span>GNOT Faucet</span>
+                <span>{t.step3Btn}</span>
                 <ExternalLink size={12} />
               </a>
             ) : (
@@ -169,10 +169,9 @@ export function OnboardingModal({
           <div className={`onboard-step ${step4Done ? "is-done" : ""}`}>
             <div className="onboard-step-num mono">{step4Done ? <Check size={13} /> : "04"}</div>
             <div className="onboard-step-copy">
-              <strong>Claim 10,000 aUSDC Testnet Margin</strong>
+              <strong>{t.step4Title}</strong>
               <span className="text-secondary">
-                Live balance: <span className="mono">{formatToken6(ausdcBalance)} aUSDC</span> · Zero-KYC collateral for
-                all 7 perpetuals or ALP Vault tranches.
+                <span className="mono">{formatToken6(ausdcBalance)} aUSDC</span> · Zero-KYC Testnet Collateral
               </span>
             </div>
             <button
@@ -180,10 +179,10 @@ export function OnboardingModal({
               className="btn btn-primary btn-sm"
               disabled={!account || busy}
               onClick={onClaimFaucet}
-              title={!account ? "Connect Adena first" : "Mint 10,000 testnet aUSDC"}
+              title={!account ? t.step2ConnectBtn : t.step4Btn}
             >
               <Coins size={12} />
-              <span>Claim +10k aUSDC</span>
+              <span>{t.step4Btn}</span>
             </button>
           </div>
         </div>
@@ -191,7 +190,7 @@ export function OnboardingModal({
         <div className="ap-modal-foot">
           <span className="v2-pill" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
             <ShieldAlert size={11} color="var(--warn)" />
-            Onyx Testnet · Non-monetary tokens
+            {t.footPill}
           </span>
           <button
             type="button"
@@ -201,7 +200,7 @@ export function OnboardingModal({
               onLaunchTrade();
             }}
           >
-            <span>Launch Terminal</span>
+            <span>{t.launchBtn}</span>
             <ArrowRight size={13} />
           </button>
         </div>

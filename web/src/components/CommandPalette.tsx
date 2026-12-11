@@ -7,6 +7,7 @@ import {
   Copy,
   FileCheck2,
   Gift,
+  GraduationCap,
   Layers,
   Search,
   ShieldCheck,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { copyToClipboard } from "../lib/clipboard";
+import { useI18n } from "../lib/i18n";
 import { deriveMarketTick, formatMarketPrice, isRatioMarket } from "../lib/perpMath";
 import type { BoltTickFrame, MarketInfo } from "../types/perp";
 import { AssetBadge } from "./AssetBadge";
@@ -59,6 +61,8 @@ export function CommandPalette({
   onConnect,
   onCopied,
 }: CommandPaletteProps) {
+  const { m } = useI18n();
+  const mc = m.modals.cmd;
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -96,16 +100,17 @@ export function CommandPalette({
     }
 
     const pages: Array<{ id: AppTab; label: string; hint: string; icon: ReactNode }> = [
-      { id: "home", label: "Overview", hint: "Homepage & Engine v2 architecture", icon: <Compass size={14} /> },
-      { id: "trade", label: "Trade Terminal", hint: "Order book, chart & commit-reveal", icon: <Activity size={14} /> },
-      { id: "markets", label: "Markets Explorer", hint: "Funding APR, Skew Edge & specs", icon: <BarChart3 size={14} /> },
-      { id: "vault", label: "ALP Vault", hint: "Senior sALP & Junior ALP liquidity", icon: <Vault size={14} /> },
-      { id: "portfolio", label: "Portfolio Dashboard", hint: "Equity, margin, PnL & CSV export", icon: <Layers size={14} /> },
-      { id: "rewards", label: "Rewards & Quests", hint: "Skew Rebate Pool, CoW batches & checklist", icon: <Gift size={14} /> },
-      { id: "leaderboard", label: "Leaderboard", hint: "Top indexed traders on Onyx", icon: <Trophy size={14} /> },
-      { id: "docs", label: "Docs & Specs", hint: "Litepaper, fee matrix & Indexer API", icon: <BookOpen size={14} /> },
-      { id: "status", label: "Status & Oracle", hint: "SSE stream, RPC latency & Engine v2 stats", icon: <ShieldCheck size={14} /> },
-      { id: "solvency", label: "Proof of Solvency", hint: "ASTRO_POR_V1 balance sheet & signers", icon: <FileCheck2 size={14} /> },
+      { id: "home", label: mc.pages.home.label, hint: mc.pages.home.hint, icon: <Compass size={14} /> },
+      { id: "trade", label: mc.pages.trade.label, hint: mc.pages.trade.hint, icon: <Activity size={14} /> },
+      { id: "markets", label: mc.pages.markets.label, hint: mc.pages.markets.hint, icon: <BarChart3 size={14} /> },
+      { id: "vault", label: mc.pages.vault.label, hint: mc.pages.vault.hint, icon: <Vault size={14} /> },
+      { id: "portfolio", label: mc.pages.portfolio.label, hint: mc.pages.portfolio.hint, icon: <Layers size={14} /> },
+      { id: "guide", label: mc.pages.guide.label, hint: mc.pages.guide.hint, icon: <GraduationCap size={14} /> },
+      { id: "rewards", label: mc.pages.rewards.label, hint: mc.pages.rewards.hint, icon: <Gift size={14} /> },
+      { id: "leaderboard", label: mc.pages.leaderboard.label, hint: mc.pages.leaderboard.hint, icon: <Trophy size={14} /> },
+      { id: "docs", label: mc.pages.docs.label, hint: mc.pages.docs.hint, icon: <BookOpen size={14} /> },
+      { id: "status", label: mc.pages.status.label, hint: mc.pages.status.hint, icon: <ShieldCheck size={14} /> },
+      { id: "solvency", label: mc.pages.solvency.label, hint: mc.pages.solvency.hint, icon: <FileCheck2 size={14} /> },
     ];
 
     for (const p of pages) {
@@ -127,8 +132,8 @@ export function CommandPalette({
       {
         id: "act-onboard",
         group: "Quick Actions",
-        label: "Open Testnet Faucet & Setup Guide",
-        hint: "Adena setup, GNOT faucet & +10k aUSDC",
+        label: mc.actOnboardLabel,
+        hint: mc.actOnboardHint,
         icon: <Coins size={14} />,
         run: () => {
           onClose();
@@ -140,8 +145,8 @@ export function CommandPalette({
             {
               id: "act-connect",
               group: "Quick Actions" as const,
-              label: "Connect Adena Wallet",
-              hint: "Authorize signer for Onyx testnet",
+              label: mc.actConnectLabel,
+              hint: mc.actConnectHint,
               icon: <Wallet size={14} />,
               run: () => {
                 onClose();
@@ -153,12 +158,12 @@ export function CommandPalette({
       {
         id: "act-copy-realm",
         group: "Quick Actions",
-        label: "Copy Engine v2 Realm Path",
+        label: mc.actCopyRealmLabel,
         hint: engineRealm,
         icon: <Copy size={14} />,
         run: () => {
           void copyToClipboard(engineRealm).then((ok) => {
-            if (ok) onCopied("Copied Engine v2 realm path.");
+            if (ok) onCopied(`${mc.actCopyRealmLabel}: ${engineRealm}`);
           });
           onClose();
         },
@@ -171,7 +176,7 @@ export function CommandPalette({
     }
 
     return out;
-  }, [markets, ticksByFeed, query, account, engineRealm, onSelectMarket, onNavigate, onOpenOnboarding, onConnect, onCopied, onClose]);
+  }, [markets, ticksByFeed, query, account, engineRealm, mc, onSelectMarket, onNavigate, onOpenOnboarding, onConnect, onCopied, onClose]);
 
   useEffect(() => {
     setActiveIndex((idx) => (items.length === 0 ? 0 : Math.min(idx, items.length - 1)));
@@ -218,7 +223,8 @@ export function CommandPalette({
           <input
             ref={inputRef}
             className="cmd-input"
-            placeholder="Search markets (ETH-BTC), pages, or quick actions..."
+            placeholder={mc.placeholder}
+            aria-label={mc.placeholder}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -233,15 +239,17 @@ export function CommandPalette({
         <div className="cmd-list">
           {items.length === 0 ? (
             <div className="empty-cell" style={{ padding: 24, textAlign: "center" }}>
-              No matching markets, pages, or actions for "{query}".
+              {mc.emptyPrefix} "{query}".
             </div>
           ) : (
             groups.map((grp) => {
               const subset = items.filter((it) => it.group === grp);
               if (subset.length === 0) return null;
+              const groupTitle =
+                grp === "Markets" ? mc.grpMarkets : grp === "Pages" ? mc.grpPages : mc.grpActions;
               return (
                 <div key={grp} className="cmd-group">
-                  <div className="cmd-group-title">{grp}</div>
+                  <div className="cmd-group-title">{groupTitle}</div>
                   {subset.map((item) => {
                     const idx = items.indexOf(item);
                     const active = idx === activeIndex;

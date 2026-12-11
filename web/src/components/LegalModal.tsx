@@ -1,5 +1,6 @@
 import { ExternalLink, FileText, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { useEffect } from "react";
+import { useI18n } from "../lib/i18n";
 import { safeHttpUrl } from "../lib/url";
 import type { NetworkConfig } from "../types/perp";
 
@@ -13,6 +14,9 @@ interface LegalModalProps {
 }
 
 export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalProps) {
+  const { m } = useI18n();
+  const lt = m.modals.legal;
+
   useEffect(() => {
     if (!tab) return;
     const onKey = (e: KeyboardEvent) => {
@@ -42,9 +46,9 @@ export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalPro
       <div className="ap-modal" style={{ maxWidth: 620 }}>
         <div className="ap-modal-head">
           <div>
-            <span className="stat-label">Protocol Disclosures &amp; Governance</span>
+            <span className="stat-label">{lt.eyebrow}</span>
             <h3 id="legal-modal-title" style={{ margin: "2px 0 0", fontSize: 16 }}>
-              Terms, Risk Disclosure &amp; Security Status
+              {lt.title}
             </h3>
           </div>
           <button type="button" className="btn-ghost" aria-label="Close legal modal" onClick={onClose}>
@@ -59,7 +63,7 @@ export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalPro
             onClick={() => onSelectTab("terms")}
           >
             <FileText size={11} style={{ marginRight: 4 }} />
-            Terms of Use
+            {lt.tabTerms}
           </button>
           <button
             type="button"
@@ -67,7 +71,7 @@ export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalPro
             onClick={() => onSelectTab("risk")}
           >
             <ShieldAlert size={11} style={{ marginRight: 4 }} />
-            Risk Disclosure
+            {lt.tabRisk}
           </button>
           <button
             type="button"
@@ -75,7 +79,7 @@ export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalPro
             onClick={() => onSelectTab("security")}
           >
             <ShieldCheck size={11} style={{ marginRight: 4 }} />
-            Security &amp; Audit Status
+            {lt.tabSecurity}
           </button>
         </div>
 
@@ -175,7 +179,7 @@ export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalPro
             Chain {network.chainId} · AstroPerp Engine v2
           </span>
           <button type="button" className="btn btn-primary" onClick={onClose}>
-            Understood
+            {lt.understood}
           </button>
         </div>
       </div>

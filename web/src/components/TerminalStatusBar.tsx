@@ -1,3 +1,4 @@
+import { useI18n } from "../lib/i18n";
 import { deriveMarketTick, formatMarketPrice, isRatioMarket } from "../lib/perpMath";
 import type { BoltTickFrame, EngineState, MarketInfo, NetworkConfig, OracleTelemetry } from "../types/perp";
 
@@ -22,8 +23,10 @@ export function TerminalStatusBar({
   onSelectMarket,
   onOpenStatus,
 }: TerminalStatusBarProps) {
+  const { m } = useI18n();
+  const mt = m.dapp.trade;
   const isV2 = engineState?.total_cow_matched_usd !== undefined;
-  const statusText = engineState?.paused ? "Paused" : engineState?.close_only ? "Close-Only" : "Operational";
+  const statusText = engineState?.paused ? mt.paused : engineState?.close_only ? mt.closeOnly : mt.operational;
   const dotClass = engineState?.paused
     ? "is-off"
     : oracleTelemetry.transport === "sse"
@@ -60,7 +63,7 @@ export function TerminalStatusBar({
           {transportLabel}
           {oracleTelemetry.lastRttMs !== null ? ` · ${oracleTelemetry.lastRttMs}ms` : ""}
         </span>
-        {isV2 && <span className="v2-pill v2">Engine v2 · CoW</span>}
+        {isV2 && <span className="v2-pill v2">{mt.engineV2Cow}</span>}
       </button>
 
       <div className="tstatus-tickers" role="navigation" aria-label="Quick market switch">

@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CommandPalette } from "./components/CommandPalette";
 import { DocsView } from "./components/DocsView";
+import { GuideView } from "./components/GuideView";
 import { Header, type AppTab } from "./components/Header";
 import { HomeView } from "./components/HomeView";
 import { LeaderboardView } from "./components/LeaderboardView";
@@ -33,6 +34,7 @@ import {
   fetchIndexerTradesWithStatus,
   fetchLeaderboardWithStatus,
 } from "./lib/indexer";
+import { useI18n } from "./lib/i18n";
 import { deriveMarketTick, deriveMarketTickHistory, formatMarketPrice, isRatioMarket } from "./lib/perpMath";
 import { subscribeBoltStream } from "./lib/oracle";
 import type {
@@ -71,6 +73,7 @@ const VALID_TABS: AppTab[] = [
   "markets",
   "vault",
   "portfolio",
+  "guide",
   "rewards",
   "leaderboard",
   "docs",
@@ -162,6 +165,7 @@ interface ToastItem {
 }
 
 export function App() {
+  const { m } = useI18n();
   const [networks, setNetworks] = useState<NetworkConfig[]>([FALLBACK_NETWORK]);
   const [selectedNet, setSelectedNet] = useState<NetworkConfig>(FALLBACK_NETWORK);
   const [tab, setTab] = useState<AppTab>(readTabFromHash);
@@ -551,24 +555,13 @@ export function App() {
 
   // Live page title update
   useEffect(() => {
-    const titleMap: Record<AppTab, string> = {
-      home: "AstroPerp v2 — Perpetual Futures on Gno.land Onyx",
-      trade: `${selectedMarketId} | AstroPerp`,
-      markets: "Markets Explorer · 7 Perps | AstroPerp",
-      vault: "Two-Tranche ALP Vault | AstroPerp",
-      portfolio: "Portfolio Dashboard | AstroPerp",
-      rewards: "Rebates, CoW & Quests | AstroPerp",
-      leaderboard: "Leaderboard | AstroPerp",
-      docs: "Docs & Specs | AstroPerp",
-      status: "System & Oracle Status | AstroPerp",
-      solvency: "Proof of Solvency (ASTRO_POR_V1) | AstroPerp",
-    };
+    const titleMap: Record<AppTab, string> = m.titles;
     if (tab === "trade" && activeTick && activeTick.mark_price > 0) {
       document.title = `${formatMarketPrice(activeTick.mark_price, activeMarket, isRatioMarket(activeMarket))} · ${selectedMarketId} | AstroPerp`;
       return;
     }
     document.title = titleMap[tab] ?? "AstroPerp";
-  }, [tab, activeTick, activeMarket, selectedMarketId]);
+  }, [tab, activeTick, activeMarket, selectedMarketId, m.titles]);
 
   async function handleConnect() {
     setBusy(true);
@@ -823,6 +816,14 @@ export function App() {
               onLaunchTrade={handleLaunchTrade}
               onNavigateVault={() => selectTab("vault")}
               onSharePnl={setShareCard}
+            />
+          )}
+
+          {tab === "guide" && (
+            <GuideView
+              onLaunchTrade={handleLaunchTrade}
+              onNavigate={selectTab}
+              onOpenOnboarding={() => setOnboardingOpen(true)}
             />
           )}
 

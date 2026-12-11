@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
+import { useI18n } from "../lib/i18n";
 import { probeEndpoints } from "../lib/oracle";
 import { formatCompactUsd8, formatPrice, formatPriceNum, formatToken6, formatUsd8, formatUtcIso } from "../lib/perpMath";
 import { safeHttpUrl } from "../lib/url";
@@ -58,6 +59,9 @@ export function StatusView({
   initialSection = "telemetry",
   onSectionChange,
 }: StatusViewProps) {
+  const { m } = useI18n();
+  const ms = m.dapp.status;
+  const mt = m.dapp.trade;
   const [section, setSection] = useState<"telemetry" | "solvency">(initialSection);
   const [probes, setProbes] = useState<EndpointProbeResult[]>([]);
   const [probing, setProbing] = useState(false);
@@ -172,8 +176,8 @@ export function StatusView({
   const onChainByFeed = new Map((oracleState?.feeds ?? []).map((f) => [f.feed_id, f]));
 
   const sectionTabs: AnimatedTabItem<"telemetry" | "solvency">[] = [
-    { id: "telemetry", label: "System & Oracle", icon: <Activity size={13} /> },
-    { id: "solvency", label: "Proof of Solvency", icon: <FileCheck2 size={13} /> },
+    { id: "telemetry", label: ms.tabTelemetry, icon: <Activity size={13} /> },
+    { id: "solvency", label: ms.tabSolvency, icon: <FileCheck2 size={13} /> },
   ];
 
   const liqEvents = recentTrades.filter((t) => {
@@ -209,7 +213,7 @@ export function StatusView({
         <>
           <div className="grid-4">
             <div className="kpi-tile">
-              <span className="stat-label">Oracle Stream Transport</span>
+              <span className="stat-label">{ms.transportLabel}</span>
               <span className="kpi-val" style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span
                   className={`live-dot ${
@@ -230,31 +234,31 @@ export function StatusView({
             </div>
 
             <div className="kpi-tile">
-              <span className="stat-label">Oracle Latency (Last / P50 / P95)</span>
+              <span className="stat-label">{ms.latencyLabel}</span>
               <span className="kpi-val">
                 {oracleTelemetry.lastRttMs ?? "—"}ms / {oracleTelemetry.p50Ms ?? "—"}ms /{" "}
                 {oracleTelemetry.p95Ms ?? "—"}ms
               </span>
               <span className="kpi-sub">
-                Server Sign Fetch: <span className="mono">{oracleTelemetry.serverFetchMs ?? "—"} ms</span>
+                Sign: <span className="mono">{oracleTelemetry.serverFetchMs ?? "—"} ms</span>
               </span>
             </div>
 
             <div className="kpi-tile">
-              <span className="stat-label">Active RPC Node</span>
+              <span className="stat-label">{ms.rpcLabel}</span>
               <span className="kpi-val" style={{ fontSize: 14, wordBreak: "break-all" }}>
-                {rpcTelemetry.activeUrl ? rpcTelemetry.activeUrl.replace(/^https?:\/\//, "") : "Connecting..."}
+                {rpcTelemetry.activeUrl ? rpcTelemetry.activeUrl.replace(/^https?:\/\//, "") : "..."}
               </span>
               <span className="kpi-sub">
-                Last RTT: <span className="mono">{rpcTelemetry.lastRttMs ?? "—"}ms</span> · Failovers:{" "}
+                RTT: <span className="mono">{rpcTelemetry.lastRttMs ?? "—"}ms</span> · Failovers:{" "}
                 <span className="mono">{rpcTelemetry.failoverCount}</span>
               </span>
             </div>
 
             <div className="kpi-tile">
-              <span className="stat-label">Protocol Status ({network.chainId})</span>
+              <span className="stat-label">{ms.protocolStatusLabel} ({network.chainId})</span>
               <span className={`kpi-val ${engineState?.paused ? "pos-short" : "pos-long"}`}>
-                {engineState ? (engineState.paused ? "Paused" : engineState.close_only ? "Close-Only" : "Operational") : "—"}
+                {engineState ? (engineState.paused ? mt.paused : engineState.close_only ? mt.closeOnly : mt.operational) : "—"}
               </span>
               <span className="kpi-sub">
                 Height <span className="mono">#{engineState?.block_height ?? oracleState?.block_height ?? "—"}</span> · Pos{" "}
@@ -303,10 +307,10 @@ export function StatusView({
 
             <div className="card-panel">
               <div className="pane-bar">
-                <strong style={{ fontSize: 12 }}>On-Demand Endpoint Benchmark</strong>
+                <strong style={{ fontSize: 12 }}>{ms.runProbe}</strong>
                 <button className="btn btn-ghost" disabled={probing} onClick={handleProbe}>
                   <RefreshCw size={11} style={{ marginRight: 4 }} />
-                  {probing ? "Probing..." : "Run Live Probe"}
+                  {probing ? ms.probing : ms.runProbe}
                 </button>
               </div>
               <div className="table-wrap">
@@ -585,15 +589,13 @@ export function StatusView({
                   );
                 })()}
               </div>
-              <h2>Stateless On-Chain Proof of Solvency</h2>
+              <h2>{ms.solvTitle}</h2>
               <p className="text-secondary" style={{ margin: 0, fontSize: 12.5 }}>
-                Queried directly via <span className="mono">ExportSolvencyStatelessJSON("")</span>. Compare vault custody
-                against all trader margin, pending commits, and LP liabilities.
+                <span className="mono">ExportSolvencyStatelessJSON("")</span>
               </p>
               {clientDigest && (
                 <div className="mono text-muted" style={{ fontSize: 11, wordBreak: "break-all" }}>
-                  Snapshot SHA-256 (client JSON; run astro-solvency CLI for canonical ASTRO_POR_V1 binary digest):{" "}
-                  {clientDigest}
+                  SHA-256: {clientDigest}
                 </div>
               )}
             </div>
@@ -609,18 +611,18 @@ export function StatusView({
                 }}
               >
                 {copiedPath === "solvency-json" ? <Check size={12} /> : <Copy size={12} />}
-                <span>{copiedPath === "solvency-json" ? "Copied JSON" : "Copy Proof JSON"}</span>
+                <span>{copiedPath === "solvency-json" ? ms.copiedJson : ms.copyProofJson}</span>
               </button>
               <button type="button" className="btn btn-primary btn-sm" disabled={!solvency} onClick={handleDownloadSolvency}>
                 <Download size={12} />
-                <span>Download JSON</span>
+                <span>{ms.downloadJson}</span>
               </button>
             </div>
           </div>
 
           <div className="card-panel">
             <div className="pane-bar">
-              <strong style={{ fontSize: 12 }}>Reserve &amp; Tranche Capital Stack (aUSDC)</strong>
+              <strong style={{ fontSize: 12 }}>{ms.stackTitle}</strong>
               <span className="mono text-secondary" style={{ fontSize: 11 }}>
                 Total Reserves {formatToken6((seniorAusdc + juniorAusdc + insuranceAusdc + rebateAusdc) * 1e6)} aUSDC
               </span>
@@ -660,7 +662,7 @@ export function StatusView({
 
           <div className="card-panel">
             <div className="pane-bar">
-              <strong style={{ fontSize: 12 }}>Assets vs Liabilities Balance Sheet</strong>
+              <strong style={{ fontSize: 12 }}>{ms.balanceSheetTitle}</strong>
               <span className="mono text-muted" style={{ fontSize: 11 }}>
                 CLI PoR binary: go run ./cmd/astro-solvency (offchain)
               </span>
@@ -732,7 +734,7 @@ export function StatusView({
           <div className="grid-2">
             <div className="card-panel">
               <div className="pane-bar">
-                <strong style={{ fontSize: 12 }}>Liquidation Events (Soft vs Hard)</strong>
+                <strong style={{ fontSize: 12 }}>{ms.liqEventsTitle}</strong>
                 <span className="v2-pill soft">
                   {engineState?.total_soft_liq_count ?? 0} total soft trims
                 </span>
@@ -788,7 +790,7 @@ export function StatusView({
 
             <div className="card-panel">
               <div className="pane-bar">
-                <strong style={{ fontSize: 12 }}>AstroOracle v2 Ed25519 Signer Registry</strong>
+                <strong style={{ fontSize: 12 }}>{ms.signersTitle}</strong>
                 <span className="mono pos-long" style={{ fontSize: 11 }}>
                   Threshold {oracleState ? `${oracleState.threshold} / ${oracleState.signer_count}` : "—"}
                 </span>

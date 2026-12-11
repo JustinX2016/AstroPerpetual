@@ -1,6 +1,7 @@
 import { Check, Copy, Download, Eye, EyeOff, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
+import { useI18n } from "../lib/i18n";
 import { formatUsd8 } from "../lib/perpMath";
 import type { FeeMode, Side } from "../types/perp";
 import { AstroLogo } from "./AssetBadge";
@@ -29,6 +30,8 @@ interface PnlShareModalProps {
 }
 
 export function PnlShareModal({ card, onClose }: PnlShareModalProps) {
+  const { m } = useI18n();
+  const pt = m.modals.pnlShare;
   const [showDollar, setShowDollar] = useState(true);
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -171,9 +174,9 @@ export function PnlShareModal({ card, onClose }: PnlShareModalProps) {
       <div className="ap-modal" style={{ maxWidth: 600 }}>
         <div className="ap-modal-head">
           <div>
-            <span className="stat-label">Trade Card Generator</span>
+            <span className="stat-label">{pt.eyebrow}</span>
             <h3 id="pnl-share-title" style={{ margin: "2px 0 0", fontSize: 16 }}>
-              Share {card.marketId} Performance
+              {pt.titlePrefix}: {card.marketId}
             </h3>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -184,7 +187,7 @@ export function PnlShareModal({ card, onClose }: PnlShareModalProps) {
               title="Toggle exact USD PnL visibility"
             >
               {showDollar ? <Eye size={13} /> : <EyeOff size={13} />}
-              <span style={{ marginLeft: 4 }}>{showDollar ? "Hide $" : "Show $"}</span>
+              <span style={{ marginLeft: 4 }}>{showDollar ? pt.hideUsd : pt.showUsd}</span>
             </button>
             <button type="button" className="btn-ghost" aria-label="Close share modal" onClick={onClose}>
               <X size={15} />
@@ -225,25 +228,27 @@ export function PnlShareModal({ card, onClose }: PnlShareModalProps) {
 
             <div className="pnl-card-meta">
               <div>
-                <span className="stat-label">Entry Price</span>
+                <span className="stat-label">{pt.entryLabel}</span>
                 <span className="mono">{card.entryPriceFormatted}</span>
               </div>
               <div>
-                <span className="stat-label">{card.priceLabel}</span>
+                <span className="stat-label">
+                  {card.priceLabel === "Exit Price" ? pt.exitPriceLabel : pt.markPriceLabel}
+                </span>
                 <span className="mono">{card.markOrExitPriceFormatted}</span>
               </div>
               <div>
-                <span className="stat-label">Position Size</span>
+                <span className="stat-label">{pt.sizeLabel}</span>
                 <span className="mono">{formatUsd8(card.sizeUsd8)}</span>
               </div>
               {card.rebateUsd8 && card.rebateUsd8 > 0 ? (
                 <div>
-                  <span className="stat-label">Rebate Earned</span>
+                  <span className="stat-label">{pt.rebateLabel}</span>
                   <span className="mono pos-long">+{formatUsd8(card.rebateUsd8)}</span>
                 </div>
               ) : (
                 <div>
-                  <span className="stat-label">Oracle Quorum</span>
+                  <span className="stat-label">{pt.oracleLabel}</span>
                   <span className="mono">AstroOracle v2</span>
                 </div>
               )}
@@ -254,11 +259,11 @@ export function PnlShareModal({ card, onClose }: PnlShareModalProps) {
         <div className="ap-modal-foot">
           <button type="button" className="btn" onClick={handleCopySummary}>
             {copied ? <Check size={13} /> : <Copy size={13} />}
-            <span>{copied ? "Copied" : "Copy Summary"}</span>
+            <span>{copied ? pt.copied : pt.copySummary}</span>
           </button>
           <button type="button" className="btn btn-primary" onClick={handleDownloadPng}>
             <Download size={13} />
-            <span>Download PNG</span>
+            <span>{pt.downloadPng}</span>
           </button>
         </div>
       </div>
