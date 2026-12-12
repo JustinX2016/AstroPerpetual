@@ -435,6 +435,46 @@ func main(cur realm) {
 		panic("expected lossRebateAusdc not debited by PNL_SHARE or CoW-matched flow")
 	}
 
+	// 11. Regression (CoW pair cooldown): when counter-skew leg takes 100% waiver (saved=0)
+	// and opposing leg receives CoW discount (saved>0), pair cooldown must still record and block repeat pair.
+	// Note: Create all 4 orders at t=1700003797..3798 BEFORE keeper advances block time to 1700003802 for obsBtc3800.
+	setCtx(admin, 109, 1700003797, nil)
+	engine.SetCowDiscountGuard(cross(cur), "BTC-USD", 3600, 0, 0, 0, 120)
+	setCtx(trader2, 109, 1700003798, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	oPairL1 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 2_000*fp.UsdScale, 0, 55_000*fp.PriceScale)
+	setCtx(trader3, 109, 1700003798, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	oPairS1 := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 2_000*fp.UsdScale, 0, 50_000*fp.PriceScale)
+	setCtx(trader2, 109, 1700003799, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	oPairL2 := engine.CreateOrder(cross(cur), "BTC-USD", "LONG", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 2_000*fp.UsdScale, 0, 55_000*fp.PriceScale)
+	setCtx(trader3, 109, 1700003799, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	testing.IssueCoins(engineAddr, chain.Coins{{Denom: "ugnot", Amount: 1_200_000}})
+	oPairS2 := engine.CreateOrder(cross(cur), "BTC-USD", "SHORT", "MARKET", false, "ausdc", 1_000*fp.TokenScale, 2_000*fp.UsdScale, 0, 50_000*fp.PriceScale)
+
+	setCtx(keeper, 110, 1700003802, nil)
+	_, stBeforePair1, _ := engine.GetMarket("BTC-USD")
+	exP1, skP1 := engine.ExecuteOrderBatch(cross(cur), "BTC/USD", strconv.FormatUint(oPairL1, 10)+","+strconv.FormatUint(oPairS1, 10), obsBtc3800, "")
+	if exP1 != 2 || skP1 != 0 {
+		panic("expected pair cooldown batch 1 to execute")
+	}
+	_, stAfterPair1, _ := engine.GetMarket("BTC-USD")
+	if stAfterPair1.TotalCowFeeSavedUSD <= stBeforePair1.TotalCowFeeSavedUSD {
+		panic("expected opposing leg in pair cooldown batch 1 to receive CoW savings")
+	}
+
+	exP2, skP2 := engine.ExecuteOrderBatch(cross(cur), "BTC/USD", strconv.FormatUint(oPairL2, 10)+","+strconv.FormatUint(oPairS2, 10), obsBtc3800, "")
+	if exP2 != 2 || skP2 != 0 {
+		panic("expected pair cooldown batch 2 to execute")
+	}
+	_, stAfterPair2, _ := engine.GetMarket("BTC-USD")
+	if stAfterPair2.TotalCowFeeSavedUSD != stAfterPair1.TotalCowFeeSavedUSD {
+		panic("expected pair cooldown to block repeat CoW discount when counter-skew leg had saved=0")
+	}
+	setCtx(admin, 110, 1700003802, nil)
+	engine.SetCowDiscountGuard(cross(cur), "BTC-USD", 0, 0, 0, 0, 0)
+
 	// Verify JSON exports expose all Increment 5 fields
 	stateJSON := engine.ExportStateJSON()
 	marketsJSON := engine.ExportMarketsJSON()

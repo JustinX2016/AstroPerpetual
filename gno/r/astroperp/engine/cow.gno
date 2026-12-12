@@ -733,12 +733,14 @@ func clearMarketBatch(
 			} else {
 				execSellUSD = satAdd64(execSellUSD, e.effSize)
 			}
-			if saved > 0 && finalFeeMatched > 0 && ov.feeSideTotalUSD > 0 && ov.feeOrderCapUSD > 0 {
-				discMatched, mOk := fp.MulDiv64Ceil(finalFeeMatched, ov.feeOrderCapUSD, ov.feeSideTotalUSD)
-				if !mOk || discMatched > ov.feeOrderCapUSD {
-					discMatched = ov.feeOrderCapUSD
+			if finalFeeMatched > 0 && ov.feeSideTotalUSD > 0 && ov.feeOrderCapUSD > 0 {
+				if saved > 0 {
+					discMatched, mOk := fp.MulDiv64Ceil(finalFeeMatched, ov.feeOrderCapUSD, ov.feeSideTotalUSD)
+					if !mOk || discMatched > ov.feeOrderCapUSD {
+						discMatched = ov.feeOrderCapUSD
+					}
+					recordCowTraderDiscount(rec.cfg, e.ord.Trader, e.isBuy, discMatched, now)
 				}
-				recordCowTraderDiscount(rec.cfg, e.ord.Trader, e.isBuy, discMatched, now)
 				if e.isBuy {
 					execBuyTraders[e.ord.Trader.String()] = true
 				} else {

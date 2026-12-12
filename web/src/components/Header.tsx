@@ -119,6 +119,7 @@ export function Header({
   ];
 
   function shortNetLabel(net: NetworkConfig): string {
+    if (net.id === "mainnet") return "Mainnet";
     if (net.id === "onyx") return m.nav.netLabels.onyx;
     if (net.id === "onyx-v1") return m.nav.netLabels.onyxV1;
     if (net.id === "local") return m.nav.netLabels.local;
@@ -160,8 +161,8 @@ export function Header({
         >
           <AstroLogo size={17} />
           <span>AstroPerp</span>
-          <span className={`brand-tag ${selectedNetwork.id === "onyx" || selectedNetwork.id === "onyx-v2" ? "is-v2" : ""}`}>
-            {selectedNetwork.id === "onyx" ? "v3" : selectedNetwork.id === "onyx-v2" ? "v2" : selectedNetwork.id === "onyx-v1" ? "v1" : "DEV"}
+          <span className={`brand-tag ${selectedNetwork.id === "mainnet" || selectedNetwork.id === "onyx" || selectedNetwork.id === "onyx-v2" ? "is-v2" : ""}`}>
+            {selectedNetwork.id === "mainnet" ? "MAINNET" : selectedNetwork.id === "onyx" ? "v3" : selectedNetwork.id === "onyx-v2" ? "v2" : selectedNetwork.id === "onyx-v1" ? "v1" : "DEV"}
           </span>
         </button>
 
@@ -300,21 +301,23 @@ export function Header({
           ))}
         </select>
 
-        <button
-          className="btn"
-          disabled={busy}
-          onClick={() => {
-            if (account && ugnotBalance >= 100_000) {
-              onClaimFaucet();
-            } else {
-              onOpenOnboarding();
-            }
-          }}
-          title={account && ugnotBalance >= 100_000 ? m.nav.faucetTitleReady : m.nav.faucetTitleOnboard}
-        >
-          <Coins size={13} />
-          <span>{m.nav.faucetBtn}</span>
-        </button>
+        {selectedNetwork.id !== "mainnet" && (
+          <button
+            className="btn"
+            disabled={busy}
+            onClick={() => {
+              if (account && ugnotBalance >= 100_000) {
+                onClaimFaucet();
+              } else {
+                onOpenOnboarding();
+              }
+            }}
+            title={account && ugnotBalance >= 100_000 ? m.nav.faucetTitleReady : m.nav.faucetTitleOnboard}
+          >
+            <Coins size={13} />
+            <span>{m.nav.faucetBtn}</span>
+          </button>
+        )}
 
         <button className={`btn-wallet ${account ? "" : "is-connect"}`} disabled={busy} onClick={onConnect}>
           {account && <span className="live-dot is-live" />}

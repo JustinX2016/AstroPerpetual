@@ -26,6 +26,29 @@
       "porRealm": "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por"
     },
     {
+      "id": "mainnet",
+      "label": "Gno.land Mainnet (gnoland-1)",
+      "chainId": "gnoland-1",
+      "rpcUrl": "https://rpc.gno.land:443",
+      "proxyRpcPath": "/api/mainnet-rpc",
+      "fallbackRpcUrls": [
+        "https://rpc.gno.land:443"
+      ],
+      "gnowebUrl": "https://gno.land",
+      "explorerUrl": "https://gnoscan.io",
+      "faucetUrl": "",
+      "boltUrl": "https://astro-oracle-six.vercel.app/api/bolt",
+      "aggregatorUrl": "https://astro-oracle-six.vercel.app/api/pull",
+      "indexerUrl": "",
+      "rfqUrl": "",
+      "engineRealm": "gno.land/r/nym-astro000/astroperp/engine",
+      "vaultRealm": "gno.land/r/nym-astro000/astroperp/lp_vault",
+      "ausdcRealm": "gno.land/r/nym-astro000/astroperp/ausdc",
+      "adapterRealm": "gno.land/r/nym-astro000/astroperp/oracle_adapter",
+      "oracleRealm": "gno.land/r/nym-astro000/astrooracle/oracle_v2",
+      "porRealm": "gno.land/r/nym-astro000/astrooracle/por_v2"
+    },
+    {
       "id": "onyx-v2",
       "label": "Gno.land Onyx Testnet (v2 - Legacy)",
       "chainId": "onyx-1",

@@ -12,6 +12,12 @@ export default defineConfig({
         secure: true,
         rewrite: (path) => path.replace(/^\/api\/onyx-rpc/, ""),
       },
+      "/api/mainnet-rpc": {
+        target: "https://rpc.gno.land:443",
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace(/^\/api\/mainnet-rpc/, ""),
+      },
       "/api/local-rpc": {
         target: "http://127.0.0.1:26657",
         changeOrigin: true,

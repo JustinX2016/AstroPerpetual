@@ -109,7 +109,7 @@ func trySoftPartialLiquidate(
 		return false
 	}
 	sliceNetPnL, ok := preFeePnL.Sub(types_v2.I128FromUint64(sliceCloseFeeUSD))
-	if !ok || !sliceNetPnL.IsNeg() {
+	if !ok {
 		return false
 	}
 	bonusUSD, ok := fp.MulDiv64Ceil(closeUSD, rec.cfg.SoftLiqBonusBps, fp.BpsScale)
@@ -118,7 +118,7 @@ func trySoftPartialLiquidate(
 	}
 
 	var lossTokens, bonusTokens uint64
-	if sliceNetPnL.Mag.Hi != 0 {
+	if sliceNetPnL.IsNeg() && sliceNetPnL.Mag.Hi != 0 {
 		return false
 	}
 	if pos.CollateralDenom == types.CollateralAUSDC {
@@ -126,18 +126,22 @@ func trySoftPartialLiquidate(
 		if !ok {
 			return false
 		}
-		lossTokens, ok = fp.Usd8ToTokens6Ceil(sliceNetPnL.Mag.Lo)
-		if !ok {
-			return false
+		if sliceNetPnL.IsNeg() {
+			lossTokens, ok = fp.Usd8ToTokens6Ceil(sliceNetPnL.Mag.Lo)
+			if !ok {
+				return false
+			}
 		}
 	} else {
 		bonusTokens, ok = math.UsdToCollateralCeil(types.CollateralUGNOT, bonusUSD, gnotPriceUSD)
 		if !ok {
 			return false
 		}
-		lossTokens, ok = math.UsdToCollateralCeil(types.CollateralUGNOT, sliceNetPnL.Mag.Lo, gnotPriceUSD)
-		if !ok {
-			return false
+		if sliceNetPnL.IsNeg() {
+			lossTokens, ok = math.UsdToCollateralCeil(types.CollateralUGNOT, sliceNetPnL.Mag.Lo, gnotPriceUSD)
+			if !ok {
+				return false
+			}
 		}
 	}
 	if lossTokens > ^uint64(0)-bonusTokens {
