@@ -117,7 +117,7 @@ export function RewardsView({
               : "—"}
           </span>
           <span className="kpi-sub">
-            {((vaultState?.loss_rebate_share_bps ?? 1000) / 100).toFixed(0)}% fees + 20% funding
+            {((vaultState?.loss_rebate_share_bps ?? 500) / 100).toFixed(0)}% fees + 20% funding
           </span>
         </div>
 
@@ -254,7 +254,9 @@ export function RewardsView({
             <strong style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}>
               <ShieldCheck size={13} color="var(--cyan)" /> {mr.recentRebatesTitle}
             </strong>
-            <span className="v2-pill rebate">10% Fees · 20% Funding</span>
+            <span className="v2-pill rebate">
+              {((vaultState?.loss_rebate_share_bps ?? 500) / 100).toFixed(0)}% Fees · 20% Funding
+            </span>
           </div>
           <div className="table-wrap">
             <table className="data-table">

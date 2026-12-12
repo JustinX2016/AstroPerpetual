@@ -374,7 +374,7 @@ export function HomeView({
           <div className="hv2-hero-grid-bg" aria-hidden="true" />
           <div className="hv2-hero-orb" aria-hidden="true" />
 
-          <section className="hv2-hero" aria-label="AstroPerp Engine v2 Overview">
+          <section className="hv2-hero" aria-label="AstroPerp Engine v3 Overview">
             <div className="hv2-hero-copy">
               <div className="home-eyebrow-row">
                 <button
@@ -1092,8 +1092,8 @@ export function HomeView({
           )}
         </section>
 
-        {/* 6. Asymmetric Engine v2 Bento Grid */}
-        <section className="home-section" aria-label="Engine v2 Core Differentiators">
+        {/* 6. Asymmetric Engine v3 Bento Grid */}
+        <section className="home-section" aria-label="Engine v3 Core Differentiators">
           <div className="home-section-head">
             <div>
               <span className="stat-label">{mh.bentoEyebrow}</span>

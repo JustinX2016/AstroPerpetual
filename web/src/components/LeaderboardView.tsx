@@ -105,7 +105,7 @@ export function LeaderboardView({ entries, indexerConnected, vaultState, onLaunc
                     Unclaimed Leaderboard Seat
                   </div>
                   <div className="text-muted" style={{ fontSize: 11 }}>
-                    Commit a trade on Onyx v2 via Adena to claim rank {meta.rank}.
+                    Commit a trade on Onyx v3 via Adena to claim rank {meta.rank}.
                   </div>
                 </div>
               )}

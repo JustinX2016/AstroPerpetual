@@ -987,6 +987,9 @@ export function PortfolioTabs({
                           ) : (
                             <span>{t.order_type || (t.reduce_only ? "CLOSE" : "FILL")}</span>
                           )}
+                          {(t.clearing_mode ?? "").toUpperCase() === "RFQ" && (
+                            <span className="v2-pill cow">RFQ</span>
+                          )}
                           {(t.cow_matched_usd ?? 0) > 0 && (
                             <span className="v2-pill cow" title={`CoW matched ${formatUsd8(t.cow_matched_usd ?? 0)}`}>
                               CoW

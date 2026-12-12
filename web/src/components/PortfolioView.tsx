@@ -107,10 +107,10 @@ export function PortfolioView({
   const trancheEnabled = vaultState?.salp_total_supply !== undefined;
   const userAlp = vaultState?.user_alp_balance ?? 0;
   const userSalp = vaultState?.user_salp_balance ?? 0;
-  const seniorFeeBps = vaultState?.senior_fee_share_bps ?? 3000;
-  const juniorFeeBps = Math.max(0, 10_000 - seniorFeeBps);
-  const seniorGainBps = vaultState?.senior_pnl_gain_share_bps ?? 2000;
-  const juniorGainBps = Math.max(0, 10_000 - seniorGainBps);
+  const seniorFeeWeightBps = vaultState?.senior_fee_share_bps ?? 5000;
+  const seniorGainWeightBps = vaultState?.senior_pnl_gain_share_bps ?? 3000;
+  const seniorFeeWeightX = (seniorFeeWeightBps / 10_000).toFixed(1);
+  const seniorGainWeightX = (seniorGainWeightBps / 10_000).toFixed(1);
   const ugnotFactorBps = toSafeBigInt(vaultState?.ugnot_factor_bps ?? 8500);
   const gnotPrice8Big = toSafeBigInt(gnotPrice8);
 
@@ -120,11 +120,11 @@ export function PortfolioView({
       seniorPoolUsd8: toSafeBigInt(vaultState.senior_pool_ausdc ?? 0) * 100n,
       juniorPoolUsd8: toSafeBigInt((trancheEnabled ? vaultState.junior_pool_ausdc : vaultState.lp_pool_ausdc) ?? 0) * 100n,
       netTraderUpnlUsd8: toSafeBigInt(solvency?.net_trader_upnl_usd),
-      seniorPnlGainShareBps: seniorGainBps,
+      seniorPnlGainShareBps: seniorGainWeightBps,
       hasSenior: (vaultState.salp_total_supply ?? 0) > 0,
       hasJunior: (vaultState.alp_total_supply ?? 0) > 0,
     });
-  }, [vaultState, trancheEnabled, solvency?.net_trader_upnl_usd, seniorGainBps]);
+  }, [vaultState, trancheEnabled, solvency?.net_trader_upnl_usd, seniorGainWeightBps]);
 
   const alpSupplyBig = toSafeBigInt(vaultState?.alp_total_supply ?? 0);
   const salpSupplyBig = toSafeBigInt(vaultState?.salp_total_supply ?? 0);
@@ -172,6 +172,7 @@ export function PortfolioView({
       "market_id",
       "side",
       "order_type",
+      "clearing_mode",
       "fee_mode",
       "size_usd",
       "exec_price",
@@ -187,6 +188,7 @@ export function PortfolioView({
       t.market_id,
       t.side,
       t.order_type || (t.reduce_only ? "CLOSE" : "FILL"),
+      t.clearing_mode || "POOL",
       t.fee_mode ?? "FLAT",
       (t.size_usd / 1e8).toFixed(4),
       (t.exec_price / 1e8).toFixed(6),
@@ -610,7 +612,7 @@ export function PortfolioView({
                   <td className="mono">{formatToken6(userAlp)} ALP</td>
                   <td className="mono">{formatUsd8(alpValueUsd8)}</td>
                   <td className="text-secondary">
-                    First-loss cushion · {(juniorFeeBps / 100).toFixed(0)}% fee / {(juniorGainBps / 100).toFixed(0)}% gain
+                    First-loss cushion · 1.0x TVL-weighted fee &amp; gain share
                   </td>
                   <td style={{ textAlign: "right" }}>
                     <button type="button" className="btn-ghost" onClick={onNavigateVault}>
@@ -628,7 +630,7 @@ export function PortfolioView({
                     <td className="mono">{formatToken6(userSalp)} sALP</td>
                     <td className="mono">{formatUsd8(salpValueUsd8)}</td>
                     <td className="text-secondary">
-                      Protected tranche · {(seniorFeeBps / 100).toFixed(0)}% fee / {(seniorGainBps / 100).toFixed(0)}% gain
+                      Protected tranche · {seniorFeeWeightX}x fee / {seniorGainWeightX}x gain (TVL-weighted)
                     </td>
                     <td style={{ textAlign: "right" }}>
                       <button type="button" className="btn-ghost" onClick={onNavigateVault}>
@@ -681,6 +683,7 @@ export function PortfolioView({
                         <td className="text-secondary">
                           <span style={{ display: "inline-flex", gap: 4, flexWrap: "wrap" }}>
                             <span>{t.order_type || (t.reduce_only ? "CLOSE" : "FILL")}</span>
+                            {(t.clearing_mode ?? "").toUpperCase() === "RFQ" && <span className="v2-pill cow">RFQ</span>}
                             {(t.cow_matched_usd ?? 0) > 0 && <span className="v2-pill cow">CoW</span>}
                             {t.fee_mode === "PNL_SHARE" && <span className="v2-pill pnl">PNL</span>}
                           </span>

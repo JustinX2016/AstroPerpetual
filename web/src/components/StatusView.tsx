@@ -190,7 +190,9 @@ export function StatusView({
     (vaultState?.salp_total_supply !== undefined ? (vaultState.junior_pool_ausdc ?? 0) : (vaultState?.lp_pool_ausdc ?? 0)) / 1e6;
   const insuranceAusdc = (vaultState?.insurance_ausdc ?? (solvency?.insurance_usd ?? 0) / 100) / 1e6;
   const rebateAusdc = (vaultState?.loss_rebate_ausdc ?? (solvency?.loss_rebate_usd ?? 0) / 100) / 1e6;
-  const stackTotal = Math.max(1, seniorAusdc + juniorAusdc + insuranceAusdc + rebateAusdc);
+  const ugnotReserveRaw6 = vaultState?.ugnot_reserve_ausdc ?? engineState?.ugnot_reserve_ausdc ?? 0;
+  const ugnotReserveAusdc = ugnotReserveRaw6 / 1e6;
+  const stackTotal = Math.max(1, seniorAusdc + juniorAusdc + insuranceAusdc + rebateAusdc + ugnotReserveAusdc);
 
   return (
     <div className="page-container">
@@ -664,7 +666,7 @@ export function StatusView({
             <div className="pane-bar">
               <strong style={{ fontSize: 12 }}>{ms.stackTitle}</strong>
               <span className="mono text-secondary" style={{ fontSize: 11 }}>
-                Total Reserves {formatToken6((seniorAusdc + juniorAusdc + insuranceAusdc + rebateAusdc) * 1e6)} aUSDC
+                Total Reserves {formatToken6((seniorAusdc + juniorAusdc + insuranceAusdc + rebateAusdc + ugnotReserveAusdc) * 1e6)} aUSDC
               </span>
             </div>
             <div className="card-panel-body">
@@ -673,6 +675,9 @@ export function StatusView({
                 <div style={{ width: `${(juniorAusdc / stackTotal) * 100}%`, background: "var(--brand-light)" }} title="Junior ALP" />
                 <div style={{ width: `${(insuranceAusdc / stackTotal) * 100}%`, background: "var(--warn)" }} title="Insurance Fund" />
                 <div style={{ width: `${(rebateAusdc / stackTotal) * 100}%`, background: "var(--cyan)" }} title="Skew Rebate Pool" />
+                {ugnotReserveAusdc > 0 && (
+                  <div style={{ width: `${(ugnotReserveAusdc / stackTotal) * 100}%`, background: "#a78bfa" }} title="ugnot Isolated Reserve" />
+                )}
               </div>
 
               <div className="alloc-legend">
@@ -696,6 +701,13 @@ export function StatusView({
                   <span className="text-secondary">Skew Rebate Pool</span>
                   <strong className="mono">${rebateAusdc.toLocaleString("en-US", { maximumFractionDigits: 2 })}</strong>
                 </div>
+                {ugnotReserveAusdc > 0 && (
+                  <div className="alloc-legend-item">
+                    <span className="alloc-dot" style={{ background: "#a78bfa" }} />
+                    <span className="text-secondary">ugnot Reserve</span>
+                    <strong className="mono">${ugnotReserveAusdc.toLocaleString("en-US", { maximumFractionDigits: 2 })}</strong>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -744,6 +756,16 @@ export function StatusView({
                     <td className="mono">{solvency ? formatUsd8(solvency.loss_rebate_usd ?? 0) : "—"}</td>
                     <td className="text-secondary">Dedicated pool paying counter-skew maker &amp; loss rebates.</td>
                   </tr>
+                  {ugnotReserveRaw6 > 0 && (
+                    <tr>
+                      <td>ugnot Isolated Reserve</td>
+                      <td><span className="badge-soft">RESERVE</span></td>
+                      <td className="mono">{formatToken6(ugnotReserveRaw6)} aUSDC</td>
+                      <td className="text-secondary">
+                        Dedicated aUSDC buffer isolating native GNOT-collateral PnL ahead of LP equity &amp; Insurance.
+                      </td>
+                    </tr>
+                  )}
                   <tr>
                     <td>Trader Margin + Pending Commits</td>
                     <td><span className="badge-soft">LIABILITY</span></td>
