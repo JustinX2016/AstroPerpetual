@@ -58,6 +58,7 @@ interface OrderTicketProps {
   ausdcBalance: number;
   ugnotBalance: number;
   market?: MarketInfo;
+  markets?: MarketInfo[];
   vault?: VaultState;
   engineState?: EngineState;
   positions?: PositionInfo[];
@@ -84,6 +85,7 @@ export function OrderTicket({
   ausdcBalance,
   ugnotBalance,
   market,
+  markets,
   vault,
   engineState,
   positions,
@@ -427,6 +429,125 @@ export function OrderTicket({
     return "";
   }, [isRfq, market, preview, effReduceOnly, collateralDenom, vault, engineState, side]);
 
+  const allMarketsForUtil = useMemo(
+    () => (markets && markets.length > 0 ? markets : market ? [market] : []),
+    [markets, market]
+  );
+
+  const orderSafetyError = useMemo(() => {
+    if (!market) return "";
+    if (market.paused || engineState?.paused || vault?.paused) {
+      return `${market.market_id} or engine is currently paused.`;
+    }
+    if ((engineState?.close_only || vault?.close_only || market.reduce_only) && !effReduceOnly) {
+      return "Protocol/market is in close-only mode — enable Reduce-Only to exit.";
+    }
+    if (!preview || isRfq) return "";
+    if (account) {
+      const reqExecUgnot = toSafeBigInt(minExecFeeUgnot || 1_200_000);
+      const reqCollUgnot = !effReduceOnly && collateralDenom === "ugnot" ? preview.collAmt6 : 0n;
+      const totalUgnotNeeded = reqExecUgnot + reqCollUgnot;
+      if (toSafeBigInt(ugnotBalance) < totalUgnotNeeded) {
+        return `Insufficient GNOT: need ${formatToken6(totalUgnotNeeded)} GNOT (${collateralDenom === "ugnot" && !effReduceOnly ? "collateral + " : ""}${(Number(reqExecUgnot) / 1e6).toFixed(2)} GNOT keeper bounty).`;
+      }
+      if (!effReduceOnly && collateralDenom === "ausdc" && preview.collAmt6 > toSafeBigInt(ausdcBalance)) {
+        return `Insufficient aUSDC balance: need ${formatToken6(preview.collAmt6)}, wallet has ${formatToken6(ausdcBalance)}.`;
+      }
+    }
+    if (!effReduceOnly && preview.sizeDeltaUSD8 > 0n) {
+      const capUsd8 = toSafeBigInt(side === "LONG" ? market.max_long_oi_usd : market.max_short_oi_usd);
+      const curUsd8 = toSafeBigInt(side === "LONG" ? market.long_size_usd : market.short_size_usd);
+      if (capUsd8 > 0n && curUsd8 + preview.sizeDeltaUSD8 > capUsd8) {
+        return `Exceeds ${market.market_id} ${side} OI cap (${formatCompactUsd8(capUsd8)}).`;
+      }
+      if (vault && vault.lp_pool_ausdc > 0) {
+        const nextMarkets = allMarketsForUtil.map((mkt) =>
+          mkt.market_id !== market.market_id
+            ? mkt
+            : {
+                ...mkt,
+                long_size_usd: side === "LONG" ? mkt.long_size_usd + Number(preview.sizeDeltaUSD8) : mkt.long_size_usd,
+                short_size_usd: side === "SHORT" ? mkt.short_size_usd + Number(preview.sizeDeltaUSD8) : mkt.short_size_usd,
+              }
+        );
+        const maxBps = vault.max_utilization_bps ?? 8000;
+        const utilAfter = computeVaultUtilization(nextMarkets, vault.lp_pool_ausdc, maxBps);
+        const utilBefore = computeVaultUtilization(allMarketsForUtil, vault.lp_pool_ausdc, maxBps);
+        const maxNetPct = maxBps / 100;
+        const maxGrossPct = maxNetPct * 2;
+        if (utilAfter.netPct > maxNetPct && utilAfter.netPct > utilBefore.netPct) {
+          return `Order pushes Vault net utilization to ${utilAfter.netPct.toFixed(1)}% (limit ${maxNetPct}%).`;
+        }
+        if (utilAfter.grossPct > maxGrossPct && utilAfter.grossPct > utilBefore.grossPct) {
+          return `Order pushes Vault gross utilization to ${utilAfter.grossPct.toFixed(1)}% (limit ${maxGrossPct}%).`;
+        }
+      }
+    }
+    if (effOrderType !== "MARKET") {
+      if (preview.trig8 <= 0n) {
+        return `${effOrderType} order requires a trigger price > 0.`;
+      }
+      const mark8 = toSafeBigInt(oraclePrice8);
+      if (mark8 > 0n) {
+        if (effOrderType === "LIMIT") {
+          const isBuy = (side === "LONG") !== effReduceOnly;
+          if (isBuy && preview.trig8 > mark8) {
+            return "LIMIT buy trigger should be at or below oracle mark (use MARKET for immediate fill).";
+          }
+          if (!isBuy && preview.trig8 < mark8) {
+            return "LIMIT sell trigger should be at or above oracle mark (use MARKET for immediate fill).";
+          }
+        } else if (effOrderType === "TP") {
+          if (side === "LONG" && preview.trig8 <= mark8) {
+            return "LONG Take-Profit trigger must be strictly above current oracle mark.";
+          }
+          if (side === "SHORT" && preview.trig8 >= mark8) {
+            return "SHORT Take-Profit trigger must be strictly below current oracle mark.";
+          }
+        } else if (effOrderType === "SL") {
+          if (side === "LONG" && preview.trig8 >= mark8) {
+            return "LONG Stop-Loss trigger must be strictly below current oracle mark.";
+          }
+          if (side === "SHORT" && preview.trig8 <= mark8) {
+            return "SHORT Stop-Loss trigger must be strictly above current oracle mark.";
+          }
+        }
+      }
+    }
+    return "";
+  }, [
+    market,
+    engineState?.paused,
+    engineState?.close_only,
+    vault,
+    effReduceOnly,
+    preview,
+    isRfq,
+    account,
+    minExecFeeUgnot,
+    collateralDenom,
+    ugnotBalance,
+    ausdcBalance,
+    side,
+    allMarketsForUtil,
+    effOrderType,
+    oraclePrice8,
+  ]);
+
+  const orderSafetyWarn = useMemo(() => {
+    if (!preview || isRfq) return "";
+    const warns: string[] = [];
+    const slip = Number(slippageBps || "0");
+    if (slip > 200) {
+      warns.push(`High slippage tolerance (${(slip / 100).toFixed(2)}% > 2.00%)`);
+    }
+    const absImpact = preview.impactBps < 0n ? -preview.impactBps : preview.impactBps;
+    if (absImpact >= 50n) {
+      warns.push(`High skew price impact (${absImpact.toString()} bps)`);
+    }
+    return warns.join(" · ");
+  }, [preview, isRfq, slippageBps]);
+
   const rfqFillSize8 = useMemo(() => {
     const parsed = parseDecimalToBigInt(rfqSizeUsdInput, 8);
     return parsed !== null && parsed > 0n ? parsed : 0n;
@@ -441,6 +562,12 @@ export function OrderTicket({
   const rfqValidationError = useMemo(() => {
     if (!isRfq || !market) return "";
     if (!engineState?.rfq_enabled) return "RFQ execution is currently disabled on this network.";
+    if (engineState?.paused || market.paused || vault?.paused) {
+      return "Trading is currently paused on this market.";
+    }
+    if (engineState?.close_only && !effReduceOnly) {
+      return "Engine is in close-only mode (enable Reduce-Only).";
+    }
     if (rfqFillSize8 <= 0n) return "Enter a positive RFQ fill notional in USD.";
     if (market.min_order_size_usd > 0 && rfqFillSize8 < toSafeBigInt(market.min_order_size_usd)) {
       return `Below market minimum notional (${formatUsd8(market.min_order_size_usd)}).`;
@@ -488,7 +615,7 @@ export function OrderTicket({
       return "Missing valid g1... registered maker address.";
     }
     return "";
-  }, [isRfq, market, engineState, rfqFillSize8, rfqColl6, effReduceOnly, maxLev, rfqQuote, side, account, nowSecState, oraclePrice8]);
+  }, [isRfq, market, engineState, vault?.paused, rfqFillSize8, rfqColl6, effReduceOnly, maxLev, rfqQuote, side, account, nowSecState, oraclePrice8]);
 
   const rfqCanSubmit = Boolean(isRfq && rfqQuote && !rfqValidationError && (tick?.packed_observations || rfqQuote.packed_feed_obs));
 
@@ -615,9 +742,21 @@ export function OrderTicket({
         }),
         signal: AbortSignal.timeout(6000),
       });
-      const body = (await res.json()) as RfqQuotePayload & { error?: string };
+      const rawText = await res.text();
+      let body: (RfqQuotePayload & { error?: string }) | null = null;
+      if (rawText) {
+        try {
+          body = JSON.parse(rawText) as RfqQuotePayload & { error?: string };
+        } catch {
+          body = null;
+        }
+      }
       if (!res.ok) {
-        throw new Error(body.error || `RFQ HTTP ${res.status}`);
+        const fallbackMsg = rawText.trim().slice(0, 140);
+        throw new Error(body?.error || (fallbackMsg ? `RFQ HTTP ${res.status}: ${fallbackMsg}` : `RFQ HTTP ${res.status}`));
+      }
+      if (!body || typeof body !== "object") {
+        throw new Error("Invalid non-JSON response from RFQ quoter.");
       }
       setRfqQuote(body);
     } catch (e) {
@@ -720,6 +859,10 @@ export function OrderTicket({
     }
     if (ugnotCapReason) {
       onError(ugnotCapReason);
+      return;
+    }
+    if (orderSafetyError) {
+      onError(orderSafetyError);
       return;
     }
     if (belowMinNotional) {
@@ -1267,6 +1410,12 @@ export function OrderTicket({
           {ugnotCapReason && (
             <div className="ft-hint is-warn">{ugnotCapReason}</div>
           )}
+          {orderSafetyError && (
+            <div className="ft-hint is-warn">{orderSafetyError}</div>
+          )}
+          {!orderSafetyError && orderSafetyWarn && (
+            <div className="ft-hint is-warn">{orderSafetyWarn}</div>
+          )}
 
           <div className="ft-v1-note">
             {isV2Engine
@@ -1282,7 +1431,7 @@ export function OrderTicket({
             <RippleButton
               variant={side === "LONG" ? "long" : "short"}
               style={{ width: "100%" }}
-              disabled={busy || !preview || belowMinNotional || pnlShareSkewBlocked || Boolean(ugnotCapReason) || Boolean(flashTargets?.tpUnreachable)}
+              disabled={busy || !preview || belowMinNotional || pnlShareSkewBlocked || Boolean(ugnotCapReason) || Boolean(orderSafetyError) || Boolean(flashTargets?.tpUnreachable)}
               onClick={submitOrder}
             >
               {busy
@@ -1791,6 +1940,12 @@ export function OrderTicket({
               Min notional is {formatUsd8(market.min_order_size_usd)} — increase collateral or leverage.
             </div>
           )}
+          {orderSafetyError && (
+            <div className="ft-hint is-warn">{orderSafetyError}</div>
+          )}
+          {!orderSafetyError && orderSafetyWarn && (
+            <div className="ft-hint is-warn">{orderSafetyWarn}</div>
+          )}
 
           {!account ? (
             <RippleButton variant="primary" style={{ height: 40, width: "100%" }} onClick={onConnect}>
@@ -1800,7 +1955,7 @@ export function OrderTicket({
             <RippleButton
               variant={side === "LONG" ? "long" : "short"}
               style={{ width: "100%" }}
-              disabled={busy || !preview || belowMinNotional || pnlShareSkewBlocked || Boolean(ugnotCapReason)}
+              disabled={busy || !preview || belowMinNotional || pnlShareSkewBlocked || Boolean(ugnotCapReason) || Boolean(orderSafetyError)}
               onClick={submitOrder}
             >
               {busy
@@ -1872,7 +2027,7 @@ export function OrderTicket({
               ? Math.min(100, (Math.abs(market.long_size_usd - market.short_size_usd) / (availPoolAusdc * 100)) * 100)
               : 0;
           const maxNetPct = (vault.max_utilization_bps ?? 8000) / 100;
-          const totalUtil = market ? computeVaultUtilization([market], availPoolAusdc, vault.max_utilization_bps ?? 8000) : null;
+          const totalUtil = computeVaultUtilization(allMarketsForUtil, availPoolAusdc, vault.max_utilization_bps ?? 8000);
           return (
           <div style={{ marginTop: 4 }}>
             <div className="gauge-track" style={{ height: 4 }}>

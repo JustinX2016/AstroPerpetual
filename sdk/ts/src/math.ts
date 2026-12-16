@@ -70,23 +70,17 @@ export function validateSendCoins(send?: string): string {
   return clean;
 }
 
-/** Mirrors p/astroperp/math.ExecutionPrice skew midpoint formula. */
-export function estimateExecutionPrice(params: {
-  oraclePrice: bigint;
-  longOI: bigint;
-  shortOI: bigint;
-  sizeDeltaUSD: bigint;
-  isLong: boolean;
-  isIncrease: boolean;
-  skewScaleUSD: bigint;
-}): { execPrice: bigint; impactBps: bigint } {
-  const { oraclePrice, longOI, shortOI, sizeDeltaUSD, isLong, isIncrease, skewScaleUSD } = params;
-  if (oraclePrice <= 0n || sizeDeltaUSD <= 0n || skewScaleUSD <= 0n) {
+/** Exact midpoint skew price impact matching p/astroperp/math.ExecutionPrice. */
+export function priceFromSkewRange(
+  oraclePrice: bigint,
+  skewBefore: bigint,
+  skewAfter: bigint,
+  skewScaleUSD: bigint,
+  isBuy: boolean
+): { execPrice: bigint; impactBps: bigint } {
+  if (oraclePrice <= 0n || skewScaleUSD <= 0n) {
     return { execPrice: oraclePrice, impactBps: 0n };
   }
-  const skewBefore = longOI - shortOI;
-  const isBuy = isLong === isIncrease;
-  const skewAfter = isBuy ? skewBefore + sizeDeltaUSD : skewBefore - sizeDeltaUSD;
   const skewSum = skewBefore + skewAfter;
   const denom = 2n * skewScaleUSD;
 
@@ -111,6 +105,134 @@ export function estimateExecutionPrice(params: {
     execPrice = delta >= oraclePrice ? 1n : oraclePrice - delta;
   }
   return { execPrice, impactBps };
+}
+
+/** Mirrors p/astroperp/math.ExecutionPrice skew midpoint formula. */
+export function estimateExecutionPrice(params: {
+  oraclePrice: bigint;
+  longOI: bigint;
+  shortOI: bigint;
+  sizeDeltaUSD: bigint;
+  isLong: boolean;
+  isIncrease: boolean;
+  skewScaleUSD: bigint;
+}): { execPrice: bigint; impactBps: bigint } {
+  const { oraclePrice, longOI, shortOI, sizeDeltaUSD, isLong, isIncrease, skewScaleUSD } = params;
+  if (oraclePrice <= 0n || sizeDeltaUSD <= 0n || skewScaleUSD <= 0n) {
+    return { execPrice: oraclePrice, impactBps: 0n };
+  }
+  const skewBefore = longOI - shortOI;
+  const isBuy = isLong === isIncrease;
+  const skewAfter = isBuy ? skewBefore + sizeDeltaUSD : skewBefore - sizeDeltaUSD;
+  return priceFromSkewRange(oraclePrice, skewBefore, skewAfter, skewScaleUSD, isBuy);
+}
+
+/** Computes synthetic ratio price (basePrice * 1e8 / quotePrice). */
+export function computeRatioPrice(basePrice: bigint, quotePrice: bigint): bigint {
+  if (basePrice <= 0n || quotePrice <= 0n) {
+    throw new RangeError("basePrice and quotePrice must be > 0");
+  }
+  const out = (basePrice * PRICE_SCALE) / quotePrice;
+  if (out <= 0n) {
+    throw new RangeError("computed ratio price rounds to 0");
+  }
+  return out;
+}
+
+/** Computes closing fee under PNL_SHARE mode: max(baseCloseFee, ceil(netPnL * pnlShareBps / 10000)). */
+export function computePnLShareCloseFee(
+  sizeUSD: bigint,
+  netPnLBeforeFee: bigint,
+  takerFeeBps: bigint,
+  pnlShareBps: bigint
+): bigint {
+  const baseFee = ceilDivBigInt(sizeUSD * takerFeeBps, BPS_SCALE);
+  if (netPnLBeforeFee <= 0n || pnlShareBps <= 0n) {
+    return baseFee;
+  }
+  const shareFee = ceilDivBigInt(netPnLBeforeFee * pnlShareBps, BPS_SCALE);
+  return shareFee > baseFee ? shareFee : baseFee;
+}
+
+/** Full position health evaluation (supports PNL_SHARE, funding/borrow owed, and soft partial liquidation MMR). */
+export function evaluatePosition(params: {
+  side: Side;
+  collateralDenom: CollateralDenom;
+  collateralAmt: bigint;
+  sizeUSD: bigint;
+  sizeBase: bigint;
+  markPrice: bigint;
+  maintMarginBps: bigint;
+  takerFeeBps: bigint;
+  feeMode?: "STANDARD" | "PNL_SHARE";
+  pnlShareBps?: bigint;
+  fundingOwedUSD?: bigint;
+  borrowOwedUSD?: bigint;
+  softLiqFactorBps?: bigint;
+  gnotPriceUSD?: bigint;
+  ugnotFactorBps?: bigint;
+}): {
+  collateralUSD: bigint;
+  unrealizedPnL: bigint;
+  closeFeeUSD: bigint;
+  equityUSD: bigint;
+  hardMaintUSD: bigint;
+  softMaintUSD: bigint;
+  isLiquidatable: boolean;
+  isSoftLiquidatable: boolean;
+} {
+  const {
+    side,
+    collateralDenom,
+    collateralAmt,
+    sizeUSD,
+    sizeBase,
+    markPrice,
+    maintMarginBps,
+    takerFeeBps,
+    feeMode = "STANDARD",
+    pnlShareBps = 2000n,
+    fundingOwedUSD = 0n,
+    borrowOwedUSD = 0n,
+    softLiqFactorBps = 10000n,
+    gnotPriceUSD = 0n,
+    ugnotFactorBps = 8500n,
+  } = params;
+
+  const baseEq = estimatePositionEquity({
+    side,
+    collateralDenom,
+    collateralAmt,
+    sizeUSD,
+    sizeBase,
+    markPrice,
+    takerFeeBps,
+    gnotPriceUSD,
+    ugnotFactorBps,
+  });
+  const curNotional = ceilDivBigInt(sizeBase * markPrice, PRICE_SCALE);
+  const netBeforeFee = baseEq.unrealizedPnL - fundingOwedUSD - borrowOwedUSD;
+  const closeFeeUSD =
+    feeMode === "PNL_SHARE"
+      ? computePnLShareCloseFee(curNotional, netBeforeFee, takerFeeBps, pnlShareBps)
+      : ceilDivBigInt(curNotional * takerFeeBps, BPS_SCALE);
+  const equityUSD = baseEq.collateralUSD + netBeforeFee - closeFeeUSD;
+  const maintBase = curNotional > sizeUSD ? curNotional : sizeUSD;
+  const hardMaintUSD = ceilDivBigInt(maintBase * maintMarginBps, BPS_SCALE);
+  const effSoftBps =
+    softLiqFactorBps > BPS_SCALE ? ceilDivBigInt(maintMarginBps * softLiqFactorBps, BPS_SCALE) : maintMarginBps;
+  const softMaintUSD = ceilDivBigInt(maintBase * effSoftBps, BPS_SCALE);
+
+  return {
+    collateralUSD: baseEq.collateralUSD,
+    unrealizedPnL: baseEq.unrealizedPnL,
+    closeFeeUSD,
+    equityUSD,
+    hardMaintUSD,
+    softMaintUSD,
+    isLiquidatable: equityUSD <= hardMaintUSD,
+    isSoftLiquidatable: equityUSD <= softMaintUSD,
+  };
 }
 
 export function estimatePositionEquity(params: {

@@ -201,3 +201,37 @@ func TestClientHardeningAndBroadcasterKeyValidation(t *testing.T) {
 		t.Fatal("expected error for key name starting with '-'")
 	}
 }
+
+func TestIsTransientRPCErrAndBlockTimeFailover(t *testing.T) {
+	if !isTransientRPCErr(-32603, "internal error", "height is not available") {
+		t.Fatal("expected -32603 / pruned to be transient")
+	}
+	if !isTransientRPCErr(-32000, "could not find results for height #100: pruned", "") {
+		t.Fatal("expected pruned height to fail over")
+	}
+	if isTransientRPCErr(-32000, "vm panic", "division by zero") {
+		t.Fatal("expected vm panic not to fail over")
+	}
+
+	pruned := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"error":{"code":-32000,"message":"height is not available","data":"pruned"}}`))
+	}))
+	defer pruned.Close()
+
+	archive := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"result":{"block_meta":{"header":{"time":"2026-12-11T05:06:07Z"}}}}`))
+	}))
+	defer archive.Close()
+
+	cli, err := NewClient([]string{pruned.URL, archive.URL}, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bt, err := cli.BlockTime(context.Background(), 12345)
+	if err != nil {
+		t.Fatalf("expected BlockTime failover to archive node, got err=%v", err)
+	}
+	if bt.Unix() != 1796965567 {
+		t.Fatalf("unexpected block time parsed: %v (%d)", bt, bt.Unix())
+	}
+}

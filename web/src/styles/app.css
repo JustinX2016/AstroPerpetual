@@ -5320,3 +5320,115 @@ table.data-table.home-compare-table td:nth-child(2) {
     grid-template-columns: 1fr;
   }
 }
+
+.badge-warn {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.34);
+}
+
+.network-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 9px 16px;
+  border-bottom: 1px solid rgba(245, 158, 11, 0.36);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.14), rgba(14, 17, 25, 0.94));
+  font-size: 12.5px;
+}
+
+.network-banner-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+}
+
+.mobile-menu-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.mobile-menu-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+.mobile-nav-drawer {
+  display: none;
+}
+
+.mobile-trade-tabs {
+  display: none;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.mobile-trade-tabs .chip-btn {
+  flex: 1;
+  text-align: center;
+  justify-content: center;
+}
+
+@media (max-width: 1023px) {
+  .topbar-left .nav-tabs-track,
+  .topbar-left .more-nav-wrap {
+    display: none;
+  }
+
+  .mobile-menu-btn {
+    display: inline-flex;
+  }
+
+  .mobile-nav-drawer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+    padding-top: 10px;
+    margin-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+
+  .mobile-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-input);
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .mobile-nav-item.is-active {
+    color: var(--text-primary);
+    border-color: rgba(59, 130, 246, 0.45);
+    background: rgba(59, 130, 246, 0.14);
+  }
+
+  .mobile-trade-tabs {
+    display: flex;
+  }
+
+  .terminal-grid[data-mobile-pane="chart"] > :not(:nth-child(1)),
+  .terminal-grid[data-mobile-pane="book"] > :not(:nth-child(2)),
+  .terminal-grid[data-mobile-pane="trade"] > :not(:nth-child(3)) {
+    display: none;
+  }
+}

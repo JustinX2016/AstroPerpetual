@@ -1,20 +1,29 @@
 import { Activity, ArrowRight, Check, Copy, Search, Trophy } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
 import { useI18n } from "../lib/i18n";
 import { formatCompactUsd8, formatToken6, formatUsd8 } from "../lib/perpMath";
-import type { LeaderboardEntry, VaultState } from "../types/perp";
+import type { LeaderboardEntry, NetworkConfig, TradeRecordInfo, VaultState } from "../types/perp";
 import { SpotlightCard } from "./animate-ui";
 
 interface LeaderboardViewProps {
   entries: LeaderboardEntry[];
+  recentTrades?: TradeRecordInfo[];
+  network?: NetworkConfig;
   indexerUrl: string;
   indexerConnected?: boolean;
   vaultState?: VaultState;
   onLaunchTrade?: () => void;
 }
 
-export function LeaderboardView({ entries, indexerConnected, vaultState, onLaunchTrade }: LeaderboardViewProps) {
+export function LeaderboardView({
+  entries,
+  recentTrades = [],
+  network,
+  indexerConnected,
+  vaultState,
+  onLaunchTrade,
+}: LeaderboardViewProps) {
   const { m } = useI18n();
   const ml = m.dapp.leaderboard;
   const [copiedAddr, setCopiedAddr] = useState("");
@@ -27,11 +36,29 @@ export function LeaderboardView({ entries, indexerConnected, vaultState, onLaunc
     };
   }, []);
 
-  const maxVol = entries.reduce((m, e) => Math.max(m, e.volume_usd), 0);
-  const totalVol = entries.reduce((s, e) => s + e.volume_usd, 0);
-  const totalTrades = entries.reduce((s, e) => s + e.trades, 0);
+  const effectiveEntries = useMemo(() => {
+    if (entries.length > 0) return entries;
+    if (recentTrades.length === 0) return [];
+    const agg = new Map<string, LeaderboardEntry>();
+    for (const tr of recentTrades) {
+      if (!tr.trader) continue;
+      const cur = agg.get(tr.trader) ?? { trader: tr.trader, volume_usd: 0, trades: 0, realized_pnl: 0 };
+      cur.volume_usd += Number(tr.size_usd || 0);
+      cur.trades += 1;
+      cur.realized_pnl += Number(tr.realized_pnl || 0);
+      agg.set(tr.trader, cur);
+    }
+    return Array.from(agg.values()).sort((a, b) =>
+      b.realized_pnl !== a.realized_pnl ? b.realized_pnl - a.realized_pnl : b.volume_usd - a.volume_usd
+    );
+  }, [entries, recentTrades]);
+  const usingFallback = entries.length === 0 && effectiveEntries.length > 0;
 
-  const rankedEntries = entries.map((e, idx) => ({ ...e, rank: idx + 1 }));
+  const maxVol = effectiveEntries.reduce((mx, e) => Math.max(mx, e.volume_usd), 0);
+  const totalVol = effectiveEntries.reduce((s, e) => s + e.volume_usd, 0);
+  const totalTrades = effectiveEntries.reduce((s, e) => s + e.trades, 0);
+
+  const rankedEntries = effectiveEntries.map((e, idx) => ({ ...e, rank: idx + 1 }));
   const visibleEntries = rankedEntries.filter((e) =>
     query.trim() ? e.trader.toLowerCase().includes(query.trim().toLowerCase()) : true
   );
@@ -48,8 +75,10 @@ export function LeaderboardView({ entries, indexerConnected, vaultState, onLaunc
       <div className="grid-4">
         <div className="kpi-tile">
           <span className="stat-label">{ml.tradersLabel}</span>
-          <span className="kpi-val">{entries.length}</span>
-          <span className="kpi-sub">Onyx</span>
+          <span className="kpi-val">{effectiveEntries.length}</span>
+          <span className="kpi-sub">
+            {network?.chainId ?? "onyx-1"}{usingFallback ? " (On-chain fallback)" : ""}
+          </span>
         </div>
 
         <div className="kpi-tile">
@@ -75,7 +104,7 @@ export function LeaderboardView({ entries, indexerConnected, vaultState, onLaunc
 
       <div className="lb-podium">
         {podiumSlots.map((idx) => {
-          const e = entries[idx];
+          const e = effectiveEntries[idx];
           const meta = podiumMeta[idx];
           return (
             <SpotlightCard key={meta.rank} className={`lb-podium-card ${meta.cls}`}>

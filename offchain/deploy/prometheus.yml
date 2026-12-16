@@ -11,3 +11,9 @@ scrape_configs:
   - job_name: astro-indexer
     static_configs:
       - targets: ["astro-indexer:8092"]
+  - job_name: astro-rfq-quoter
+    static_configs:
+      - targets: ["astro-rfq-quoter:8093"]
+  - job_name: astro-solvency
+    static_configs:
+      - targets: ["astro-solvency:8094"]

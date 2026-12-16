@@ -92,9 +92,20 @@ export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalPro
                 your private keys and sign every transaction independently via Adena Wallet or <span className="mono">gnokey</span>.
               </p>
               <p style={{ margin: 0 }} className="text-secondary">
-                <strong>2. Onyx Testnet Environment:</strong> All assets on {network.label} (<span className="mono">aUSDC</span>,{" "}
-                <span className="mono">GNOT</span>, <span className="mono">ALP</span>, and <span className="mono">sALP</span>)
-                are non-monetary testnet tokens used strictly for testing AstroPerp v3 mechanics and carry no real-world value.
+                <strong>2. {network.id === "mainnet" ? "Gno.land Mainnet Environment" : "Testnet Environment"}:</strong>{" "}
+                {network.id === "mainnet" ? (
+                  <>
+                    You are interacting with <span className="mono">{network.label}</span> ({network.chainId}).
+                    Ensure realms are enabled on-chain and carefully verify asset balances and transaction gas fees
+                    before signing any mainnet transaction.
+                  </>
+                ) : (
+                  <>
+                    All assets on {network.label} (<span className="mono">aUSDC</span>,{" "}
+                    <span className="mono">GNOT</span>, <span className="mono">ALP</span>, and <span className="mono">sALP</span>)
+                    are non-monetary testnet tokens used strictly for testing AstroPerp v3 mechanics and carry no real-world value.
+                  </>
+                )}
               </p>
               <p style={{ margin: 0 }} className="text-secondary">
                 <strong>3. Direct On-Chain Execution:</strong> Neither the web client nor any off-chain keeper takes custody
@@ -136,7 +147,7 @@ export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalPro
                   background: "rgba(245, 158, 11, 0.08)",
                 }}
               >
-                <strong style={{ color: "var(--warn)" }}>Pre-Audit Testnet Disclosure:</strong> AstroPerp v3
+                <strong style={{ color: "var(--warn)" }}>Pre-Audit Security Disclosure:</strong> AstroPerp v3
                 has passed internal Gno unit tests, Go math fuzz tests, security review passes, and Onyx live integration checks, and{" "}
                 <strong>has not yet undergone a third-party external security audit</strong>.
               </div>

@@ -24,6 +24,26 @@ interface MarketBarProps {
   tickHistoryByFeed: Record<string, TickPoint[]>;
 }
 
+function OracleAgeStat({ tick }: { tick?: BoltTickFrame }) {
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const t = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const ageSec = tick ? Math.max(0, nowSec - tick.timestamp) : null;
+  return (
+    <div className="ticker-stat">
+      <span className="stat-label">Oracle Quorum</span>
+      <span
+        className="stat-value"
+        style={{ color: tick?.quorum_met ? "var(--long)" : "var(--warn)" }}
+      >
+        {tick ? `${tick.signer_count}/${tick.threshold} · ${ageSec}s ago` : "Connecting..."}
+      </span>
+    </div>
+  );
+}
+
 export function MarketBar({
   markets,
   selectedMarketId,
@@ -35,13 +55,7 @@ export function MarketBar({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | "usd" | "ratio">("all");
-  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const popRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const t = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
-    return () => clearInterval(t);
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -94,7 +108,6 @@ export function MarketBar({
     : 0;
   const hourlyFund = clampedFundYr / (365 * 24);
 
-  const ageSec = tick ? Math.max(0, nowSec - tick.timestamp) : null;
   const totalOI = active ? active.long_size_usd + active.short_size_usd : 0;
   const longPct = totalOI > 0 && active ? (active.long_size_usd / totalOI) * 100 : 50;
 
@@ -373,15 +386,7 @@ export function MarketBar({
           </>
         )}
 
-        <div className="ticker-stat">
-          <span className="stat-label">Oracle Quorum</span>
-          <span
-            className="stat-value"
-            style={{ color: tick?.quorum_met ? "var(--long)" : "var(--warn)" }}
-          >
-            {tick ? `${tick.signer_count}/${tick.threshold} · ${ageSec}s ago` : "Connecting..."}
-          </span>
-        </div>
+        <OracleAgeStat tick={tick} />
       </div>
     </div>
   );

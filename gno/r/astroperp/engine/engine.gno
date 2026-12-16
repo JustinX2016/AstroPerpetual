@@ -44,6 +44,7 @@ const (
 	MaxMarketTickOffsetSec       = int64(10)         // tight oracle causal window for MARKET orders
 	MaxAllowedLegSkewSec         = int64(5)          // max allowed |baseTs - quoteTs| for ratio markets
 	MaxGrossUtilizationFactor    = uint64(2)         // gross OI limit = 2x max net utilization
+	MaxMinExecFeeUgnot           = uint64(50_000_000) // max 50 GNOT min exec fee
 	MaxFeedIDLen                 = 64
 )
 
@@ -100,6 +101,7 @@ var (
 	pendingAdmin address
 	guardian     address
 	paused       bool
+	pausedAt     int64
 	closeOnly    bool
 
 	minExecFeeUgnot      uint64
@@ -214,6 +216,20 @@ func EmergencyPause(cur realm) {
 
 func SetPaused(cur realm, p bool) {
 	assertAdmin(cur)
+	now := time.Now().Unix()
+	if p && !paused {
+		pausedAt = now
+	} else if !p && paused {
+		if pausedAt > 0 && now > pausedAt {
+			shift := now - pausedAt
+			for _, id := range marketIDs {
+				if rec, ok := getMarket(id); ok {
+					rec.state.LastAccrualTime += shift
+				}
+			}
+		}
+		pausedAt = 0
+	}
 	paused = p
 	chain.Emit("PausedSet", "paused", strconv.FormatBool(p))
 }
@@ -226,6 +242,9 @@ func SetCloseOnly(cur realm, c bool) {
 
 func SetMinExecFeeUgnot(cur realm, fee uint64) {
 	assertAdmin(cur)
+	if fee > MaxMinExecFeeUgnot {
+		panic(ErrInvalidConfig)
+	}
 	minExecFeeUgnot = fee
 	chain.Emit("MinExecFeeUpdated", "min_exec_fee_ugnot", strconv.FormatUint(fee, 10))
 }
@@ -472,10 +491,13 @@ func SetRatioMaxLegSkew(cur realm, marketID string, maxLegSkewSec int64) {
 	if !ok {
 		panic(ErrMarketNotFound)
 	}
-	if !rec.cfg.IsRatio() || maxLegSkewSec <= 0 || maxLegSkewSec > MaxAllowedLegSkewSec {
+	if !rec.cfg.IsRatio() {
 		panic(ErrInvalidConfig)
 	}
-	rec.cfg.MaxLegSkewSec = maxLegSkewSec
+	cfg := rec.cfg
+	cfg.MaxLegSkewSec = maxLegSkewSec
+	validateMarketCfg(cfg)
+	rec.cfg = cfg
 	chain.Emit("RatioLegSkewUpdated", "market_id", marketID, "max_leg_skew_sec", strconv.FormatInt(maxLegSkewSec, 10))
 }
 
@@ -562,14 +584,37 @@ func SetSoftLiqConfig(
 
 // --- Funding & Borrow Accrual ---
 
+func bestEffortMarketPrice(cfg types.MarketConfig) uint64 {
+	if !cfg.IsRatio() {
+		if pd, ok := oracle_adapter.ReadLatestBestEffort(cfg.FeedID); ok && pd.Price > 0 {
+			return pd.Price
+		}
+		return 0
+	}
+	basePD, bOk := oracle_adapter.ReadLatestBestEffort(cfg.FeedID)
+	quotePD, qOk := oracle_adapter.ReadLatestBestEffort(cfg.QuoteFeedID)
+	if bOk && qOk && basePD.Price > 0 && quotePD.Price > 0 {
+		if cfg.MaxLegSkewSec <= 0 || absDiffInt64(basePD.Timestamp, quotePD.Timestamp) <= cfg.MaxLegSkewSec {
+			if ratio, _, rOk := math.ComputeRatioPrice(basePD.Price, basePD.Timestamp, quotePD.Price, quotePD.Timestamp, cfg.MaxLegSkewSec); rOk {
+				return ratio
+			}
+		}
+	}
+	return 0
+}
+
 func accrueMarket(rec *marketRecord, now int64) {
+	accrueMarketWithMark(rec, bestEffortMarketPrice(rec.cfg), now)
+}
+
+func accrueMarketWithMark(rec *marketRecord, markPrice uint64, now int64) {
 	if now <= rec.state.LastAccrualTime {
 		return
 	}
 	elapsed := now - rec.state.LastAccrualTime
 	// Conservative equity floor using pool aUSDC without open uPnL iteration
 	poolEqUSD, _ := fp.Tokens6ToUsd8(lp_vault.LPPoolAusdc())
-	dFL, dFS, dBL, dBS, ok := math.ComputeAccrualDeltas(rec.state, rec.cfg, poolEqUSD, elapsed)
+	dFL, dFS, dBL, dBS, ok := math.ComputeAccrualDeltasAtMark(rec.state, rec.cfg, poolEqUSD, markPrice, elapsed)
 	if !ok {
 		panic(ErrMathOverflow)
 	}
@@ -881,7 +926,7 @@ func CancelOrder(cur realm, orderID uint64) {
 	feeRecipient := caller
 	if ord.OrderType == types.OrderMarket {
 		rec, mOk := getMarket(ord.MarketID)
-		if paused || (mOk && rec.cfg.Paused) {
+		if paused || lp_vault.IsPaused() || oracle_adapter.IsPaused() || (mOk && rec.cfg.Paused) {
 			feeRecipient = ord.Trader
 		}
 	}
@@ -1222,7 +1267,8 @@ func settleOrderWithOverride(
 		}
 	}
 
-	accrueMarket(rec, now)
+	accrueMarketWithMark(rec, feedPD.Price, now)
+	liveLong, liveShort := math.MarketLiveOI(rec.state, feedPD.Price)
 	posKey := types.PositionKey(ord.Trader, ord.MarketID, ord.Side)
 	isLong := ord.Side == types.SideLong
 
@@ -1244,8 +1290,8 @@ func settleOrderWithOverride(
 		} else {
 			execPrice, _, ok = math.ExecutionPrice(
 				feedPD.Price,
-				rec.state.LongSizeUSD,
-				rec.state.ShortSizeUSD,
+				liveLong,
+				liveShort,
 				ord.SizeDeltaUSD,
 				isLong,
 				true,
@@ -1271,28 +1317,35 @@ func settleOrderWithOverride(
 			panic(ErrSlippage)
 		}
 
-		// OI cap check (overflow-checked)
-		nextLongOI, longOk := addU64(rec.state.LongSizeUSD, ord.SizeDeltaUSD)
-		if isLong && (!longOk || (rec.cfg.MaxLongOIUSD > 0 && nextLongOI > rec.cfg.MaxLongOIUSD)) {
-			if ord.OrderType == types.OrderMarket {
-				autoCancelOrder(cur, ord, keeper, "max_oi")
-				return false, 0
+		// OI cap check (overflow-checked on active side only)
+		candLong := rec.state.LongSizeUSD
+		candShort := rec.state.ShortSizeUSD
+		if isLong {
+			nextLongOI, longOk := addU64(rec.state.LongSizeUSD, ord.SizeDeltaUSD)
+			if !longOk || (rec.cfg.MaxLongOIUSD > 0 && nextLongOI > rec.cfg.MaxLongOIUSD) {
+				if ord.OrderType == types.OrderMarket {
+					autoCancelOrder(cur, ord, keeper, "max_oi")
+					return false, 0
+				}
+				if !panicOnCondErr {
+					return false, 0
+				}
+				panic(ErrOICapExceeded)
 			}
-			if !panicOnCondErr {
-				return false, 0
+			candLong = nextLongOI
+		} else {
+			nextShortOI, shortOk := addU64(rec.state.ShortSizeUSD, ord.SizeDeltaUSD)
+			if !shortOk || (rec.cfg.MaxShortOIUSD > 0 && nextShortOI > rec.cfg.MaxShortOIUSD) {
+				if ord.OrderType == types.OrderMarket {
+					autoCancelOrder(cur, ord, keeper, "max_oi")
+					return false, 0
+				}
+				if !panicOnCondErr {
+					return false, 0
+				}
+				panic(ErrOICapExceeded)
 			}
-			panic(ErrOICapExceeded)
-		}
-		nextShortOI, shortOk := addU64(rec.state.ShortSizeUSD, ord.SizeDeltaUSD)
-		if !isLong && (!shortOk || (rec.cfg.MaxShortOIUSD > 0 && nextShortOI > rec.cfg.MaxShortOIUSD)) {
-			if ord.OrderType == types.OrderMarket {
-				autoCancelOrder(cur, ord, keeper, "max_oi")
-				return false, 0
-			}
-			if !panicOnCondErr {
-				return false, 0
-			}
-			panic(ErrOICapExceeded)
+			candShort = nextShortOI
 		}
 
 		// Pool utilization check (enforces net skew <= maxUtilBps and gross OI <= 2x maxUtilBps against pool equity net of positive uPnL)
@@ -1302,7 +1355,7 @@ func settleOrderWithOverride(
 			panic(ErrMathOverflow)
 		}
 		curMktSkew := marketNetSkew(rec.state.LongSizeUSD, rec.state.ShortSizeUSD)
-		nextMktSkew := marketNetSkew(nextLongOI, nextShortOI)
+		nextMktSkew := marketNetSkew(candLong, candShort)
 		nextGrossOI, resOk := addU64(curGrossOI, ord.SizeDeltaUSD)
 		var nextNetOI uint64
 		var netOk bool
@@ -1407,8 +1460,8 @@ func settleOrderWithOverride(
 			ordFeeMode,
 			ord.SizeDeltaUSD,
 			ord.SizeDeltaUSD,
-			rec.state.LongSizeUSD,
-			rec.state.ShortSizeUSD,
+			liveLong,
+			liveShort,
 			isLong,
 			ov.active,
 			rawOpenFeeUSD,
@@ -1454,6 +1507,20 @@ func settleOrderWithOverride(
 			}
 		}
 
+		if fundingCreditUSD > 0 && !ov.active {
+			adjPoolEq := subSat64(poolEqUSD, fundingCreditUSD)
+			if utilizationExceeded(adjPoolEq, lp_vault.MaxUtilizationBps(), nextGrossOI, nextNetOI) {
+				if ord.OrderType == types.OrderMarket {
+					autoCancelOrder(cur, ord, keeper, "max_utilization")
+					return false, 0
+				}
+				if !panicOnCondErr {
+					return false, 0
+				}
+				panic(ErrUtilCapExceeded)
+			}
+		}
+
 		totalFeeUSD, tfOk := addU64(openFeeUSD, accruedDebtUSD)
 		if !tfOk {
 			panic(ErrMathOverflow)
@@ -1463,7 +1530,7 @@ func settleOrderWithOverride(
 			panic(ErrMathOverflow)
 		}
 		var fundingFeeTokens uint64
-		if ord.CollateralDenom == types.CollateralAUSDC && fundingOwedUSD > 0 {
+		if fundingOwedUSD > 0 {
 			ft, ftOk := math.UsdToCollateralCeil(ord.CollateralDenom, fundingOwedUSD, gnotPriceUSD)
 			if !ftOk {
 				panic(ErrMathOverflow)
@@ -1565,6 +1632,17 @@ func settleOrderWithOverride(
 			prevMakerRebates = existingPos.MakerRebatesUSD
 		}
 
+		openedAt := now
+		if existingPos != nil && existingPos.OpenedAtTime > 0 && existingPos.OpenedAtTime < now {
+			tOld := types_v2.Mul64(existingPos.SizeUSD, uint64(existingPos.OpenedAtTime))
+			tNew := types_v2.Mul64(ord.SizeDeltaUSD, uint64(now))
+			if sumT, ovT := tOld.Add(tNew); !ovT {
+				if avgT, tOk := fp.MulDivU128x64Floor(sumT, 1, newSizeUSD); tOk && avgT.Hi == 0 && avgT.Lo > 0 {
+					openedAt = int64(avgT.Lo)
+				}
+			}
+		}
+
 		var candidatePos types.Position
 		if isLong {
 			candidatePos = types.Position{
@@ -1581,7 +1659,7 @@ func settleOrderWithOverride(
 				EntryBorrowCum:     rec.state.CumBorrowLong,
 				FeeMode:            ordFeeMode,
 				PnLShareBps:        posShareBps,
-				OpenedAtTime:       now,
+				OpenedAtTime:       openedAt,
 				SkewRebateEligible: skewEligible,
 				OpenFeesPaidUSD:    satAdd64(prevOpenFees, openFeeUSD),
 				MakerRebatesUSD:    prevMakerRebates,
@@ -1603,7 +1681,7 @@ func settleOrderWithOverride(
 				EntryBorrowCum:     rec.state.CumBorrowShort,
 				FeeMode:            ordFeeMode,
 				PnLShareBps:        posShareBps,
-				OpenedAtTime:       now,
+				OpenedAtTime:       openedAt,
 				SkewRebateEligible: skewEligible,
 				OpenFeesPaidUSD:    satAdd64(prevOpenFees, openFeeUSD),
 				MakerRebatesUSD:    prevMakerRebates,
@@ -1626,17 +1704,22 @@ func settleOrderWithOverride(
 		// Commit vault & state updates
 		lp_vault.PromotePendingToMargin(cross(cur), ord.CollateralDenom, ord.CollateralDelta)
 		if feeTokens > 0 {
+			splitTokens := feeTokens - fundingFeeTokens
 			if ord.CollateralDenom == types.CollateralAUSDC {
-				splitTokens := feeTokens - fundingFeeTokens
 				if splitTokens > 0 {
 					lp_vault.ChargeFeeAusdc(cross(cur), true, splitTokens)
 				}
 				if fundingFeeTokens > 0 {
 					lp_vault.ChargeFundingAusdc(cross(cur), fundingFeeTokens)
-					divertCollectedFunding(cur, rec.cfg, rec.state.LongSizeUSD, rec.state.ShortSizeUSD, ord.CollateralDenom, 0, types_v2.I128FromUint64(fundingOwedUSD))
+					divertCollectedFunding(cur, rec.cfg, liveLong, liveShort, ord.CollateralDenom, 0, types_v2.I128FromUint64(fundingOwedUSD))
 				}
 			} else {
-				lp_vault.ChargeFeeUgnot(cross(cur), feeTokens)
+				if splitTokens > 0 {
+					lp_vault.ChargeFeeUgnot(cross(cur), splitTokens)
+				}
+				if fundingFeeTokens > 0 {
+					lp_vault.ChargeFundingUgnot(cross(cur), fundingFeeTokens)
+				}
 			}
 		}
 		if fundingCreditUSD > 0 {
@@ -2233,6 +2316,10 @@ func liquidateSingle(cur realm, rec *marketRecord, pos *types.Position, keeper a
 		if trySoftPartialLiquidate(cur, rec, pos, eval, keeper, feedPD, gnotPriceUSD, ugnotFactorBps, now, height) {
 			return true
 		}
+		_, _, escalate := math.ComputeSoftLiqSlice(pos.SizeUSD, pos.SizeBase, rec.cfg.SoftLiqCloseBps, rec.cfg.MinOrderSizeUSD)
+		if escalate {
+			return false
+		}
 		bonusBps = rec.cfg.SoftLiqBonusBps
 		liqKind = "soft_full"
 	}
@@ -2267,6 +2354,7 @@ func liquidateSingle(cur realm, rec *marketRecord, pos *types.Position, keeper a
 	subMarketOI(rec, pos.Side == types.SideLong, pos.CollateralDenom, pos.SizeUSD, pos.SizeBase)
 
 	positions.Remove(types.PositionKey(pos.Trader, pos.MarketID, pos.Side))
+	liqFeeTotal := satAdd64(eval.CloseFeeUSD, liqBonusUSD)
 	pushTrade(types.TradeRecord{
 		OrderID:     0,
 		Trader:      pos.Trader,
@@ -2276,7 +2364,7 @@ func liquidateSingle(cur realm, rec *marketRecord, pos *types.Position, keeper a
 		ReduceOnly:  true,
 		SizeUSD:     pos.SizeUSD,
 		ExecPrice:   feedPD.Price,
-		FeeUSD:      satAdd64(eval.CloseFeeUSD, liqBonusUSD),
+		FeeUSD:      liqFeeTotal,
 		FeeMode:     types.EffectiveFeeMode(pos.FeeMode),
 		RealizedPnL: netPnL,
 		Timestamp:   now,
@@ -2289,6 +2377,9 @@ func liquidateSingle(cur realm, rec *marketRecord, pos *types.Position, keeper a
 		"side", pos.Side,
 		"kind", liqKind,
 		"liquidator", keeper.String(),
+		"size_usd", strconv.FormatUint(pos.SizeUSD, 10),
+		"fee_usd", strconv.FormatUint(liqFeeTotal, 10),
+		"realized_pnl", netPnL.String(),
 		"mark_price", strconv.FormatUint(feedPD.Price, 10),
 		"bad_debt_ausdc", strconv.FormatUint(badDebtAusdc, 10),
 	)

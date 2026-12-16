@@ -782,14 +782,18 @@ func FillRFQQuote(
 		curMktSkew := marketNetSkew(rec.state.LongSizeUSD, rec.state.ShortSizeUSD)
 		projLong := rec.state.LongSizeUSD
 		projShort := rec.state.ShortSizeUSD
+		projLongBase := rec.state.LongSizeBase
+		projShortBase := rec.state.ShortSizeBase
 		projGrossOI := curGrossOI
 		var releaseUSD uint64
 
 		applyProjClose := func(cl preparedRFQClose) {
 			if cl.isLong {
 				projLong = subSat64(projLong, cl.cs.closeUSD)
+				projLongBase = subSat64(projLongBase, cl.cs.closeBase)
 			} else {
 				projShort = subSat64(projShort, cl.cs.closeUSD)
+				projShortBase = subSat64(projShortBase, cl.cs.closeBase)
 			}
 			projGrossOI = subSat64(projGrossOI, cl.cs.closeUSD)
 			if !cl.netPnL.IsNeg() && cl.pnlExclFee.IsPos() {
@@ -801,15 +805,17 @@ func FillRFQQuote(
 			}
 		}
 		applyProjOpen := func(op preparedRFQOpen) {
-			var oiOk bool
+			var oiOk, bOk bool
 			if op.isLong {
 				projLong, oiOk = addU64(projLong, op.fillSizeUSD)
-				if !oiOk || (rec.cfg.MaxLongOIUSD > 0 && projLong > rec.cfg.MaxLongOIUSD) {
+				projLongBase, bOk = addU64(projLongBase, op.deltaBase)
+				if !oiOk || !bOk || (rec.cfg.MaxLongOIUSD > 0 && projLong > rec.cfg.MaxLongOIUSD) {
 					panic(ErrOICapExceeded)
 				}
 			} else {
 				projShort, oiOk = addU64(projShort, op.fillSizeUSD)
-				if !oiOk || (rec.cfg.MaxShortOIUSD > 0 && projShort > rec.cfg.MaxShortOIUSD) {
+				projShortBase, bOk = addU64(projShortBase, op.deltaBase)
+				if !oiOk || !bOk || (rec.cfg.MaxShortOIUSD > 0 && projShort > rec.cfg.MaxShortOIUSD) {
 					panic(ErrOICapExceeded)
 				}
 			}

@@ -1,26 +1,35 @@
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CommandPalette } from "./components/CommandPalette";
-import { DocsView } from "./components/DocsView";
-import { GuideView } from "./components/GuideView";
+import { MotionConfig } from "motion/react";
+import { AlertTriangle, X } from "lucide-react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Header, type AppTab } from "./components/Header";
-import { HomeView } from "./components/HomeView";
-import { LeaderboardView } from "./components/LeaderboardView";
-import { LegalModal, type LegalTab } from "./components/LegalModal";
+import type { LegalTab } from "./components/LegalModal";
 import { MarketBar } from "./components/MarketBar";
 import { MarketDepthPanel } from "./components/MarketDepthPanel";
-import { MarketsView } from "./components/MarketsView";
-import { OnboardingModal } from "./components/OnboardingModal";
 import { OrderTicket, type FlashChartPreview } from "./components/OrderTicket";
-import { PnlShareModal, type PnlCardData } from "./components/PnlShareModal";
+import type { PnlCardData } from "./components/PnlShareModal";
 import { PortfolioTabs } from "./components/PortfolioTabs";
-import { PortfolioView } from "./components/PortfolioView";
 import { PriceChart } from "./components/PriceChart";
-import { RewardsView } from "./components/RewardsView";
-import { StatusView } from "./components/StatusView";
 import { TerminalStatusBar } from "./components/TerminalStatusBar";
-import { VaultView } from "./components/VaultView";
+
+const HomeView = lazy(() => import("./components/HomeView").then((mod) => ({ default: mod.HomeView })));
+const MarketsView = lazy(() => import("./components/MarketsView").then((mod) => ({ default: mod.MarketsView })));
+const VaultView = lazy(() => import("./components/VaultView").then((mod) => ({ default: mod.VaultView })));
+const PortfolioView = lazy(() => import("./components/PortfolioView").then((mod) => ({ default: mod.PortfolioView })));
+const LeaderboardView = lazy(() =>
+  import("./components/LeaderboardView").then((mod) => ({ default: mod.LeaderboardView }))
+);
+const StatusView = lazy(() => import("./components/StatusView").then((mod) => ({ default: mod.StatusView })));
+const DocsView = lazy(() => import("./components/DocsView").then((mod) => ({ default: mod.DocsView })));
+const GuideView = lazy(() => import("./components/GuideView").then((mod) => ({ default: mod.GuideView })));
+const RewardsView = lazy(() => import("./components/RewardsView").then((mod) => ({ default: mod.RewardsView })));
+const LegalModal = lazy(() => import("./components/LegalModal").then((mod) => ({ default: mod.LegalModal })));
+const OnboardingModal = lazy(() =>
+  import("./components/OnboardingModal").then((mod) => ({ default: mod.OnboardingModal }))
+);
+const PnlShareModal = lazy(() => import("./components/PnlShareModal").then((mod) => ({ default: mod.PnlShareModal })));
+const CommandPalette = lazy(() =>
+  import("./components/CommandPalette").then((mod) => ({ default: mod.CommandPalette }))
+);
 import { connectAdena, executeContractMessagesViaAdena, switchAdenaNetwork } from "./lib/adena";
 import {
   fetchOracleFeedHistory,
@@ -107,6 +116,8 @@ function resolveIndexerUrl(raw: string): string {
 const FALLBACK_NETWORK: NetworkConfig = {
   id: "onyx",
   label: "Gno.land Onyx Testnet (v3)",
+  status: "live",
+  faucetEnabled: true,
   chainId: "onyx-1",
   rpcUrl: "https://rpc.onyx.testnets.gno.land:443",
   proxyRpcPath: "/api/onyx-rpc",
@@ -170,7 +181,10 @@ export function App() {
   const { m } = useI18n();
   const [networks, setNetworks] = useState<NetworkConfig[]>([FALLBACK_NETWORK]);
   const [selectedNet, setSelectedNet] = useState<NetworkConfig>(FALLBACK_NETWORK);
+  const [configLoaded, setConfigLoaded] = useState(false);
+  const [rpcRealmError, setRpcRealmError] = useState("");
   const [tab, setTab] = useState<AppTab>(readTabFromHash);
+  const [mobileTradePane, setMobileTradePane] = useState<"chart" | "book" | "trade">("chart");
   const [account, setAccount] = useState("");
   const [ausdcBal, setAusdcBal] = useState(0);
   const [ugnotBal, setUgnotBal] = useState(0);
@@ -290,6 +304,7 @@ export function App() {
     setTickHistoryByFeed(loadCachedTickHistory(selectedNet.id));
     setOracleTelemetry(INITIAL_ORACLE_TELEMETRY);
     setRpcTelemetry(getRpcTelemetry(selectedNet.id));
+    setRpcRealmError("");
     setIndexerConnected(false);
   }, [selectedNet.id]);
 
@@ -313,11 +328,13 @@ export function App() {
           setSelectedNet(def);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setConfigLoaded(true));
   }, []);
 
   // Loop 1: Real-time AstroOracle Bolt SSE stream + automatic HTTP polling fallback
   useEffect(() => {
+    if (!configLoaded) return;
     let active = true;
     const netId = selectedNet.id;
     const unsub = subscribeBoltStream(selectedNet, {
@@ -390,13 +407,14 @@ export function App() {
       active = false;
       unsub();
     };
-  }, [selectedNet]);
+  }, [configLoaded, selectedNet]);
 
   const effectiveIndexerUrl = resolveIndexerUrl(selectedNet.indexerUrl);
+  const isLightTab = tab === "home" || tab === "docs" || tab === "guide";
 
-  // Loop 2: On-chain Gno RPC state (6000ms interval, parallel Promise.allSettled, failover + stale-response guard)
+  // Loop 2: On-chain Gno RPC state (6000ms active / 15000ms light tabs, parallel Promise.allSettled, failover + stale-response guard)
   const refreshRpcState = useCallback(async () => {
-    if (document.hidden) return;
+    if (!configLoaded || document.hidden) return;
     const reqKey = `${selectedNet.id}:${account}`;
     if (rpcInFlightKeyRef.current === reqKey) return;
     const reqId = ++reqIdRef.current;
@@ -406,17 +424,34 @@ export function App() {
         qevalJSON<OracleState>(selectedNet, `${selectedNet.oracleRealm}.ExportStateJSON()`),
         qevalJSON<EngineState>(selectedNet, `${selectedNet.engineRealm}.ExportStateJSON()`),
         qevalJSON<{ markets: MarketInfo[] }>(selectedNet, `${selectedNet.engineRealm}.ExportMarketsJSON()`),
-        qevalJSON<{ orders: PendingOrderInfo[] }>(selectedNet, `${selectedNet.engineRealm}.ExportPendingOrdersJSON(0,100)`),
-        qevalJSON<{ trades: TradeRecordInfo[] }>(selectedNet, `${selectedNet.engineRealm}.ExportRecentTradesJSON(32)`),
+        isLightTab
+          ? Promise.resolve({ orders: [] as PendingOrderInfo[] })
+          : qevalJSON<{ orders: PendingOrderInfo[] }>(selectedNet, `${selectedNet.engineRealm}.ExportPendingOrdersJSON(0,100)`),
+        isLightTab
+          ? Promise.resolve({ trades: [] as TradeRecordInfo[] })
+          : qevalJSON<{ trades: TradeRecordInfo[] }>(selectedNet, `${selectedNet.engineRealm}.ExportRecentTradesJSON(32)`),
         qevalJSON<VaultState>(selectedNet, `${selectedNet.vaultRealm}.ExportVaultJSON(${JSON.stringify(account)})`),
         qevalJSON<SolvencySnapshot>(selectedNet, `${selectedNet.engineRealm}.ExportSolvencyStatelessJSON("")`),
       ]);
       if (reqId !== reqIdRef.current) return;
 
+      if (stRes.status === "fulfilled" && mktsRes.status === "fulfilled") {
+        setRpcRealmError("");
+      } else {
+        const err =
+          stRes.status === "rejected"
+            ? stRes.reason
+            : mktsRes.status === "rejected"
+              ? mktsRes.reason
+              : null;
+        const msg = err instanceof Error ? err.message : String(err || "Engine/market realm query failed");
+        setRpcRealmError(msg.slice(0, 180));
+      }
+
       if (oraRes.status === "fulfilled") setOracleState(oraRes.value);
       if (stRes.status === "fulfilled") {
         setEngineState(stRes.value);
-        if (stRes.value.lp_commit_required !== undefined) {
+        if (!isLightTab && stRes.value.lp_commit_required !== undefined) {
           void qevalJSON<{ total: number; requests: LPRequestInfo[] }>(
             selectedNet,
             `${selectedNet.engineRealm}.ExportPendingLPRequestsJSON(0,100)`
@@ -425,15 +460,15 @@ export function App() {
               if (reqId === reqIdRef.current) setLpRequests(lpRes.requests ?? []);
             })
             .catch(() => {});
-        } else {
+        } else if (!isLightTab) {
           setLpRequests([]);
         }
       }
       if (mktsRes.status === "fulfilled") setMarkets(mktsRes.value.markets ?? []);
-      if (ordsRes.status === "fulfilled") setPendingOrders(ordsRes.value.orders ?? []);
+      if (!isLightTab && ordsRes.status === "fulfilled") setPendingOrders(ordsRes.value.orders ?? []);
       if (vRes.status === "fulfilled") setVaultState(vRes.value);
       if (solvRes.status === "fulfilled") setSolvency(solvRes.value);
-      if (tradesRes.status === "fulfilled") {
+      if (!isLightTab && tradesRes.status === "fulfilled") {
         const fetched = tradesRes.value.trades ?? [];
         setRecentTrades((prev) => (!effectiveIndexerUrl || fetched.length >= prev.length ? fetched : prev));
       }
@@ -469,11 +504,13 @@ export function App() {
         rpcInFlightKeyRef.current = null;
       }
     }
-  }, [selectedNet, account, effectiveIndexerUrl]);
+  }, [configLoaded, selectedNet, account, effectiveIndexerUrl, isLightTab]);
 
   useEffect(() => {
+    if (!configLoaded) return;
     void refreshRpcState();
-    const id = setInterval(() => void refreshRpcState(), 6000);
+    const intervalMs = isLightTab ? 15_000 : 6_000;
+    const id = setInterval(() => void refreshRpcState(), intervalMs);
     const onVis = () => {
       if (!document.hidden) void refreshRpcState();
     };
@@ -482,7 +519,7 @@ export function App() {
       clearInterval(id);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [refreshRpcState]);
+  }, [configLoaded, isLightTab, refreshRpcState]);
 
   const activeMarket = markets.find((m) => m.market_id === selectedMarketId) ?? markets[0];
   const activeFeedId = activeMarket?.feed_id ?? selectedMarketId.replace("-", "/");
@@ -658,15 +695,38 @@ export function App() {
         onOpenSearch={() => setCmdOpen(true)}
       />
 
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={tab}
-          className="view-frame"
-          initial={{ opacity: 0, y: 5 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.15, ease: "easeOut" }}
-        >
+      {(selectedNet.status === "partial" || Boolean(rpcRealmError)) && (
+        <div className="network-banner" role="status">
+          <div className="network-banner-copy">
+            <AlertTriangle size={15} color="var(--warn)" style={{ flexShrink: 0 }} />
+            <span>
+              {selectedNet.status === "partial"
+                ? `Notice: ${selectedNet.label} realms (${selectedNet.chainId}) are currently partial / pending GPAS enablement.`
+                : `Realm RPC issue on ${selectedNet.label}: ${rpcRealmError}`}
+            </span>
+          </div>
+          {selectedNet.id !== "onyx" && networks.some((n) => n.id === "onyx") && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                const onyxNet = networks.find((n) => n.id === "onyx");
+                if (onyxNet) {
+                  setSelectedNet(onyxNet);
+                  if (account) {
+                    void switchAdenaNetwork(onyxNet.chainId);
+                  }
+                }
+              }}
+            >
+              Switch to Onyx Testnet (Live)
+            </button>
+          )}
+        </div>
+      )}
+
+      <Suspense fallback={<div className="page-container text-secondary" style={{ padding: 24 }}>Loading...</div>}>
+        <div key={tab} className="view-frame">
           {tab === "home" && (
             <HomeView
               network={selectedNet}
@@ -702,7 +762,28 @@ export function App() {
                 tickHistoryByFeed={tickHistoryByFeed}
               />
 
-              <main className="terminal-grid">
+              <div className="mobile-trade-tabs" role="tablist" aria-label="Mobile terminal panes">
+                {(
+                  [
+                    { id: "chart", label: "Chart" },
+                    { id: "book", label: "Book / Trades" },
+                    { id: "trade", label: "Trade" },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={mobileTradePane === item.id}
+                    className={`chip-btn ${mobileTradePane === item.id ? "active" : ""}`}
+                    onClick={() => setMobileTradePane(item.id)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              <main className="terminal-grid" data-mobile-pane={mobileTradePane}>
                 <div className="terminal-main">
                   <PriceChart
                     marketID={selectedMarketId}
@@ -765,6 +846,7 @@ export function App() {
                   ausdcBalance={ausdcBal}
                   ugnotBalance={ugnotBal}
                   market={activeMarket}
+                  markets={markets}
                   vault={vaultState}
                   engineState={engineState}
                   positions={positions}
@@ -877,6 +959,8 @@ export function App() {
           {tab === "leaderboard" && (
             <LeaderboardView
               entries={leaderboard}
+              recentTrades={recentTrades}
+              network={selectedNet}
               indexerUrl={effectiveIndexerUrl}
               indexerConnected={indexerConnected}
               vaultState={vaultState}
@@ -913,40 +997,42 @@ export function App() {
               onSectionChange={(s) => selectTab(s === "solvency" ? "solvency" : "status")}
             />
           )}
-        </motion.div>
-      </AnimatePresence>
+        </div>
+      </Suspense>
 
-      <OnboardingModal
-        open={onboardingOpen}
-        onClose={() => setOnboardingOpen(false)}
-        network={selectedNet}
-        account={account}
-        ugnotBalance={ugnotBal}
-        ausdcBalance={ausdcBal}
-        hasTraded={positions.length > 0 || recentTrades.some((t) => t.trader === account)}
-        busy={busy}
-        onConnect={handleConnect}
-        onClaimFaucet={handleFaucet}
-        onLaunchTrade={() => handleLaunchTrade()}
-      />
+      <Suspense fallback={null}>
+        <OnboardingModal
+          open={onboardingOpen}
+          onClose={() => setOnboardingOpen(false)}
+          network={selectedNet}
+          account={account}
+          ugnotBalance={ugnotBal}
+          ausdcBalance={ausdcBal}
+          hasTraded={positions.length > 0 || recentTrades.some((t) => t.trader === account)}
+          busy={busy}
+          onConnect={handleConnect}
+          onClaimFaucet={handleFaucet}
+          onLaunchTrade={() => handleLaunchTrade()}
+        />
 
-      <LegalModal tab={legalTab} onSelectTab={setLegalTab} onClose={() => setLegalTab(null)} network={selectedNet} />
+        <LegalModal tab={legalTab} onSelectTab={setLegalTab} onClose={() => setLegalTab(null)} network={selectedNet} />
 
-      <CommandPalette
-        open={cmdOpen}
-        onClose={() => setCmdOpen(false)}
-        markets={markets}
-        ticksByFeed={ticksByFeed}
-        account={account}
-        engineRealm={selectedNet.engineRealm}
-        onSelectMarket={(id) => handleLaunchTrade(id)}
-        onNavigate={selectTab}
-        onOpenOnboarding={() => setOnboardingOpen(true)}
-        onConnect={handleConnect}
-        onCopied={(msg) => pushToast("ok", msg)}
-      />
+        <CommandPalette
+          open={cmdOpen}
+          onClose={() => setCmdOpen(false)}
+          markets={markets}
+          ticksByFeed={ticksByFeed}
+          account={account}
+          engineRealm={selectedNet.engineRealm}
+          onSelectMarket={(id) => handleLaunchTrade(id)}
+          onNavigate={selectTab}
+          onOpenOnboarding={() => setOnboardingOpen(true)}
+          onConnect={handleConnect}
+          onCopied={(msg) => pushToast("ok", msg)}
+        />
 
-      <PnlShareModal card={shareCard} onClose={() => setShareCard(null)} />
+        <PnlShareModal card={shareCard} onClose={() => setShareCard(null)} />
+      </Suspense>
 
       {toasts.length > 0 && (
         <div className="toast-stack" aria-live="polite">

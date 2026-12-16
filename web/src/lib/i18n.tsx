@@ -1,13 +1,30 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { en } from "./locales/en";
-import { tr } from "./locales/tr";
 import { DEFAULT_LOCALE, type Locale, type Messages } from "./locales/types";
-import { vi } from "./locales/vi";
-import { zh } from "./locales/zh";
 
 const STORAGE_LOCALE_KEY = "astroperp:locale:v1";
 
-const DICTIONARIES: Record<Locale, Messages> = { en, zh, vi, tr };
+const loadedDicts: Partial<Record<Locale, Messages>> = { en };
+
+async function loadLocaleMessages(loc: Locale): Promise<Messages> {
+  if (loadedDicts[loc]) return loadedDicts[loc]!;
+  if (loc === "vi") {
+    const mod = await import("./locales/vi");
+    loadedDicts.vi = mod.vi;
+    return mod.vi;
+  }
+  if (loc === "zh") {
+    const mod = await import("./locales/zh");
+    loadedDicts.zh = mod.zh;
+    return mod.zh;
+  }
+  if (loc === "tr") {
+    const mod = await import("./locales/tr");
+    loadedDicts.tr = mod.tr;
+    return mod.tr;
+  }
+  return en;
+}
 
 function isLocale(raw: unknown): raw is Locale {
   return raw === "en" || raw === "zh" || raw === "vi" || raw === "tr";
@@ -37,11 +54,24 @@ const I18nContext = createContext<I18nContextValue>({
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(loadSavedLocale);
+  const [messages, setMessages] = useState<Messages>(() => loadedDicts[locale] ?? en);
 
   useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.lang = locale;
     }
+    let cancelled = false;
+    const cached = loadedDicts[locale];
+    if (cached) {
+      setMessages(cached);
+    } else {
+      void loadLocaleMessages(locale).then((loaded) => {
+        if (!cancelled) setMessages(loaded);
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
   }, [locale]);
 
   const setLocale = (next: Locale) => {
@@ -56,7 +86,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <I18nContext.Provider value={{ locale, setLocale, m: DICTIONARIES[locale] ?? en }}>
+    <I18nContext.Provider value={{ locale, setLocale, m: messages }}>
       {children}
     </I18nContext.Provider>
   );

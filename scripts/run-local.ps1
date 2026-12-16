@@ -8,8 +8,8 @@
 param(
     [string]$RpcUrl = "https://gno.rpc.testnet.cumulo.me:443,https://gnoland-testnet-rpc.itrocket.net:443,https://rpc.onyx.testnets.gno.land:443",
     [string]$ChainID = "onyx-1",
-    [string]$EngineRealm = "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/engine",
-    [string]$VaultRealm = "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/lp_vault",
+    [string]$EngineRealm = "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/engine",
+    [string]$VaultRealm = "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/lp_vault",
     [string]$PullUrl = "https://astro-oracle-six.vercel.app/api/pull",
     [string]$BoltUrl = "https://astro-oracle-six.vercel.app/api/bolt",
     [string]$IndexerAddr = "127.0.0.1:8092",

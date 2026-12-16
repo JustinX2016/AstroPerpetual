@@ -6,7 +6,6 @@ import (
 
 	"gno.land/p/astrooracle/types_v2"
 	"gno.land/p/astroperp/types"
-	"gno.land/r/astroperp/ausdc"
 )
 
 func escrowedLPSharesOf(addr address, isSenior bool) uint64 {
@@ -77,7 +76,7 @@ func LockPendingLPDeposit(cur realm, provider address, amountAusdc uint64) {
 	if !ok {
 		panic(ErrInvalidAmount)
 	}
-	ausdc.TransferFrom(cross(cur), provider, selfAddr, int64(amountAusdc))
+	stableTransferFrom(cur, provider, selfAddr, int64(amountAusdc))
 	pendingLPDepositAusdc = nextPend
 	chain.Emit(
 		"PendingLPDepositLocked",
@@ -96,7 +95,7 @@ func ReleasePendingLPDeposit(cur realm, provider address, amountAusdc uint64) {
 		panic(ErrInsufficientPend)
 	}
 	pendingLPDepositAusdc -= amountAusdc
-	ausdc.Transfer(cross(cur), provider, int64(amountAusdc))
+	stableTransfer(cur, provider, int64(amountAusdc))
 	chain.Emit(
 		"PendingLPDepositReleased",
 		"provider", provider.String(),
@@ -105,6 +104,10 @@ func ReleasePendingLPDeposit(cur realm, provider address, amountAusdc uint64) {
 }
 
 func LockPendingLPShares(cur realm, provider address, tranche string, shares uint64) {
+	LockPendingLPSharesChecked(cur, provider, tranche, shares, true)
+}
+
+func LockPendingLPSharesChecked(cur realm, provider address, tranche string, shares uint64, zeroReserved bool) {
 	assertEngine(cur)
 	if paused {
 		panic(ErrPaused)
@@ -121,7 +124,7 @@ func LockPendingLPShares(cur realm, provider address, tranche string, shares uin
 	if isSenior {
 		targetLedger = alpSenior
 	}
-	if !closeOnly {
+	if !(closeOnly && zeroReserved) {
 		if isSenior {
 			assertSeniorTransferCooldownElapsed(provider)
 		} else {

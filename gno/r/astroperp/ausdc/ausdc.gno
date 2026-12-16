@@ -112,6 +112,9 @@ func AdminMint(cur realm, to address, amount int64) {
 
 func AdminBurn(cur realm, from address, amount int64) {
 	assertAdmin(cur)
+	if !faucetEnabled && from != admin {
+		panic(ErrFaucetDisabled)
+	}
 	checkErr(tok.Burn(from, amount))
 }
 

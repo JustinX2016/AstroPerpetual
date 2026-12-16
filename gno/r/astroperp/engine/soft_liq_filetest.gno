@@ -202,14 +202,12 @@ func main(cur realm) {
 	})
 
 	// (b) Trader3 ($1,200 LONG, 59.64 aUSDC -> eq ~$34.47 in ($18, $36]):
-	// 25% trim would leave $900 < $1,000 MinOrderSizeUSD -> escalates cleanly to full close at SoftLiqBonusBps (2.40 aUSDC).
-	keeperBefore3 := ausdc.BalanceOf(keeper)
-	engine.Liquidate(cross(cur), trader3, "BTC-USD", "LONG", obsBtc120, "")
-	if _, exists := engine.GetPosition(trader3, "BTC-USD", "LONG"); exists {
-		panic("expected dust-clamped trader3 to escalate to full close")
-	}
-	if ausdc.BalanceOf(keeper)-keeperBefore3 != 2_400_000 {
-		panic("expected escalated dust soft liq to pay 2.40 aUSDC (20 bps), not 6.00 aUSDC (50 bps)")
+	// 25% trim would leave $900 < $1,000 MinOrderSizeUSD -> P1 guard skips soft-liq (does NOT escalate to premature 100% hard-liq) until hard MMR is breached.
+	assertPanics("small trader3 not prematurely hard-liquidated in soft zone", func() {
+		engine.Liquidate(cross(cur), trader3, "BTC-USD", "LONG", obsBtc120, "")
+	})
+	if _, exists := engine.GetPosition(trader3, "BTC-USD", "LONG"); !exists {
+		panic("expected small trader3 to remain open above hard MMR")
 	}
 
 	// (c) Multi-step 10% gradual trims via LiquidateBatch on Trader5 ($10,000 LONG, 417 aUSDC -> eq ~$211)

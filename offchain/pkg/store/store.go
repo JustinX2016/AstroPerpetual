@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"math/big"
 	"os"
@@ -18,9 +19,10 @@ import (
 )
 
 type Trade struct {
-	OrderID      uint64 `json:"order_id"`
-	OrderType    string `json:"order_type,omitempty"`
-	Trader       string `json:"trader"`
+	OrderID       uint64 `json:"order_id"`
+	Nonce         uint64 `json:"nonce,omitempty"`
+	OrderType     string `json:"order_type,omitempty"`
+	Trader        string `json:"trader"`
 	MarketID     string `json:"market_id"`
 	Side         string `json:"side"`
 	ReduceOnly   bool   `json:"reduce_only"`
@@ -67,18 +69,21 @@ type VaultSnapshot struct {
 }
 
 type StateSnapshot struct {
-	LastHeight int64           `json:"last_height"`
-	Trades     []Trade         `json:"trades"`
-	VaultStats []VaultSnapshot `json:"vault_stats"`
-	Candles    []Candle        `json:"candles,omitempty"`
+	LastHeight   int64           `json:"last_height"`
+	CompactedSeq uint64          `json:"compacted_seq,omitempty"`
+	Trades       []Trade         `json:"trades"`
+	VaultStats   []VaultSnapshot `json:"vault_stats"`
+	Candles      []Candle        `json:"candles,omitempty"`
 }
 
 type Store interface {
 	LastHeight() int64
 	SetLastHeight(h int64) error
 	AppendTrade(tr Trade) error
+	AppendTradeNoSave(tr Trade) error
 	AddCandlePrice(marketID string, ts int64, price, volUSD uint64)
 	FlushCandles() error
+	Flush() error
 	RecordVaultSnapshot(v VaultSnapshot) error
 	Trades(marketID, trader string, limit int) []Trade
 	Candles(marketID, resolution string, limit int) []Candle
@@ -87,9 +92,10 @@ type Store interface {
 }
 
 const (
-	maxCandlesPerSeries = 400
-	maxTrades           = 10000
-	maxVaultStats       = 2000
+	maxCandlesPerSeries   = 400
+	maxTrades             = 10000
+	maxVaultStats         = 2000
+	logCompactSlackEvents = 500
 )
 
 type FileStore struct {
@@ -99,6 +105,10 @@ type FileStore struct {
 	seenTrades   map[string]struct{}
 	candles      map[string]map[int64]*Candle // key = marketID|res
 	candlesDirty bool
+	dirty        bool
+	needsCompact bool
+	nextSeq      uint64
+	logLineCount int
 }
 
 func NewFileStore(dir string) (*FileStore, error) {
@@ -120,6 +130,7 @@ func (s *FileStore) snapPath() string { return filepath.Join(s.dir, "snapshot.js
 func (s *FileStore) logPath() string  { return filepath.Join(s.dir, "events.jsonl") }
 
 type logRecord struct {
+	Seq   uint64         `json:"seq,omitempty"`
 	Kind  string         `json:"kind"`
 	Trade *Trade         `json:"trade,omitempty"`
 	Vault *VaultSnapshot `json:"vault,omitempty"`
@@ -128,11 +139,16 @@ type logRecord struct {
 func tradeDedupKey(tr Trade) string {
 	return strconv.FormatInt(tr.BlockHeight, 10) + "|" +
 		strconv.FormatUint(tr.OrderID, 10) + "|" +
+		strconv.FormatUint(tr.Nonce, 10) + "|" +
 		tr.OrderType + "|" +
 		tr.Trader + "|" +
 		tr.MarketID + "|" +
 		tr.Side + "|" +
-		strconv.FormatUint(tr.SizeUSD, 10)
+		strconv.FormatUint(tr.SizeUSD, 10) + "|" +
+		strconv.FormatUint(tr.ExecPrice, 10) + "|" +
+		tr.ClearingMode + "|" +
+		tr.RealizedPnL + "|" +
+		strconv.FormatInt(tr.Timestamp, 10)
 }
 
 func vaultDedupKey(v VaultSnapshot) string {
@@ -186,6 +202,7 @@ func (s *FileStore) load() error {
 	}
 	s.snap.Trades = dedupedTrades
 
+	s.nextSeq = s.snap.CompactedSeq
 	seenVault := make(map[string]struct{}, len(s.snap.VaultStats))
 	for _, v := range s.snap.VaultStats {
 		seenVault[vaultDedupKey(v)] = struct{}{}
@@ -195,9 +212,24 @@ func (s *FileStore) load() error {
 		defer f.Close()
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		lineNo := 0
 		for sc.Scan() {
+			lineNo++
+			line := sc.Bytes()
+			if len(strings.TrimSpace(string(line))) == 0 {
+				continue
+			}
 			var rec logRecord
-			if json.Unmarshal(sc.Bytes(), &rec) != nil {
+			if err := json.Unmarshal(line, &rec); err != nil {
+				log.Printf("store: ignoring corrupt events.jsonl line %d: %v", lineNo, err)
+				continue
+			}
+			s.logLineCount++
+			if rec.Seq > s.nextSeq {
+				s.nextSeq = rec.Seq
+			}
+			// Skip log records already durable in snapshot.json so evicted items never resurrect on restart.
+			if s.snap.CompactedSeq > 0 && rec.Seq > 0 && rec.Seq <= s.snap.CompactedSeq {
 				continue
 			}
 			if rec.Kind == "trade" && rec.Trade != nil {
@@ -229,22 +261,42 @@ func (s *FileStore) load() error {
 		trimmed := make([]Trade, maxTrades)
 		copy(trimmed, s.snap.Trades[drop:])
 		s.snap.Trades = trimmed
+		s.needsCompact = true
 	}
 	if len(s.snap.VaultStats) > maxVaultStats {
 		trimmed := make([]VaultSnapshot, maxVaultStats)
 		copy(trimmed, s.snap.VaultStats[len(s.snap.VaultStats)-maxVaultStats:])
 		s.snap.VaultStats = trimmed
+		s.needsCompact = true
 	}
 	s.candlesDirty = false
 	return nil
 }
 
-func (s *FileStore) saveSnapshotLocked() error {
-	raw, err := json.Marshal(s.snap)
-	if err != nil {
-		return err
+func (s *FileStore) syncCandlesLocked() {
+	if !s.candlesDirty {
+		return
 	}
-	f, err := os.CreateTemp(s.dir, "snapshot-*.tmp")
+	flat := make([]Candle, 0)
+	for _, byTs := range s.candles {
+		for _, c := range byTs {
+			flat = append(flat, *c)
+		}
+	}
+	sort.Slice(flat, func(i, j int) bool {
+		if flat[i].MarketID != flat[j].MarketID {
+			return flat[i].MarketID < flat[j].MarketID
+		}
+		if flat[i].Resolution != flat[j].Resolution {
+			return flat[i].Resolution < flat[j].Resolution
+		}
+		return flat[i].Time < flat[j].Time
+	})
+	s.snap.Candles = flat
+}
+
+func writeAtomicFile(dir, pattern, targetPath string, writeFn func(f *os.File) error) error {
+	f, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return err
 	}
@@ -262,7 +314,7 @@ func (s *FileStore) saveSnapshotLocked() error {
 	if err := f.Chmod(0o600); err != nil {
 		return err
 	}
-	if _, err := f.Write(raw); err != nil {
+	if err := writeFn(f); err != nil {
 		return err
 	}
 	if err := f.Sync(); err != nil {
@@ -273,25 +325,104 @@ func (s *FileStore) saveSnapshotLocked() error {
 		return err
 	}
 	closed = true
-	if err := os.Rename(tmp, s.snapPath()); err != nil {
+	if err := os.Rename(tmp, targetPath); err != nil {
 		return err
 	}
 	committed = true
 	return nil
 }
 
-func (s *FileStore) appendLogLocked(rec logRecord) error {
+func (s *FileStore) saveSnapshotLocked() error {
+	s.syncCandlesLocked()
+	if s.needsCompact || s.logLineCount > maxTrades+maxVaultStats+logCompactSlackEvents {
+		if err := s.rewriteLogLocked(); err != nil {
+			return err
+		}
+		s.needsCompact = false
+	}
+	s.snap.CompactedSeq = s.nextSeq
+	raw, err := json.Marshal(s.snap)
+	if err != nil {
+		return err
+	}
+	if err := writeAtomicFile(s.dir, "snapshot-*.tmp", s.snapPath(), func(f *os.File) error {
+		_, err := f.Write(raw)
+		return err
+	}); err != nil {
+		return err
+	}
+	s.candlesDirty = false
+	s.dirty = false
+	return nil
+}
+
+func (s *FileStore) rewriteLogLocked() error {
+	var count int
+	var seq uint64
+	err := writeAtomicFile(s.dir, "events-*.tmp", s.logPath(), func(f *os.File) error {
+		w := bufio.NewWriter(f)
+		for i := range s.snap.Trades {
+			seq++
+			rec := logRecord{Seq: seq, Kind: "trade", Trade: &s.snap.Trades[i]}
+			b, err := json.Marshal(rec)
+			if err != nil {
+				return err
+			}
+			if _, err := w.Write(append(b, '\n')); err != nil {
+				return err
+			}
+			count++
+		}
+		for i := range s.snap.VaultStats {
+			seq++
+			rec := logRecord{Seq: seq, Kind: "vault", Vault: &s.snap.VaultStats[i]}
+			b, err := json.Marshal(rec)
+			if err != nil {
+				return err
+			}
+			if _, err := w.Write(append(b, '\n')); err != nil {
+				return err
+			}
+			count++
+		}
+		return w.Flush()
+	})
+	if err != nil {
+		return err
+	}
+	s.nextSeq = seq
+	s.logLineCount = count
+	return nil
+}
+
+func (s *FileStore) appendLogLocked(rec logRecord, syncFile bool) error {
+	s.nextSeq++
+	rec.Seq = s.nextSeq
 	raw, err := json.Marshal(rec)
 	if err != nil {
+		s.nextSeq--
 		return err
 	}
 	f, err := os.OpenFile(s.logPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
+		s.nextSeq--
 		return err
 	}
-	defer f.Close()
-	_, err = f.Write(append(raw, '\n'))
-	return err
+	if _, err := f.Write(append(raw, '\n')); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if syncFile {
+		if err := f.Sync(); err != nil {
+			_ = f.Close()
+			return err
+		}
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	s.logLineCount++
+	return nil
 }
 
 func (s *FileStore) LastHeight() int64 {
@@ -314,9 +445,7 @@ func (s *FileStore) SetLastHeight(h int64) error {
 	return nil
 }
 
-func (s *FileStore) AppendTrade(tr Trade) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *FileStore) appendTradeLocked(tr Trade, syncFile bool) error {
 	k := tradeDedupKey(tr)
 	if _, dup := s.seenTrades[k]; dup {
 		return nil
@@ -331,9 +460,10 @@ func (s *FileStore) AppendTrade(tr Trade) error {
 		trimmed := make([]Trade, maxTrades)
 		copy(trimmed, nextTrades[len(nextTrades)-maxTrades:])
 		nextTrades = trimmed
+		s.needsCompact = true
 	}
 	s.snap.Trades = nextTrades
-	if err := s.appendLogLocked(logRecord{Kind: "trade", Trade: &tr}); err != nil {
+	if err := s.appendLogLocked(logRecord{Kind: "trade", Trade: &tr}, syncFile); err != nil {
 		s.snap.Trades = prevTrades
 		return err
 	}
@@ -342,7 +472,26 @@ func (s *FileStore) AppendTrade(tr Trade) error {
 	}
 	s.seenTrades[k] = struct{}{}
 	s.ingestCandleLocked(tr.MarketID, tr.Timestamp, tr.ExecPrice, tr.SizeUSD)
+	s.dirty = true
+	return nil
+}
+
+func (s *FileStore) AppendTrade(tr Trade) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.appendTradeLocked(tr, true); err != nil {
+		return err
+	}
+	if !s.dirty {
+		return nil
+	}
 	return s.saveSnapshotLocked()
+}
+
+func (s *FileStore) AppendTradeNoSave(tr Trade) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.appendTradeLocked(tr, false)
 }
 
 func (s *FileStore) RecordVaultSnapshot(v VaultSnapshot) error {
@@ -354,12 +503,14 @@ func (s *FileStore) RecordVaultSnapshot(v VaultSnapshot) error {
 		trimmed := make([]VaultSnapshot, maxVaultStats)
 		copy(trimmed, nextVault[len(nextVault)-maxVaultStats:])
 		nextVault = trimmed
+		s.needsCompact = true
 	}
 	s.snap.VaultStats = nextVault
-	if err := s.appendLogLocked(logRecord{Kind: "vault", Vault: &v}); err != nil {
+	if err := s.appendLogLocked(logRecord{Kind: "vault", Vault: &v}, true); err != nil {
 		s.snap.VaultStats = prevVault
 		return err
 	}
+	s.dirty = true
 	return s.saveSnapshotLocked()
 }
 
@@ -387,27 +538,16 @@ func (s *FileStore) FlushCandles() error {
 	if !s.candlesDirty {
 		return nil
 	}
-	var flat []Candle
-	for _, byTs := range s.candles {
-		for _, c := range byTs {
-			flat = append(flat, *c)
-		}
+	return s.saveSnapshotLocked()
+}
+
+func (s *FileStore) Flush() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.dirty && !s.candlesDirty && !s.needsCompact {
+		return nil
 	}
-	sort.Slice(flat, func(i, j int) bool {
-		if flat[i].MarketID != flat[j].MarketID {
-			return flat[i].MarketID < flat[j].MarketID
-		}
-		if flat[i].Resolution != flat[j].Resolution {
-			return flat[i].Resolution < flat[j].Resolution
-		}
-		return flat[i].Time < flat[j].Time
-	})
-	s.snap.Candles = flat
-	if err := s.saveSnapshotLocked(); err != nil {
-		return err
-	}
-	s.candlesDirty = false
-	return nil
+	return s.saveSnapshotLocked()
 }
 
 func (s *FileStore) ingestCandleLocked(marketID string, ts int64, price, volUSD uint64) {

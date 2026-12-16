@@ -27,7 +27,9 @@ export const tr: Messages = {
       solvency: { label: "Rezerv Kanıtı", desc: "ASTRO_POR_V1 bilançosu ve Ed25519 imzacılar" },
     },
     netLabels: {
+      mainnet: "Mainnet",
       onyx: "Onyx v3",
+      onyxV2: "Onyx v2",
       onyxV1: "Onyx v1",
       local: "Yerel Geliştirme",
     },
@@ -556,7 +558,7 @@ export const tr: Messages = {
       "Pozisyonu $0 açılış ücretiyle açın. Yalnızca pozitif kârdan %15 alınır (en az standart gidiş-dönüş Flat ücreti); 300 sn sonrası zarar kapanışı $0'dır.",
     bentoRatioTitle: "Sentetik Oran / Çift Sözleşmeleri",
     bentoRatioDesc:
-      "30 saniyelik zaman farkı korumalı çift Ed25519 Oracle verisiyle zincir üstünde göreceli değer piyasaları ve ortak GNOT teminatı sunar.",
+      "3 saniyelik zaman farkı korumalı çift Ed25519 Oracle verisiyle zincir üstünde göreceli değer piyasaları ve ortak GNOT teminatı sunar.",
     bentoSkewTitle: "Negatif Karşı-Skew Ücretleri",
     bentoSkewDesc: "Net OI dengesini iyileştiren emirler %0 ücret öder, +2 bps anlık aUSDC iadesi alır ve %20 zarar iadesine hak kazanır.",
     bentoSoftTitle: "Yumuşak Kısmi Likidasyon",

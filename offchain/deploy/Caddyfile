@@ -1,11 +1,14 @@
 # Replace with your domain when hosting on a VPS with automatic TLS.
+# Keeper (/metrics) and Solvency (/metrics) stay internal to Prometheus/Docker network.
 :80 {
 	handle /indexer/* {
 		uri strip_prefix /indexer
-		reverse_proxy astro-indexer:8092
+		reverse_proxy astro-indexer:8092 {
+			flush_interval -1
+		}
 	}
-	handle /keeper/* {
-		uri strip_prefix /keeper
-		reverse_proxy astro-keeper:8091
+	handle /rfq/* {
+		uri strip_prefix /rfq
+		reverse_proxy astro-rfq-quoter:8093
 	}
 }

@@ -581,4 +581,28 @@ func TestAuditP0P1MathInvariants(t *testing.T) {
 	if !ok || lossFee != 0 {
 		t.Fatalf("expected 0 close fee on losing PNL_SHARE trade after minHoldSec, got %d (ok=%v)", lossFee, ok)
 	}
+
+	// 4. V3.1 Two-Tranche Wipeout Recapitalization & Burn-at-Zero
+	srAmtWipe, jrAmtWipe := SplitTrancheWeighted(100_000, 80_000_000, 0, 5000, 2000, true, true)
+	if srAmtWipe != 0 || jrAmtWipe != 100_000 {
+		t.Fatalf("expected 100%% fee routing to wiped Junior when minJuniorRatioBps > 0, got (%d,%d)", srAmtWipe, jrAmtWipe)
+	}
+	zeroPayout, burnZeroOk := CalcBurnPayout(5_000*fp.TokenScale, 0, 10_000*fp.TokenScale)
+	if !burnZeroOk || zeroPayout != 0 {
+		t.Fatalf("expected zero payout burn at 0 pool equity to succeed, got payout=%d ok=%v", zeroPayout, burnZeroOk)
+	}
+	srDefEq, jrDefEq := ComputeTrancheEquitiesWithDeficitsUSD(
+		75_000*fp.UsdScale,
+		0,
+		5_000*fp.UsdScale,
+		20_000*fp.UsdScale,
+		types_v2.I128FromUint64(12_000*fp.UsdScale).Negate(),
+		2000,
+		2000,
+		true,
+		true,
+	)
+	if srDefEq != 80_000*fp.UsdScale || jrDefEq != 7_000*fp.UsdScale {
+		t.Fatalf("expected deficit-aware uPnL recovery (80k,7k), got (%d,%d)", srDefEq, jrDefEq)
+	}
 }

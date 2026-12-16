@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 
 interface SpotlightCardProps {
@@ -12,7 +12,7 @@ interface SpotlightCardProps {
 
 /**
  * Interactive dark institutional card with cursor-following cobalt radial spotlight glow
- * and smooth spring reveal entrance.
+ * using direct CSS custom properties (no React re-renders per mousemove).
  */
 export const SpotlightCard: React.FC<SpotlightCardProps> = ({
   children,
@@ -22,38 +22,47 @@ export const SpotlightCard: React.FC<SpotlightCardProps> = ({
   glowColor = "rgba(8, 71, 247, 0.17)",
   onClick,
 }) => {
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const reduced = useReducedMotion();
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    setPos({
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    });
+    const el = cardRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+    el.style.setProperty("--my", `${e.clientY - rect.top}px`);
+    el.style.setProperty("--spot-opacity", "1");
+  };
+
+  const handleMouseLeave = () => {
+    const el = cardRef.current;
+    if (el) el.style.setProperty("--spot-opacity", "0");
   };
 
   return (
     <motion.div
+      ref={cardRef}
       className={`spotlight-card ${className}`.trim()}
-      style={style}
+      style={{
+        ...style,
+        ["--spot-color" as string]: glowColor,
+      }}
       initial={reduced ? undefined : { opacity: 0, y: 12 }}
       whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.12 }}
       transition={{ duration: 0.34, delay, ease: [0.22, 1, 0.36, 1] }}
       onMouseMove={handleMouseMove}
-      onMouseLeave={() => setPos(null)}
+      onMouseLeave={handleMouseLeave}
       onClick={onClick}
     >
-      {pos && (
-        <div
-          aria-hidden="true"
-          className="spotlight-glow"
-          style={{
-            background: `radial-gradient(360px circle at ${pos.x}px ${pos.y}px, ${glowColor}, transparent 72%)`,
-          }}
-        />
-      )}
+      <div
+        aria-hidden="true"
+        className="spotlight-glow"
+        style={{
+          background: "radial-gradient(360px circle at var(--mx, -999px) var(--my, -999px), var(--spot-color, rgba(8, 71, 247, 0.17)), transparent 72%)",
+          opacity: "var(--spot-opacity, 0)" as unknown as number,
+        }}
+      />
       <div className="spotlight-inner">{children}</div>
     </motion.div>
   );

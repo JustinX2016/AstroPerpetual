@@ -235,8 +235,8 @@ func main(cur realm) {
 		panic("expected trader5 PNL_SHARE position increase to succeed")
 	}
 	p5, _ := engine.GetPosition(trader5, "BTC-USD", "SHORT")
-	if p5.PnLShareBps != 2500 || p5.OpenedAtTime != 1700003802 {
-		panic("expected PNL_SHARE increase to upgrade PnLShareBps=2500 and reset OpenedAtTime=1700003802")
+	if p5.PnLShareBps != 2500 || p5.OpenedAtTime <= 1700000112 || p5.OpenedAtTime >= 1700003802 {
+		panic("expected PNL_SHARE increase to upgrade PnLShareBps=2500 and compute weighted OpenedAtTime")
 	}
 
 	// Enforce skew cap 5% of $1M ($50,000 max skew): current OI skew is -$25k SHORT, so $60k SHORT pushes to -$85k -> auto-cancels!

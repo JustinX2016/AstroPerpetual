@@ -27,7 +27,9 @@ export const zh: Messages = {
       solvency: { label: "偿付能力证明", desc: "ASTRO_POR_V1 资产负债表与 Ed25519 签名节点" },
     },
     netLabels: {
+      mainnet: "主网",
       onyx: "Onyx v3",
+      onyxV2: "Onyx v2",
       onyxV1: "Onyx v1",
       local: "本地开发网",
     },
@@ -556,7 +558,7 @@ export const zh: Messages = {
       "开立杠杆仓位无需预付开仓费，平仓对严格正盈利抽取 15%（下限为双边标准费率）；持仓满 300 秒以上亏损平仓收费 $0。",
     bentoRatioTitle: "合成比率 / 汇率永续合约",
     bentoRatioDesc:
-      "直接由两个受 30 秒时间差保护的 Ed25519 预言机喂价在链上合成相对强弱指数，支持 GNOT 统一复用保证金。",
+      "直接由两个受 3 秒时间差保护的 Ed25519 预言机喂价在链上合成相对强弱指数，支持 GNOT 统一复用保证金。",
     bentoSkewTitle: "逆偏斜负费率与返佣池",
     bentoSkewDesc: "平衡净持仓偏斜的订单享 0% 手续费、成交即领 +2 bps aUSDC 做市奖励及最高 20% 亏损补偿。",
     bentoSoftTitle: "软部分清算保护",

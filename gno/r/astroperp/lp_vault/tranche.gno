@@ -10,7 +10,6 @@ import (
 	"gno.land/p/astroperp/ledger"
 	"gno.land/p/astroperp/math"
 	"gno.land/p/astroperp/types"
-	"gno.land/r/astroperp/ausdc"
 )
 
 func recordSeniorDepositTime(addr address, ts int64) {
@@ -45,6 +44,12 @@ func activeTranches() (hasSenior, hasJunior bool) {
 }
 
 func sweepEmptyTranches() {
+	if juniorPoolAusdc == 0 && alp.TotalSupply() == int64(DeadLPShares) && alp.BalanceOf(DeadLPAddress) == int64(DeadLPShares) {
+		checkErr(alp.Burn(DeadLPAddress, int64(DeadLPShares)))
+	}
+	if seniorPoolAusdc == 0 && alpSenior.TotalSupply() == int64(DeadLPShares) && alpSenior.BalanceOf(DeadLPAddress) == int64(DeadLPShares) {
+		checkErr(alpSenior.Burn(DeadLPAddress, int64(DeadLPShares)))
+	}
 	hasSenior, hasJunior := activeTranches()
 	if !hasSenior {
 		seniorDeficitAusdc = 0
@@ -145,6 +150,25 @@ func debitLPJuniorFirst(amount uint64) uint64 {
 	return total
 }
 
+// debitLPFeeOrDivert debits Junior-first for protocol fee splits or loss-rebate funding
+// diversions without inflating PnL deficit watermarks.
+func debitLPFeeOrDivert(amount uint64) uint64 {
+	if amount == 0 || lpPoolAusdc == 0 {
+		return 0
+	}
+	fromJunior := minU64(amount, juniorPoolAusdc)
+	juniorPoolAusdc -= fromJunior
+	rem := amount - fromJunior
+	fromSenior := uint64(0)
+	if rem > 0 {
+		fromSenior = minU64(rem, seniorPoolAusdc)
+		seniorPoolAusdc -= fromSenior
+	}
+	total := fromJunior + fromSenior
+	lpPoolAusdc -= total
+	return total
+}
+
 func estimateLPFeeSplit(fee uint64, hasSenior, hasJunior bool) (srFee, jrFee uint64) {
 	if fee == 0 {
 		return 0, 0
@@ -172,18 +196,14 @@ func juniorRatioSatisfied(juniorAmt, seniorAmt uint64) bool {
 	return lhs.Cmp(rhs) >= 0
 }
 
-// SetTrancheConfig configures ALP-Senior/ALP-Junior yield splits, minimum junior buffer ratio, and senior cooldown.
-func SetTrancheConfig(
-	cur realm,
-	srFeeShareBps uint64,
-	srPnLGainShareBps uint64,
-	minJrRatioBps uint64,
-	srCooldownSec int64,
-) {
-	assertAdmin(cur)
-	if srFeeShareBps > fp.BpsScale || srPnLGainShareBps > fp.BpsScale || minJrRatioBps > 9000 || srCooldownSec < 0 {
+func validateTrancheConfig(srFeeShareBps, srPnLGainShareBps, minJrRatioBps uint64, srCooldownSec int64) {
+	if srFeeShareBps > fp.BpsScale || srPnLGainShareBps > fp.BpsScale ||
+		minJrRatioBps > 9000 || srCooldownSec < 0 || srCooldownSec > MaxWithdrawCooldownSec {
 		panic(ErrInvalidConfig)
 	}
+}
+
+func applyTrancheConfig(srFeeShareBps, srPnLGainShareBps, minJrRatioBps uint64, srCooldownSec int64) {
 	seniorFeeShareBps = srFeeShareBps
 	seniorPnLGainShareBps = srPnLGainShareBps
 	minJuniorRatioBps = minJrRatioBps
@@ -195,6 +215,20 @@ func SetTrancheConfig(
 		"min_junior_ratio_bps", strconv.FormatUint(minJrRatioBps, 10),
 		"senior_withdraw_cooldown_sec", strconv.FormatInt(srCooldownSec, 10),
 	)
+}
+
+// SetTrancheConfig configures ALP-Senior/ALP-Junior yield splits, minimum junior buffer ratio, and senior cooldown.
+func SetTrancheConfig(
+	cur realm,
+	srFeeShareBps uint64,
+	srPnLGainShareBps uint64,
+	minJrRatioBps uint64,
+	srCooldownSec int64,
+) {
+	assertAdmin(cur)
+	assertNoTimelockRequired()
+	validateTrancheConfig(srFeeShareBps, srPnLGainShareBps, minJrRatioBps, srCooldownSec)
+	applyTrancheConfig(srFeeShareBps, srPnLGainShareBps, minJrRatioBps, srCooldownSec)
 }
 
 // --- Senior Tranche (sALP) GRC20 Token Surface ---
@@ -257,11 +291,23 @@ func SeniorWithdrawCooldownSec() int64  { return seniorWithdrawCooldownSec }
 func TrancheEquitiesUSD(netTraderUPnLUSD types_v2.I128) (seniorEqUSD, juniorEqUSD uint64) {
 	srUSD, ok1 := fp.Tokens6ToUsd8(seniorPoolAusdc)
 	jrUSD, ok2 := fp.Tokens6ToUsd8(juniorPoolAusdc)
-	if !ok1 || !ok2 {
+	srDefUSD, ok3 := fp.Tokens6ToUsd8(seniorDeficitAusdc)
+	jrDefUSD, ok4 := fp.Tokens6ToUsd8(juniorPnLDeficitAusdc)
+	if !ok1 || !ok2 || !ok3 || !ok4 {
 		return 0, 0
 	}
 	hasSenior, hasJunior := activeTranches()
-	return math.ComputeTrancheEquitiesUSD(srUSD, jrUSD, netTraderUPnLUSD, seniorPnLGainShareBps, hasSenior, hasJunior)
+	return math.ComputeTrancheEquitiesWithDeficitsUSD(
+		srUSD,
+		jrUSD,
+		srDefUSD,
+		jrDefUSD,
+		netTraderUPnLUSD,
+		seniorPnLGainShareBps,
+		minJuniorRatioBps,
+		hasSenior,
+		hasJunior,
+	)
 }
 
 // --- Engine-Only Tranche Mint / Burn ---
@@ -320,6 +366,9 @@ func mintLPInternal(
 		targetLedger = alpSenior
 	}
 
+	const maxInt64U64 = uint64(0x7fffffffffffffff)
+
+	syncRebalanceVesting()
 	sweepEmptyTranches()
 	srEqUSD, jrEqUSD := TrancheEquitiesUSD(netTraderUPnLUSD)
 	trancheEqUSD := jrEqUSD
@@ -338,11 +387,29 @@ func mintLPInternal(
 		}
 	}
 	netDeposit := amountAusdc - fee
+	if netDeposit > maxInt64U64 || amountAusdc > maxInt64U64 {
+		panic(ErrInvalidAmount)
+	}
+	if totalShares == 0 && netDeposit < MinInitialLPDepositAusdc {
+		panic(ErrInitialDepositTooSmall)
+	}
 	shares, ok := math.CalcMintShares(netDeposit, trancheEqAusdc, totalShares)
 	if !ok || shares == 0 {
 		panic(ErrInsufficientPool)
 	}
-	if shares < minSharesOut {
+	userShares := shares
+	deadShares := uint64(0)
+	if totalShares == 0 {
+		if shares <= DeadLPShares {
+			panic(ErrInitialDepositTooSmall)
+		}
+		deadShares = DeadLPShares
+		userShares = shares - DeadLPShares
+	}
+	if shares > maxInt64U64 || totalShares > maxInt64U64-shares {
+		panic(ErrInvalidAmount)
+	}
+	if userShares < minSharesOut {
 		panic(ErrSlippageExceeded)
 	}
 
@@ -359,36 +426,41 @@ func mintLPInternal(
 		}
 	}
 
-	// Execute transfer & mutations only after all validations pass.
+	// Checks-Effects-Interactions: execute token/ledger calls before mutating pool buckets so
+	// any panic leaves pendingLPDepositAusdc and tranche pools intact under revive().
+	if !fromEscrow {
+		stableTransferFrom(cur, provider, selfAddr, int64(amountAusdc))
+	}
+	if deadShares > 0 {
+		checkErr(targetLedger.Mint(DeadLPAddress, int64(deadShares)))
+	}
+	checkErr(targetLedger.Mint(provider, int64(userShares)))
+
 	if fromEscrow {
 		pendingLPDepositAusdc -= amountAusdc
-	} else {
-		ausdc.TransferFrom(cross(cur), provider, selfAddr, int64(amountAusdc))
-	}
-	if fee > 0 {
-		splitAusdcFee(fee)
 	}
 	if isSenior {
 		seniorPoolAusdc += netDeposit
 		lpPoolAusdc += netDeposit
-		checkErr(alpSenior.Mint(provider, int64(shares)))
 		recordSeniorDepositTime(provider, time.Now().Unix())
 	} else {
 		juniorPoolAusdc += netDeposit
 		lpPoolAusdc += netDeposit
-		checkErr(alp.Mint(provider, int64(shares)))
 		recordDepositTime(provider, time.Now().Unix())
+	}
+	if fee > 0 {
+		splitAusdcFee(fee)
 	}
 
 	chain.Emit(
 		"LPMinted",
 		"provider", provider.String(),
 		"amount_ausdc", strconv.FormatUint(amountAusdc, 10),
-		"shares_alp", strconv.FormatUint(shares, 10),
+		"shares_alp", strconv.FormatUint(userShares, 10),
 		"fee_ausdc", strconv.FormatUint(fee, 10),
 		"tranche", tranche,
 	)
-	return shares
+	return userShares
 }
 
 func burnLPInternal(
@@ -441,6 +513,9 @@ func burnLPInternal(
 		}
 	}
 
+	const maxInt64U64 = uint64(0x7fffffffffffffff)
+
+	syncRebalanceVesting()
 	burnUPnL := netTraderUPnLUSD
 	if burnUPnL.IsNeg() {
 		burnUPnL = types_v2.I128Zero()
@@ -454,23 +529,29 @@ func burnLPInternal(
 	}
 	trancheEqAusdc := fp.Usd8ToTokens6Floor(trancheEqUSD)
 	totalShares := uint64(targetLedger.TotalSupply())
-	if shares > totalShares || targetLedger.BalanceOf(holder) < int64(shares) {
+	if shares > totalShares || shares > maxInt64U64 || targetLedger.BalanceOf(holder) < int64(shares) {
 		panic(ErrInsufficientPool)
 	}
 
 	grossAusdc, ok := math.CalcBurnPayout(shares, trancheEqAusdc, totalShares)
-	if !ok || grossAusdc == 0 || grossAusdc > tranchePool || grossAusdc > lpPoolAusdc {
+	if !ok || grossAusdc > tranchePool || grossAusdc > lpPoolAusdc {
+		panic(ErrInsufficientPool)
+	}
+	if grossAusdc == 0 && trancheEqAusdc > 0 {
 		panic(ErrInsufficientPool)
 	}
 
 	var fee uint64
-	if lpFeeBps > 0 && !(closeOnly && totalReservedUSD == 0) {
+	if grossAusdc > 0 && lpFeeBps > 0 && !(closeOnly && totalReservedUSD == 0) {
 		fee, ok = fp.MulDiv64Ceil(grossAusdc, lpFeeBps, fp.BpsScale)
 		if !ok || fee >= grossAusdc {
 			panic(ErrInvalidAmount)
 		}
 	}
 	netOut := grossAusdc - fee
+	if netOut > maxInt64U64 || fee > maxInt64U64 {
+		panic(ErrInvalidAmount)
+	}
 	if netOut < minOutAusdc {
 		panic(ErrSlippageExceeded)
 	}
@@ -526,9 +607,19 @@ func burnLPInternal(
 		}
 	}
 	if isSenior {
+		if seniorDeficitAusdc > 0 {
+			if drop, dOk := fp.MulDiv64Floor(seniorDeficitAusdc, shares, totalShares); dOk {
+				seniorDeficitAusdc -= drop
+			}
+		}
 		seniorPoolAusdc -= grossAusdc
 		lpPoolAusdc -= grossAusdc
 	} else {
+		if juniorPnLDeficitAusdc > 0 {
+			if drop, dOk := fp.MulDiv64Floor(juniorPnLDeficitAusdc, shares, totalShares); dOk {
+				juniorPnLDeficitAusdc -= drop
+			}
+		}
 		juniorPoolAusdc -= grossAusdc
 		lpPoolAusdc -= grossAusdc
 	}
@@ -536,7 +627,9 @@ func burnLPInternal(
 	if fee > 0 {
 		splitAusdcFee(fee)
 	}
-	ausdc.Transfer(cross(cur), provider, int64(netOut))
+	if netOut > 0 {
+		stableTransfer(cur, provider, int64(netOut))
+	}
 
 	chain.Emit(
 		"LPBurned",

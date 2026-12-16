@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -43,6 +44,33 @@ func envOr(k, def string) string {
 	return def
 }
 
+func envOrBool(k string, def bool) bool {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			return b
+		}
+	}
+	return def
+}
+
+func envOrUint64(k string, def uint64) uint64 {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		if n, err := strconv.ParseUint(v, 10, 64); err == nil {
+			return n
+		}
+	}
+	return def
+}
+
+func envOrDuration(k string, def time.Duration) time.Duration {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			return d
+		}
+	}
+	return def
+}
+
 const defaultRPCCSV = "https://gno.rpc.testnet.cumulo.me:443,https://gnoland-testnet-rpc.itrocket.net:443,https://rpc.onyx.testnets.gno.land:443"
 
 func main() {
@@ -58,15 +86,16 @@ func main() {
 	passwordFile := flag.String("password-file", envOr("ASTROPERP_KEEPER_PASSWORD_FILE", ""), "Path to 0600 file containing gnokey password")
 	homeDir := flag.String("home", os.Getenv("GNOHOME"), "gnokey home dir")
 	gasFee := flag.String("gas-fee", envOr("ASTROPERP_GAS_FEE", "1000000ugnot"), "Transaction gas fee")
-	gasWanted := flag.Uint64("gas-wanted", 45_000_000, "Transaction gas wanted")
+	gasWanted := flag.Uint64("gas-wanted", envOrUint64("ASTROPERP_GAS_WANTED", 45_000_000), "Transaction gas wanted")
 	maxDeposit := flag.String("max-deposit", envOr("ASTROPERP_MAX_DEPOSIT", "10000000ugnot"), "Transaction max storage deposit")
-	dryRun := flag.Bool("dry-run", true, "Dry-run mode (no broadcast)")
+	dryRun := flag.Bool("dry-run", envOrBool("ASTROPERP_KEEPER_DRY_RUN", true), "Dry-run mode (no broadcast)")
 	listen := flag.String("listen", envOr("ASTROPERP_KEEPER_LISTEN", "127.0.0.1:8091"), "HTTP health/metrics address")
-	poll := flag.Duration("poll", 2*time.Second, "Poll interval")
-	marketFailBackoff := flag.Duration("market-fail-backoff", 2*time.Second, "Failure backoff duration for MARKET order batches")
-	fundingInterval := flag.Duration("funding-interval", 5*time.Minute, "Periodic SettleFunding interval for active markets (0 disables)")
-	minRebalanceUgnot := flag.Uint64("min-rebalance-ugnot", 0, "Min treasury ugnot threshold before calling BuyTreasuryUgnot (requires pre-approved aUSDC allowance on VaultRealm; 0 disables)")
-	rebalanceSlippageBps := flag.Uint64("rebalance-slippage-bps", 50, "Slippage tolerance in bps for BuyTreasuryUgnot")
+	poll := flag.Duration("poll", envOrDuration("ASTROPERP_KEEPER_POLL", 2*time.Second), "Poll interval")
+	marketFailBackoff := flag.Duration("market-fail-backoff", envOrDuration("ASTROPERP_KEEPER_MARKET_FAIL_BACKOFF", 2*time.Second), "Failure backoff duration for MARKET order batches")
+	fundingInterval := flag.Duration("funding-interval", envOrDuration("ASTROPERP_KEEPER_FUNDING_INTERVAL", 60*time.Minute), "Periodic SettleFunding interval for active markets (0 disables)")
+	minRebalanceUgnot := flag.Uint64("min-rebalance-ugnot", envOrUint64("ASTROPERP_KEEPER_MIN_REBALANCE_UGNOT", 0), "Min treasury ugnot threshold before calling BuyTreasuryUgnot (requires pre-approved aUSDC allowance on VaultRealm; 0 disables)")
+	rebalanceSlippageBps := flag.Uint64("rebalance-slippage-bps", envOrUint64("ASTROPERP_KEEPER_REBALANCE_SLIPPAGE_BPS", 50), "Slippage tolerance in bps for BuyTreasuryUgnot")
+	minLiqBonusUSD := flag.Uint64("min-liq-bonus-usd", envOrUint64("ASTROPERP_KEEPER_MIN_LIQ_BONUS_USD", 1_00000000), "Min estimated liquidation bonus in USD (1e8) before broadcasting (0 disables)")
 	flag.Parse()
 
 	resolvedPassword := *password
@@ -77,6 +106,9 @@ func main() {
 		}
 		resolvedPassword = p
 	}
+	if !*dryRun && strings.TrimSpace(*keyName) == "" {
+		log.Fatal("astro-keeper: -dry-run=false requires a non-empty -key / ASTROPERP_KEEPER_KEY")
+	}
 	isDryRun := *dryRun || strings.TrimSpace(*keyName) == ""
 
 	eps := strings.Split(*rpcCSV, ",")
@@ -84,7 +116,19 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if strings.TrimSpace(*chainID) != "" {
+		stCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		stInfo, stErr := rpcCli.Status(stCtx)
+		cancel()
+		if stErr != nil {
+			log.Fatalf("astro-keeper: failed to verify RPC chain-id %q: %v", *chainID, stErr)
+		}
+		if stInfo.ChainID != *chainID {
+			log.Fatalf("astro-keeper: chain-id mismatch: configured %q, RPC reported %q", *chainID, stInfo.ChainID)
+		}
+	}
 	oraCli := oracle.NewClient(*boltURL, *aggURL, 5*time.Second)
+	oraCli.SetMaxTickAge(30 * time.Second)
 	tx := gno.NewBroadcaster(gno.BroadcasterConfig{
 		GnokeyBin:  *gnokeyBin,
 		KeyName:    *keyName,
@@ -107,6 +151,7 @@ func main() {
 		FundingInterval:           *fundingInterval,
 		MinTreasuryRebalanceUgnot: *minRebalanceUgnot,
 		RebalanceSlippageBps:      *rebalanceSlippageBps,
+		MinLiqBonusUSD:            *minLiqBonusUSD,
 		DryRun:                    isDryRun,
 	}, rpcCli, oraCli, tx)
 

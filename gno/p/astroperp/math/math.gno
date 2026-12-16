@@ -681,28 +681,59 @@ func ComputeLossRebateUSD(
 	return rebate
 }
 
-// ComputeAccrualDeltas calculates funding and borrowing index deltas over elapsedSec.
-// Positive funding delta means traders on that side PAY; negative means traders RECEIVE.
-// Borrow delta is always >= 0 (owed by traders to LP pool).
+// MarketLiveOI returns mark-to-market long and short OI in 1e8 USD precision when markPrice > 0,
+// falling back to historical entry notional when markPrice == 0 or SizeBase == 0.
+func MarketLiveOI(state types.MarketState, markPrice uint64) (longUSD, shortUSD uint64) {
+	longUSD = state.LongSizeUSD
+	if markPrice > 0 && state.LongSizeBase > 0 {
+		if v, ok := fp.MulDiv64Floor(state.LongSizeBase, markPrice, fp.PriceScale); ok && v > 0 {
+			longUSD = v
+		}
+	}
+	shortUSD = state.ShortSizeUSD
+	if markPrice > 0 && state.ShortSizeBase > 0 {
+		if v, ok := fp.MulDiv64Floor(state.ShortSizeBase, markPrice, fp.PriceScale); ok && v > 0 {
+			shortUSD = v
+		}
+	}
+	return longUSD, shortUSD
+}
+
+// ComputeAccrualDeltas calculates funding and borrowing index deltas using stored entry-notional OI.
 func ComputeAccrualDeltas(
 	state types.MarketState,
 	cfg types.MarketConfig,
 	poolEquityUSD uint64,
 	elapsedSec int64,
 ) (dFundLong, dFundShort types_v2.I128, dBorrowLong, dBorrowShort types_v2.U128, ok bool) {
+	return ComputeAccrualDeltasAtMark(state, cfg, poolEquityUSD, 0, elapsedSec)
+}
+
+// ComputeAccrualDeltasAtMark calculates funding and borrowing index deltas over elapsedSec using live
+// base-unit mark exposure when markPrice > 0 so funding reflects true LP net delta exposure.
+// Positive funding delta means traders on that side PAY; negative means traders RECEIVE.
+// Borrow delta is always >= 0 (owed by traders to LP pool).
+func ComputeAccrualDeltasAtMark(
+	state types.MarketState,
+	cfg types.MarketConfig,
+	poolEquityUSD uint64,
+	markPrice uint64,
+	elapsedSec int64,
+) (dFundLong, dFundShort types_v2.I128, dBorrowLong, dBorrowShort types_v2.U128, ok bool) {
 	if elapsedSec <= 0 {
 		return types_v2.I128Zero(), types_v2.I128Zero(), types_v2.U128{}, types_v2.U128{}, true
 	}
 	dt := uint64(elapsedSec)
+	longOI, shortOI := MarketLiveOI(state, markPrice)
 
 	// 1. Continuous funding rate proportional to net skew, clamped to MaxFundingRatePerYearBps.
-	if cfg.MaxFundingRatePerYearBps > 0 && cfg.SkewScaleUSD > 0 && state.LongSizeUSD != state.ShortSizeUSD {
+	if cfg.MaxFundingRatePerYearBps > 0 && cfg.SkewScaleUSD > 0 && longOI != shortOI {
 		var skewAbs uint64
-		longHeavy := state.LongSizeUSD > state.ShortSizeUSD
+		longHeavy := longOI > shortOI
 		if longHeavy {
-			skewAbs = state.LongSizeUSD - state.ShortSizeUSD
+			skewAbs = longOI - shortOI
 		} else {
-			skewAbs = state.ShortSizeUSD - state.LongSizeUSD
+			skewAbs = shortOI - longOI
 		}
 
 		effSkew := skewAbs
@@ -729,12 +760,12 @@ func ComputeAccrualDeltas(
 		}
 
 		if !rateIdxPay.IsZero() || !rateIdxRecv.IsZero() {
-			if state.LongSizeBase > 0 && state.LongSizeUSD > 0 {
+			if state.LongSizeBase > 0 && longOI > 0 {
 				var mag types_v2.U128
 				if longHeavy {
-					mag, ok = fp.MulDivU128x64Ceil(rateIdxPay, state.LongSizeUSD, state.LongSizeBase)
+					mag, ok = fp.MulDivU128x64Ceil(rateIdxPay, longOI, state.LongSizeBase)
 				} else {
-					mag, ok = fp.MulDivU128x64Floor(rateIdxRecv, state.LongSizeUSD, state.LongSizeBase)
+					mag, ok = fp.MulDivU128x64Floor(rateIdxRecv, longOI, state.LongSizeBase)
 				}
 				if !ok {
 					return types_v2.I128Zero(), types_v2.I128Zero(), types_v2.U128{}, types_v2.U128{}, false
@@ -742,12 +773,12 @@ func ComputeAccrualDeltas(
 				dFundLong = types_v2.I128FromU128(mag, !longHeavy)
 			}
 
-			if state.ShortSizeBase > 0 && state.ShortSizeUSD > 0 {
+			if state.ShortSizeBase > 0 && shortOI > 0 {
 				var mag types_v2.U128
 				if !longHeavy {
-					mag, ok = fp.MulDivU128x64Ceil(rateIdxPay, state.ShortSizeUSD, state.ShortSizeBase)
+					mag, ok = fp.MulDivU128x64Ceil(rateIdxPay, shortOI, state.ShortSizeBase)
 				} else {
-					mag, ok = fp.MulDivU128x64Floor(rateIdxRecv, state.ShortSizeUSD, state.ShortSizeBase)
+					mag, ok = fp.MulDivU128x64Floor(rateIdxRecv, shortOI, state.ShortSizeBase)
 				}
 				if !ok {
 					return types_v2.I128Zero(), types_v2.I128Zero(), types_v2.U128{}, types_v2.U128{}, false
@@ -760,10 +791,10 @@ func ComputeAccrualDeltas(
 	// 2. Borrowing fee proportional to sideOI / poolEquityUSD, capped at MaxBorrowRatePerYearBps.
 	if cfg.MaxBorrowRatePerYearBps > 0 {
 		yearDenom := fp.BpsScale * fp.SecPerYear
-		if state.LongSizeUSD > 0 {
+		if longOI > 0 {
 			rateBps := cfg.MaxBorrowRatePerYearBps
-			if poolEquityUSD > 0 && state.LongSizeUSD < poolEquityUSD {
-				r, rok := fp.MulDiv64Ceil(state.LongSizeUSD, cfg.MaxBorrowRatePerYearBps, poolEquityUSD)
+			if poolEquityUSD > 0 && longOI < poolEquityUSD {
+				r, rok := fp.MulDiv64Ceil(longOI, cfg.MaxBorrowRatePerYearBps, poolEquityUSD)
 				if rok && r < rateBps {
 					rateBps = r
 				}
@@ -773,10 +804,10 @@ func ComputeAccrualDeltas(
 				return types_v2.I128Zero(), types_v2.I128Zero(), types_v2.U128{}, types_v2.U128{}, false
 			}
 		}
-		if state.ShortSizeUSD > 0 {
+		if shortOI > 0 {
 			rateBps := cfg.MaxBorrowRatePerYearBps
-			if poolEquityUSD > 0 && state.ShortSizeUSD < poolEquityUSD {
-				r, rok := fp.MulDiv64Ceil(state.ShortSizeUSD, cfg.MaxBorrowRatePerYearBps, poolEquityUSD)
+			if poolEquityUSD > 0 && shortOI < poolEquityUSD {
+				r, rok := fp.MulDiv64Ceil(shortOI, cfg.MaxBorrowRatePerYearBps, poolEquityUSD)
 				if rok && r < rateBps {
 					rateBps = r
 				}
@@ -1181,9 +1212,13 @@ func CalcMintShares(netDepositAusdc, poolEquityAusdc, totalShares uint64) (uint6
 }
 
 // CalcBurnPayout calculates gross aUSDC payout for burning ALP shares (floored).
+// When poolEquityAusdc == 0, allows burning worthless shares for 0 payout so wiped tranches can reset.
 func CalcBurnPayout(shares, poolEquityAusdc, totalShares uint64) (uint64, bool) {
-	if shares == 0 || totalShares == 0 || shares > totalShares || poolEquityAusdc == 0 {
+	if shares == 0 || totalShares == 0 || shares > totalShares {
 		return 0, false
+	}
+	if poolEquityAusdc == 0 {
+		return 0, true
 	}
 	return fp.MulDiv64Floor(shares, poolEquityAusdc, totalShares)
 }
@@ -1238,6 +1273,9 @@ func SplitTrancheWeighted(
 		return 0, amount
 	}
 	if juniorPoolAmt == 0 {
+		if minJuniorRatioBps > 0 && hasJunior {
+			return 0, amount
+		}
 		return amount, 0
 	}
 
@@ -1295,14 +1333,38 @@ func clampTotalEquityUSD(seniorPoolUSD, juniorPoolUSD uint64, netTraderUPnLUSD t
 	return eq.Mag.Lo
 }
 
-// ComputeTrancheEquitiesUSD applies mark-to-market trader unrealized PnL across tranches:
-// positive trader uPnL (unrealized LP loss) absorbs Junior equity first before hitting Senior;
-// negative trader uPnL (unrealized LP gain) splits proportionally by seniorPnLGainShareBps.
+// ComputeTrancheEquitiesUSD applies mark-to-market trader unrealized PnL across tranches.
 func ComputeTrancheEquitiesUSD(
 	seniorPoolUSD uint64,
 	juniorPoolUSD uint64,
 	netTraderUPnLUSD types_v2.I128,
 	seniorPnLGainShareBps uint64,
+	hasSenior bool,
+	hasJunior bool,
+) (seniorEqUSD, juniorEqUSD uint64) {
+	return ComputeTrancheEquitiesWithDeficitsUSD(
+		seniorPoolUSD,
+		juniorPoolUSD,
+		0,
+		0,
+		netTraderUPnLUSD,
+		seniorPnLGainShareBps,
+		0,
+		hasSenior,
+		hasJunior,
+	)
+}
+
+// ComputeTrancheEquitiesWithDeficitsUSD applies mark-to-market trader unrealized PnL across tranches
+// consistently with realized creditLPPnL deficit recovery and minJuniorRatioBps recapitalization.
+func ComputeTrancheEquitiesWithDeficitsUSD(
+	seniorPoolUSD uint64,
+	juniorPoolUSD uint64,
+	seniorDeficitUSD uint64,
+	juniorDeficitUSD uint64,
+	netTraderUPnLUSD types_v2.I128,
+	seniorPnLGainShareBps uint64,
+	minJuniorRatioBps uint64,
 	hasSenior bool,
 	hasJunior bool,
 ) (seniorEqUSD, juniorEqUSD uint64) {
@@ -1329,10 +1391,32 @@ func ComputeTrancheEquitiesUSD(
 		return seniorPoolUSD - rem.Lo, 0
 	}
 
-	// netTraderUPnLUSD < 0 -> unrealized LP profit split TVL-weighted by seniorPnLGainShareBps
+	// netTraderUPnLUSD < 0 -> unrealized LP profit follows realized waterfall: Senior deficit -> Junior deficit -> weighted split
 	if netTraderUPnLUSD.Mag.Hi == 0 {
-		sGainLo, jGainLo := SplitTrancheWeighted(netTraderUPnLUSD.Mag.Lo, seniorPoolUSD, juniorPoolUSD, seniorPnLGainShareBps, 0, hasSenior, hasJunior)
-		return satAddU64(seniorPoolUSD, sGainLo), satAddU64(juniorPoolUSD, jGainLo)
+		rem := netTraderUPnLUSD.Mag.Lo
+		srCur := seniorPoolUSD
+		jrCur := juniorPoolUSD
+		if seniorDeficitUSD > 0 {
+			toSr := rem
+			if seniorDeficitUSD < toSr {
+				toSr = seniorDeficitUSD
+			}
+			srCur = satAddU64(srCur, toSr)
+			rem -= toSr
+		}
+		if rem > 0 && juniorDeficitUSD > 0 {
+			toJr := rem
+			if juniorDeficitUSD < toJr {
+				toJr = juniorDeficitUSD
+			}
+			jrCur = satAddU64(jrCur, toJr)
+			rem -= toJr
+		}
+		if rem == 0 {
+			return srCur, jrCur
+		}
+		sGainLo, jGainLo := SplitTrancheWeighted(rem, srCur, jrCur, seniorPnLGainShareBps, minJuniorRatioBps, hasSenior, hasJunior)
+		return satAddU64(srCur, sGainLo), satAddU64(jrCur, jGainLo)
 	}
 
 	bps := seniorPnLGainShareBps

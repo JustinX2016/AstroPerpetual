@@ -125,3 +125,63 @@ func TestFileStoreHardening(t *testing.T) {
 		t.Fatal("expected error loading corrupt snapshot.json")
 	}
 }
+
+func TestFileStoreRestartCompactionNoResurrection(t *testing.T) {
+	dir := t.TempDir()
+	st, err := NewFileStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := maxTrades + 30
+	for i := 1; i <= total; i++ {
+		if err := st.AppendTradeNoSave(Trade{
+			OrderID:     uint64(i),
+			Trader:      "g1trader",
+			MarketID:    "BTC-USD",
+			Side:        "LONG",
+			SizeUSD:     1000,
+			ExecPrice:   50000,
+			Timestamp:   1700000000 + int64(i),
+			BlockHeight: int64(i),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Two distinct RFQ fills with OrderID==0 at same height/market/size must both persist.
+	for n := uint64(1); n <= 2; n++ {
+		if err := st.AppendTradeNoSave(Trade{
+			OrderID:      0,
+			Nonce:        n,
+			OrderType:    "rfq",
+			ClearingMode: "rfq",
+			Trader:       "g1rfq",
+			MarketID:     "ETH-USD",
+			Side:         "LONG",
+			SizeUSD:      2500,
+			ExecPrice:    3000,
+			Timestamp:    1700020000,
+			BlockHeight:  99999,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := NewFileStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reopened.snap.Trades) != maxTrades {
+		t.Fatalf("expected %d trades after compaction reload, got %d", maxTrades, len(reopened.snap.Trades))
+	}
+	newest := reopened.Trades("", "", 5)
+	if len(newest) < 3 || newest[0].OrderType != "rfq" || newest[0].Nonce != 2 || newest[1].Nonce != 1 || int(newest[2].OrderID) != total {
+		t.Fatalf("unexpected newest trades after reload: %+v", newest[:3])
+	}
+	// Evicted OrderID=1..32 must not reappear; oldest remaining BTC-USD trade is OrderID=33.
+	if reopened.snap.Trades[0].OrderID != 33 {
+		t.Fatalf("expected oldest surviving trade OrderID=33, got %d (evicted resurrection)", reopened.snap.Trades[0].OrderID)
+	}
+}

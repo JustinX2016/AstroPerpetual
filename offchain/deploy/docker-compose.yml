@@ -34,6 +34,31 @@ services:
       - "127.0.0.1:8092:8092"
     restart: unless-stopped
 
+  astro-rfq-quoter:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.rfq-quoter
+    env_file:
+      - .env.onyx.example
+    command:
+      - -listen=0.0.0.0:8093
+    ports:
+      - "127.0.0.1:8093:8093"
+    restart: unless-stopped
+
+  astro-solvency:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.solvency
+    env_file:
+      - .env.onyx.example
+    command:
+      - -interval=30s
+      - -listen=0.0.0.0:8094
+    ports:
+      - "127.0.0.1:8094:8094"
+    restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:v3.2.1
     volumes:
@@ -53,7 +78,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on:
       - astro-indexer
-      - astro-keeper
+      - astro-rfq-quoter
     restart: unless-stopped
 
 volumes:

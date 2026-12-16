@@ -12,6 +12,7 @@
 param(
     [string]$Namespace = "nym-astro000",
     [string]$Prefix = "astroperp",
+    [string]$OracleNamespace = "",
     [string]$OraclePrefix = "astrooracle",
     [string]$ChainID = "gnoland-1",
     [string]$Remote = "https://rpc.gno.land:443",
@@ -21,7 +22,7 @@ param(
     [string]$VaultGasWanted = "220000000",
     [string]$EngineGasFee = "600000ugnot",
     [string]$EngineGasWanted = "500000000",
-    [string]$MaxDeposit = "40000000ugnot",
+    [string]$MaxDeposit = "80000000ugnot",
     [string]$KeyName = "",
     [string]$HomeDir = "",
     [string]$Password = "",
@@ -41,8 +42,13 @@ $ErrorActionPreference = "Stop"
 $Namespace = $Namespace.Trim().Trim('/')
 $Prefix = $Prefix.Trim().Trim('/')
 $OraclePrefix = $OraclePrefix.Trim().Trim('/')
-if ([string]::IsNullOrWhiteSpace($Namespace) -or [string]::IsNullOrWhiteSpace($Prefix) -or [string]::IsNullOrWhiteSpace($OraclePrefix)) {
-    throw "Namespace, Prefix, and OraclePrefix must be non-empty."
+if ([string]::IsNullOrWhiteSpace($OracleNamespace)) {
+    $OracleNamespace = $Namespace
+} else {
+    $OracleNamespace = $OracleNamespace.Trim().Trim('/')
+}
+if ([string]::IsNullOrWhiteSpace($Namespace) -or [string]::IsNullOrWhiteSpace($Prefix) -or [string]::IsNullOrWhiteSpace($OracleNamespace) -or [string]::IsNullOrWhiteSpace($OraclePrefix)) {
+    throw "Namespace, Prefix, OracleNamespace, and OraclePrefix must be non-empty."
 }
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -52,22 +58,26 @@ $ReportPath = Join-Path $RepoRoot "build\gnoland-1-astroperp\deploy-report.json"
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
 if ([string]::IsNullOrWhiteSpace($GnoBin)) {
-    if (Get-Command gno -ErrorAction SilentlyContinue) {
+    if (-not [string]::IsNullOrWhiteSpace($env:GNO_BIN)) {
+        $GnoBin = $env:GNO_BIN
+    } elseif (Get-Command gno -ErrorAction SilentlyContinue) {
         $GnoBin = "gno"
     } elseif (Test-Path "C:\Users\Hi\tools\gno.exe") {
         $GnoBin = "C:\Users\Hi\tools\gno.exe"
     } else {
-        throw "gno binary not found on PATH or C:\Users\Hi\tools\gno.exe"
+        throw "gno binary not found via GNO_BIN, PATH, or C:\Users\Hi\tools\gno.exe"
     }
 }
 
 if ([string]::IsNullOrWhiteSpace($GnokeyBin)) {
-    if (Get-Command gnokey -ErrorAction SilentlyContinue) {
+    if (-not [string]::IsNullOrWhiteSpace($env:GNOKEY_BIN)) {
+        $GnokeyBin = $env:GNOKEY_BIN
+    } elseif (Get-Command gnokey -ErrorAction SilentlyContinue) {
         $GnokeyBin = "gnokey"
     } elseif (Test-Path "C:\Users\Hi\tools\gnokey.exe") {
         $GnokeyBin = "C:\Users\Hi\tools\gnokey.exe"
     } else {
-        throw "gnokey binary not found on PATH or C:\Users\Hi\tools\gnokey.exe"
+        throw "gnokey binary not found via GNOKEY_BIN, PATH, or C:\Users\Hi\tools\gnokey.exe"
     }
 }
 
@@ -108,8 +118,8 @@ function Copy-StageDir {
 
 $RewriteAstroOracle = {
     param([string]$Text)
-    $t = $Text.Replace("gno.land/p/astrooracle/", "gno.land/p/$Namespace/$OraclePrefix/")
-    $t = $t.Replace("gno.land/r/astrooracle/", "gno.land/r/$Namespace/$OraclePrefix/")
+    $t = $Text.Replace("gno.land/p/astrooracle/", "gno.land/p/$OracleNamespace/$OraclePrefix/")
+    $t = $t.Replace("gno.land/r/astrooracle/", "gno.land/r/$OracleNamespace/$OraclePrefix/")
     return $t
 }
 
@@ -117,8 +127,8 @@ $RewriteAstroPerp = {
     param([string]$Text)
     $t = $Text.Replace("gno.land/p/astroperp/", "gno.land/p/$Namespace/$Prefix/")
     $t = $t.Replace("gno.land/r/astroperp/", "gno.land/r/$Namespace/$Prefix/")
-    $t = $t.Replace("gno.land/p/astrooracle/", "gno.land/p/$Namespace/$OraclePrefix/")
-    $t = $t.Replace("gno.land/r/astrooracle/", "gno.land/r/$Namespace/$OraclePrefix/")
+    $t = $t.Replace("gno.land/p/astrooracle/", "gno.land/p/$OracleNamespace/$OraclePrefix/")
+    $t = $t.Replace("gno.land/r/astrooracle/", "gno.land/r/$OracleNamespace/$OraclePrefix/")
     return $t
 }
 
@@ -153,7 +163,7 @@ foreach ($oracleRel in @("p\astrooracle\types_v2", "p\astrooracle\verifier_v2", 
     if (Test-Path $srcO) {
         $kind = $oracleRel.Substring(0, 1)
         $leaf = Split-Path -Leaf $oracleRel
-        Copy-StageDir -SourceDir $srcO -DestDir (Join-Path $StageRoot "$kind\$Namespace\$OraclePrefix\$leaf") -Transform $RewriteAstroOracle
+        Copy-StageDir -SourceDir $srcO -DestDir (Join-Path $StageRoot "$kind\$OracleNamespace\$OraclePrefix\$leaf") -Transform $RewriteAstroOracle
     }
 }
 
@@ -203,7 +213,18 @@ if ($leakHits.Count -gt 0) {
     throw ("Unrewritten dev imports detected:`n" + ($leakHits -join "`n"))
 }
 
-Write-Host "==> [3/4] Staged $($Packages.Count) AstroPerp packages cleanly in $StageRoot" -ForegroundColor Cyan
+Write-Host "==> [3/4] Running gno list ./... pre-flight check on staged packages..." -ForegroundColor Cyan
+Push-Location $StageRoot
+try {
+    & $GnoBin list ./...
+    if ($LASTEXITCODE -ne 0) {
+        throw "gno list ./... failed on staged packages with exit code $LASTEXITCODE"
+    }
+} finally {
+    Pop-Location
+}
+
+Write-Host "==> Staged $($Packages.Count) AstroPerp packages cleanly in $StageRoot" -ForegroundColor Cyan
 
 if ($StageOnly) {
     Write-Host "==> StageOnly complete." -ForegroundColor Green

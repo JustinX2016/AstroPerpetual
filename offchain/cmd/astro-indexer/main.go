@@ -28,6 +28,7 @@ const defaultRPCCSV = "https://gno.rpc.testnet.cumulo.me:443,https://gnoland-tes
 
 func main() {
 	rpcCSV := flag.String("rpc", envOr("ASTROPERP_GNO_RPC", defaultRPCCSV), "Comma-separated Gno RPC endpoints")
+	chainID := flag.String("chain-id", envOr("ASTROPERP_CHAIN_ID", "onyx-1"), "Expected Gno chain ID (empty skips startup check)")
 	engineRealm := flag.String("engine", envOr("ASTROPERP_ENGINE_REALM", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/engine"), "Engine realm path")
 	vaultRealm := flag.String("vault", envOr("ASTROPERP_VAULT_REALM", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/lp_vault"), "LP vault realm path")
 	boltURL := flag.String("bolt-url", envOr("ASTRO_BOLT_URL", "https://astro-oracle-six.vercel.app/api/bolt"), "AstroOracle Bolt URL")
@@ -41,6 +42,17 @@ func main() {
 	rpcCli, err := gno.NewClient(strings.Split(*rpcCSV, ","), 8*time.Second)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if strings.TrimSpace(*chainID) != "" {
+		stCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		stInfo, stErr := rpcCli.Status(stCtx)
+		cancel()
+		if stErr != nil {
+			log.Fatalf("astro-indexer: failed to verify RPC chain-id %q: %v", *chainID, stErr)
+		}
+		if stInfo.ChainID != *chainID {
+			log.Fatalf("astro-indexer: chain-id mismatch: configured %q, RPC reported %q", *chainID, stInfo.ChainID)
+		}
 	}
 	st, err := store.NewFileStore(*dataDir)
 	if err != nil {

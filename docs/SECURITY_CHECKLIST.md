@@ -20,10 +20,10 @@ This checklist documents invariants verified across AstroPerp's on-chain Gno cod
 - [x] **Native `ugnot` Accounting:** Only `std.OriginSend` (`chain.OriginSend`) values received inside the transaction are credited; `filetest` validates bank balances strictly.
 
 ## 4. Operational & Deployment Safety
-- [x] **Namespace Isolation & Leak Guard:** `scripts/deploy-onyx.ps1` rewrites all `gno.land/(p|r)/astroperp/` imports to the deployer's namespace, scans staged files for any leftover unrewritten imports, and validates `gno list ./...` before deployment.
-- [x] **Zero Third-Party Off-Chain Dependencies:** `offchain/go.mod` uses Go 1.25 stdlib only (`CGO_ENABLED=0`), eliminating supply-chain CVE exposure in keeper and indexer binaries.
-- [x] **Dry-Run Default:** Both `astro-keeper` and `scripts/run-local.ps1` default to `-dry-run=true`, requiring explicit opt-in to broadcast live transactions.
-- [x] **Stateless PoR Monitoring:** `ExportSolvencyStatelessJSON` allows `astro-solvency` to verify vault reserve ratios using fresh signed oracle batches without gas-consuming state writes.
+- [x] **Multi-Target Deployment & Leak Guard:** `scripts/deploy-onyx.ps1` and `scripts/deploy-mainnet.ps1` rewrite all `gno.land/(p|r)/astroperp/` imports to the target namespace, scan staged files for leftover imports, and validate `gno list ./...` before deployment.
+- [x] **Zero Third-Party Off-Chain Dependencies:** `offchain/go.mod` uses Go 1.25 stdlib only (`CGO_ENABLED=0`), eliminating supply-chain CVE exposure across keeper, indexer, RFQ quoter, and solvency binaries.
+- [x] **Dry-Run Default & Fail-Fast Production Guard:** `astro-keeper` and `scripts/run-local.ps1` default to `-dry-run=true`, while `-dry-run=false` without a configured key fails fast at startup.
+- [x] **Stateless PoR Monitoring & Startup ChainID Checks:** `ExportSolvencyStatelessJSON` + `CheckInvariants()` allow `astro-solvency` to verify reserve ratios off-chain, and keeper/indexer verify target `ChainID` on startup.
 
 ## 5. Open Pre-Mainnet Action Items
 - [ ] **Rotate Admin Keys:** Execute two-step `ProposeAdmin` → `AcceptAdmin` handover across `ausdc`, `oracle_adapter`, `lp_vault`, and `engine` via [rotate-admin.ps1](../scripts/rotate-admin.ps1) off the testnet deployer mnemonic shared during setup.

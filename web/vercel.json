@@ -22,6 +22,10 @@
       "destination": "https://gno.rpc.testnet.cumulo.me/:path*"
     },
     {
+      "source": "/api/mainnet-rpc/:path*",
+      "destination": "https://rpc.gno.land/:path*"
+    },
+    {
       "source": "/api/bolt/:path*",
       "destination": "https://astro-oracle-six.vercel.app/api/bolt/:path*"
     },

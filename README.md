@@ -1,11 +1,13 @@
-# AstroPerp — Oracle-Based Perpetual Futures on Gno.land (Onyx Testnet)
+# AstroPerp v3.1 — Deterministic Perpetual Futures on Gno.land
 
-AstroPerp is a full-stack decentralized Perpetual Futures protocol built on **Gno.land** (`onyx-1`), tightly integrated with the live **AstroOracle v2** low-latency Bolt/Pull threshold-signed price feed (`g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2`).
+![AstroPerp Full-Stack Architecture](docs/assets/astroperp-architecture.svg)
 
-It combines **Tracks A + B + C** in a single monorepo:
-- **Track A (Core Perpetuals Engine & Single-Asset LP Vault):** Isolated-margin perpetuals (`BTC-USD`, `ETH-USD`, `ATOM-USD`, `GNOT-USD`) backed by an `aUSDC` / `ALP` liquidity vault with $O(1)$ aggregate unrealized PnL accounting, 2-phase commit-reveal market orders (anti-free-option lock), limit/TP/SL orders, skew-based price impact, continuous skew funding, borrowing fees, batch execution, and batch liquidation.
-- **Track B (Off-Chain Go Stack + TypeScript SDK + Trading Terminal UI):** Zero-dependency pure Go stdlib keeper (`astro-keeper`), indexer (`astro-indexer`), stateless solvency checker (`astro-solvency`), 192-bit math parity fuzzers (`pkg/mathfuzz`), zero-dep TypeScript SDK (`sdk/ts`), and a React + Lightweight Charts trading terminal (`web`).
-- **Track C (Dual-Collateral `ugnot`, Treasury Rebalance, TWAP Guard & Proof-of-Reserves):** Native `ugnot` collateral with an 85% collateral factor alongside `aUSDC`, treasury `ugnot` rebalance swap (`BuyTreasuryUgnot`), optional GnoSwap `TWAPReader` + ring-buffer deviation protection (`oracle_adapter`), and stateless Proof-of-Reserves solvency digests (`ExportSolvencyStatelessJSON` + `astro-solvency`).
+AstroPerp is a full-stack decentralized Perpetual Futures protocol built on **Gno.land** (`onyx-1` live `astroperp_v3`, with `gnoland-1` Mainnet deployment scripts ready and realms pending GPAS enablement), tightly integrated with **AstroOracle v2** low-latency Bolt/Pull Ed25519 threshold-signed price feeds (`g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2`).
+
+It combines **Tracks A + B + C** plus **Engine v3.1** upgrades in a single monorepo:
+- **Track A & Engine v3.1 (Core Perpetuals & Two-Tranche ALP Vault):** Isolated-margin USD and synthetic ratio perpetuals across 7 markets (`BTC-USD`, `ETH-USD`, `ATOM-USD`, `GNOT-USD`, `SOL-USD`, `ETH/BTC`, `GNOT/ATOM`) backed by a Senior (`sALP`) / Junior (`ALP`) Two-Tranche `aUSDC` vault with $O(1)$ aggregate unrealized PnL accounting, 2-phase commit-reveal market orders and 2-phase LP queue (`RequestLPDeposit` / `RequestLPWithdraw`), CoW frequent batch netting, Signed Ed25519 RFQ execution (`FillRFQQuote`), Zero-Upfront `PNL_SHARE` fee mode, Skew Loss Rebate Pool, Soft Partial Liquidation (`25%` chunks), limit/TP/SL orders, continuous skew funding, and batch liquidation.
+- **Track B (Off-Chain Go Stack + TypeScript SDK + Trading Terminal UI):** Zero-dependency pure Go stdlib keeper (`astro-keeper`), indexer (`astro-indexer`), signed Ed25519 RFQ quoter (`astro-rfq-quoter`), stateless solvency checker (`astro-solvency`), 192-bit math parity fuzzers (`pkg/mathfuzz`), zero-dep TypeScript SDK (`sdk/ts`), and a lazy-chunked React + Lightweight Charts v5 trading terminal (`web`) with multi-language support (EN/VI/ZH/TR).
+- **Track C (Dual-Collateral `ugnot`, Treasury Rebalance, TWAP Guard & Proof-of-Reserves):** Native `ugnot` collateral with an 85% collateral factor alongside `aUSDC`, isolated `ugnot` collateral accounting, treasury `ugnot` rebalance swap (`BuyTreasuryUgnot`), optional GnoSwap `TWAPReader` + ring-buffer deviation protection (`oracle_adapter`), and stateless Proof-of-Reserves solvency digests (`ExportSolvencyStatelessJSON` + `astro-solvency`).
 
 ---
 
@@ -21,14 +23,16 @@ AstroPerpetual/
 │   ├── r/astrooracle/        # Synced AstroOracle v2 oracle_v2 mirror for local tests
 │   └── p/nt/avl/v0/          # Local stdlib mirror for offline gno test / gno list
 ├── offchain/                 # Pure Go 1.25 stdlib (CGO_ENABLED=0, zero third-party deps)
-│   ├── cmd/                  # astro-keeper, astro-indexer, astro-solvency
-│   ├── pkg/                  # gno, oracle, store, keeper, indexer, mathfuzz
+│   ├── cmd/                  # astro-keeper, astro-indexer, astro-rfq-quoter, astro-solvency
+│   ├── pkg/                  # gno, oracle, store, keeper, indexer, rfq, mathfuzz
 │   └── deploy/               # Dockerfiles, compose, Caddyfile, Prometheus + alerts
 ├── sdk/ts/                   # Zero-runtime-dependency TypeScript SDK
 ├── web/                      # React + Vite + Adena wallet + Lightweight Charts v5 UI
 ├── scripts/
 │   ├── sync-astrooracle.ps1  # Syncs AstroOracle v2 non-test files from ../AstroOracle
 │   ├── deploy-onyx.ps1       # Pre-flight tests, namespace staging, addpkg & -Bootstrap
+│   ├── deploy-mainnet.ps1    # Mainnet (gnoland-1) staging & deployment script
+│   ├── bootstrap-mainnet.ps1 # Mainnet cross-wire & 7-market bootstrap script
 │   └── run-local.ps1         # Runs indexer, keeper (dry-run default), and web UI
 └── docs/                     # Architecture, Tokenomics/Risk, Security Checklist, Grant Proposal
 ```
@@ -69,7 +73,10 @@ npm run build
 
 ---
 
-## Deploying to Gno.land Onyx Testnet (`onyx-1`)
+## Deployment Environments
+
+- **Onyx Testnet (`onyx-1`, `astroperp_v3`) — Live:** Full protocol stack deployed and served at `https://perp.astroteam.site`.
+- **Gno.land Mainnet (`gnoland-1`, `nym-astro000/astroperp`) — Pending GPAS Enablement:** Deployment (`scripts/deploy-mainnet.ps1`) and market bootstrap (`scripts/bootstrap-mainnet.ps1`) scripts and SDK/UI presets are prepared; mainnet realm activation awaits GPAS package enablement.
 
 Always simulate before broadcasting:
 

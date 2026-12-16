@@ -31,34 +31,38 @@ type Config struct {
 	FundingInterval           time.Duration
 	MinTreasuryRebalanceUgnot uint64
 	RebalanceSlippageBps      uint64
+	MinLiqBonusUSD            uint64
 	DryRun                    bool
 }
 
 type Market struct {
-	MarketID          string `json:"market_id"`
-	FeedID            string `json:"feed_id"`
-	QuoteFeedID       string `json:"quote_feed_id"`
-	MaxLegSkewSec     int64  `json:"max_leg_skew_sec"`
-	IsRatio           bool   `json:"is_ratio"`
-	FeedKey           string `json:"feed_key"`
-	MaxLeverageBps    uint64 `json:"max_leverage_bps"`
-	MaintMarginBps    uint64 `json:"maint_margin_bps"`
-	TakerFeeBps       uint64 `json:"taker_fee_bps"`
-	CowFeeDiscountBps uint64 `json:"cow_fee_discount_bps"`
-	PnLShareBps       uint64 `json:"pnl_share_bps"`
-	SoftLiqFactorBps  uint64 `json:"soft_liq_factor_bps"`
-	SoftLiqCloseBps   uint64 `json:"soft_liq_close_bps"`
-	SoftLiqBonusBps   uint64 `json:"soft_liq_bonus_bps"`
-	MinDelayBlocks    int64  `json:"min_delay_blocks"`
-	MaxTickOffset     int64  `json:"max_tick_offset_sec"`
-	MaxSettleWin      int64  `json:"max_settle_window_sec"`
-	Paused            bool   `json:"paused"`
-	LongSizeUSD       uint64 `json:"long_size_usd"`
-	ShortSizeUSD      uint64 `json:"short_size_usd"`
-	CumFundingLong    string `json:"cum_funding_long"`
-	CumFundingShort   string `json:"cum_funding_short"`
-	CumBorrowLong     string `json:"cum_borrow_long"`
-	CumBorrowShort    string `json:"cum_borrow_short"`
+	MarketID            string `json:"market_id"`
+	FeedID              string `json:"feed_id"`
+	QuoteFeedID         string `json:"quote_feed_id"`
+	MaxLegSkewSec       int64  `json:"max_leg_skew_sec"`
+	IsRatio             bool   `json:"is_ratio"`
+	FeedKey             string `json:"feed_key"`
+	MaxLeverageBps      uint64 `json:"max_leverage_bps"`
+	MaintMarginBps      uint64 `json:"maint_margin_bps"`
+	TakerFeeBps         uint64 `json:"taker_fee_bps"`
+	CowFeeDiscountBps   uint64 `json:"cow_fee_discount_bps"`
+	PnLShareBps         uint64 `json:"pnl_share_bps"`
+	SoftLiqFactorBps    uint64 `json:"soft_liq_factor_bps"`
+	SoftLiqCloseBps     uint64 `json:"soft_liq_close_bps"`
+	SoftLiqBonusBps     uint64 `json:"soft_liq_bonus_bps"`
+	MinDelayBlocks      int64  `json:"min_delay_blocks"`
+	MaxTickOffset       int64  `json:"max_tick_offset_sec"`
+	MaxSettleWin        int64  `json:"max_settle_window_sec"`
+	Paused              bool   `json:"paused"`
+	LongSizeUSD         uint64 `json:"long_size_usd"`
+	ShortSizeUSD        uint64 `json:"short_size_usd"`
+	LastAccrualTime     int64  `json:"last_accrual_time"`
+	BorrowRateBpsPerHr  uint64 `json:"borrow_rate_bps_per_hr"`
+	MaxFundingBpsPerHr  uint64 `json:"max_funding_bps_per_hr"`
+	CumFundingLong      string `json:"cum_funding_long"`
+	CumFundingShort     string `json:"cum_funding_short"`
+	CumBorrowLong       string `json:"cum_borrow_long"`
+	CumBorrowShort      string `json:"cum_borrow_short"`
 }
 
 func (m Market) IsRatioMarket() bool {
@@ -170,39 +174,46 @@ type OracleClient interface {
 	FetchLatest(ctx context.Context, feedID string) (oracle.Tick, error)
 }
 
+// StepOracleClient is an optional extension implemented by oracle.Client for stepping ratio legs.
+type StepOracleClient interface {
+	FetchTickStep(ctx context.Context, feedID string, afterTs, maxTs int64) (oracle.Tick, error)
+}
+
 const (
-	exportPageSize          = 200
-	exportMaxPages          = 50
-	defaultFailBackoff      = 15 * time.Second
+	exportPageSize           = 200
+	exportMaxPages           = 50
+	defaultFailBackoff       = 15 * time.Second
 	defaultMarketFailBackoff = 2 * time.Second
+	maxRatioStepProbes       = 6
 )
 
-var batchExecTupleRe = regexp.MustCompile(`\(\s*(\d+)\s+int\b`)
+var batchExecIntRe = regexp.MustCompile(`(\d+)\s+int\b`)
 
 type Service struct {
-	cfg               Config
-	rpc               RPCClient
-	ora               OracleClient
-	tx                Broadcaster
-	mu                sync.RWMutex
-	backoffUntil      map[string]time.Time
-	lastFundingAt     map[string]time.Time
-	failBackoff       time.Duration
-	marketFailBackoff time.Duration
-	cycles            atomic.Uint64
-	execs             atomic.Uint64
-	liqs              atomic.Uint64
-	cancs             atomic.Uint64
-	fundingSettled    atomic.Uint64
-	rebalances        atomic.Uint64
-	lpExecs           atomic.Uint64
-	lpCancs           atomic.Uint64
-	errs              atomic.Uint64
-	lastOK            atomic.Int64
-	pendingCount      atomic.Int64
-	pendingLPCount    atomic.Int64
-	openPosCount      atomic.Int64
-	oldestPendingAge  atomic.Int64
+	cfg                Config
+	rpc                RPCClient
+	ora                OracleClient
+	tx                 Broadcaster
+	mu                 sync.RWMutex
+	backoffUntil       map[string]time.Time
+	lastFundingAt      map[string]time.Time
+	failBackoff        time.Duration
+	marketFailBackoff  time.Duration
+	cycles             atomic.Uint64
+	execs              atomic.Uint64
+	liqs               atomic.Uint64
+	cancs              atomic.Uint64
+	fundingSettled     atomic.Uint64
+	rebalances         atomic.Uint64
+	lpExecs            atomic.Uint64
+	lpCancs            atomic.Uint64
+	errs               atomic.Uint64
+	lastOK             atomic.Int64
+	pendingCount       atomic.Int64
+	pendingLPCount     atomic.Int64
+	openPosCount       atomic.Int64
+	oldestPendingAge   atomic.Int64
+	oldestPendingLPAge atomic.Int64
 }
 
 func NewService(cfg Config, rpc RPCClient, ora OracleClient, tx Broadcaster) *Service {
@@ -255,20 +266,77 @@ func (s *Service) recordFailureWith(key string, now time.Time, d time.Duration) 
 	s.backoffUntil[key] = now.Add(d)
 }
 
-func parseBatchExecutedCount(out string) uint64 {
+func parseGnoTwoIntReturn(out string) (uint64, uint64, bool) {
 	trimmed := strings.TrimSpace(out)
 	if trimmed == "" || strings.HasPrefix(trimmed, "dry-run:") {
-		return 0
+		return 0, 0, false
 	}
-	m := batchExecTupleRe.FindStringSubmatch(trimmed)
-	if len(m) < 2 {
-		return 0
+	matches := batchExecIntRe.FindAllStringSubmatch(trimmed, 2)
+	if len(matches) == 0 {
+		return 0, 0, false
 	}
-	v, err := strconv.ParseUint(m[1], 10, 64)
+	first, err := strconv.ParseUint(matches[0][1], 10, 64)
 	if err != nil {
-		return 0
+		return 0, 0, false
 	}
-	return v
+	var second uint64
+	if len(matches) > 1 {
+		if v, err := strconv.ParseUint(matches[1][1], 10, 64); err == nil {
+			second = v
+		}
+	}
+	return first, second, true
+}
+
+func parseGnoIntReturn(out string) (uint64, bool) {
+	first, _, parsed := parseGnoTwoIntReturn(out)
+	return first, parsed
+}
+
+func parseBatchExecutedCount(out string) uint64 {
+	first, _ := parseGnoIntReturn(out)
+	return first
+}
+
+func (s *Service) fetchAlignedRatioTicks(ctx context.Context, mkt Market, afterTs, maxTs int64) (oracle.Tick, oracle.Tick, error) {
+	baseTk, err := s.ora.FetchTickAfter(ctx, mkt.FeedID, afterTs, maxTs)
+	if err != nil {
+		return oracle.Tick{}, oracle.Tick{}, err
+	}
+	quoteTk, err := s.ora.FetchTickAfter(ctx, mkt.QuoteFeedID, afterTs, maxTs)
+	if err != nil {
+		return oracle.Tick{}, oracle.Tick{}, err
+	}
+	if withinLegSkew(baseTk.EffectiveTimestamp(), quoteTk.EffectiveTimestamp(), mkt.MaxLegSkewSec) {
+		return baseTk, quoteTk, nil
+	}
+	stepOra, ok := s.ora.(StepOracleClient)
+	if ok {
+		for probe := 0; probe < maxRatioStepProbes; probe++ {
+			bTs := baseTk.EffectiveTimestamp()
+			qTs := quoteTk.EffectiveTimestamp()
+			if withinLegSkew(bTs, qTs, mkt.MaxLegSkewSec) {
+				return baseTk, quoteTk, nil
+			}
+			if bTs < qTs {
+				nextTk, stepErr := stepOra.FetchTickStep(ctx, mkt.FeedID, bTs, maxTs)
+				if stepErr != nil || nextTk.EffectiveTimestamp() <= bTs {
+					break
+				}
+				baseTk = nextTk
+			} else {
+				nextTk, stepErr := stepOra.FetchTickStep(ctx, mkt.QuoteFeedID, qTs, maxTs)
+				if stepErr != nil || nextTk.EffectiveTimestamp() <= qTs {
+					break
+				}
+				quoteTk = nextTk
+			}
+		}
+		if withinLegSkew(baseTk.EffectiveTimestamp(), quoteTk.EffectiveTimestamp(), mkt.MaxLegSkewSec) {
+			return baseTk, quoteTk, nil
+		}
+	}
+	return oracle.Tick{}, oracle.Tick{}, fmt.Errorf("ratio skew exceeded for %s (%d vs %d, max=%d)", mkt.EffectiveFeedKey(), baseTk.EffectiveTimestamp(), quoteTk.EffectiveTimestamp(), mkt.MaxLegSkewSec)
 }
 
 func (s *Service) clearFailure(key string) {
@@ -399,11 +467,13 @@ func (s *Service) StepOnce(ctx context.Context) error {
 		UgnotFactorBps       uint64 `json:"ugnot_factor_bps"`
 		TreasuryUgnot        uint64 `json:"treasury_ugnot"`
 		RebalanceDiscountBps uint64 `json:"rebalance_discount_bps"`
+		LPPoolAusdc          uint64 `json:"lp_pool_ausdc"`
 	}
 	if err := s.rpc.QEvalJSON(ctx, s.cfg.VaultRealm+`.ExportVaultJSON("")`, &vaultCfg); err != nil {
 		log.Printf("keeper: ExportVaultJSON error (using default ugnot_factor_bps=8500): %v", err)
 		vaultCfg.UgnotFactorBps = 8500
 	}
+	lpPoolUSD := vaultCfg.LPPoolAusdc * 100
 
 	wallNow := time.Now()
 	now := st.BlockTime
@@ -430,7 +500,7 @@ func (s *Service) StepOnce(ctx context.Context) error {
 	readyCondByFeed := make(map[string][]Order)
 	for _, ord := range orders {
 		mkt, ok := mktByID[ord.MarketID]
-		if !ok || mkt.Paused {
+		if !ok {
 			continue
 		}
 		var expired bool
@@ -458,6 +528,9 @@ func (s *Service) StepOnce(ctx context.Context) error {
 				s.errs.Add(1)
 				log.Printf("keeper: CancelOrder #%d failed: %v", ord.OrderID, err)
 			}
+			continue
+		}
+		if mkt.Paused {
 			continue
 		}
 		orderKey := "order:" + strconv.FormatUint(ord.OrderID, 10)
@@ -539,22 +612,13 @@ func (s *Service) StepOnce(ctx context.Context) error {
 			var minLegTs, maxLegTs int64
 			var candidateObs string
 			if anchorMkt.IsRatioMarket() {
-				baseTk, err := s.ora.FetchTickAfter(ctx, anchorMkt.FeedID, afterTs, maxTs)
+				baseTk, quoteTk, err := s.fetchAlignedRatioTicks(ctx, anchorMkt, afterTs, maxTs)
 				if err != nil {
-					log.Printf("keeper: FetchTickAfter(%s, after=%d, max=%d) skipped: %v", anchorMkt.FeedID, afterTs, maxTs, err)
-					continue
-				}
-				quoteTk, err := s.ora.FetchTickAfter(ctx, anchorMkt.QuoteFeedID, afterTs, maxTs)
-				if err != nil {
-					log.Printf("keeper: FetchTickAfter(%s, after=%d, max=%d) skipped: %v", anchorMkt.QuoteFeedID, afterTs, maxTs, err)
+					log.Printf("keeper: fetchAlignedRatioTicks(%s, after=%d, max=%d) skipped: %v", feedKey, afterTs, maxTs, err)
 					continue
 				}
 				bTs := baseTk.EffectiveTimestamp()
 				qTs := quoteTk.EffectiveTimestamp()
-				if !withinLegSkew(bTs, qTs, anchorMkt.MaxLegSkewSec) {
-					log.Printf("keeper: ratio skew exceeded for %s (%d vs %d, max=%d)", feedKey, bTs, qTs, anchorMkt.MaxLegSkewSec)
-					continue
-				}
 				minLegTs, maxLegTs = bTs, qTs
 				if qTs < minLegTs {
 					minLegTs = qTs
@@ -620,11 +684,19 @@ func (s *Service) StepOnce(ctx context.Context) error {
 			s.errs.Add(1)
 			log.Printf("keeper: ExecuteOrderBatch(market %s ids=[%s]) failed: %v", feedKey, csvIDs, err)
 		} else {
-			for _, id := range readyIDs {
-				s.clearFailure("order:" + id)
+			execCount, skippedCount, parsed := parseGnoTwoIntReturn(out)
+			if !s.cfg.DryRun && parsed && execCount == 0 {
+				for _, id := range readyIDs {
+					s.recordFailureWith("order:"+id, wallNow, s.marketFailBackoff)
+				}
+				log.Printf("keeper: ExecuteOrderBatch(market %s ids=[%s]) executed=0 skipped=%d; backing off: %s", feedKey, csvIDs, skippedCount, out)
+			} else {
+				for _, id := range readyIDs {
+					s.clearFailure("order:" + id)
+				}
+				s.execs.Add(execCount)
+				log.Printf("keeper: ExecuteOrderBatch(market %s ids=[%s]) ok: %s", feedKey, csvIDs, out)
 			}
-			s.execs.Add(parseBatchExecutedCount(out))
-			log.Printf("keeper: ExecuteOrderBatch(market %s ids=[%s]) ok: %s", feedKey, csvIDs, out)
 		}
 	}
 
@@ -632,6 +704,7 @@ func (s *Service) StepOnce(ctx context.Context) error {
 	for feedKey, list := range readyCondByFeed {
 		anchorMkt := mktByID[list[0].MarketID]
 		var price uint64
+		var condLegTs int64
 		var packedFeedObs string
 		if anchorMkt.IsRatioMarket() {
 			baseTk, err := getTick(anchorMkt.FeedID)
@@ -652,6 +725,10 @@ func (s *Service) StepOnce(ctx context.Context) error {
 				continue
 			}
 			price = syn
+			condLegTs = baseTk.EffectiveTimestamp()
+			if qTs := quoteTk.EffectiveTimestamp(); qTs < condLegTs {
+				condLegTs = qTs
+			}
 			packedFeedObs = frameRatioObs(anchorMkt.FeedID, baseTk.PackedObservations, anchorMkt.QuoteFeedID, quoteTk.PackedObservations)
 		} else {
 			tk, err := getTick(anchorMkt.FeedID)
@@ -660,12 +737,13 @@ func (s *Service) StepOnce(ctx context.Context) error {
 				continue
 			}
 			price = tk.EffectivePrice()
+			condLegTs = tk.EffectiveTimestamp()
 			packedFeedObs = tk.PackedObservations
 		}
 		var readyIDs []string
 		var needGnot bool
 		for _, ord := range list {
-			if !checkTrigger(ord, price) {
+			if condLegTs <= ord.CommitTime || !checkTrigger(ord, price) || !checkAcceptablePrice(ord, price) {
 				continue
 			}
 			mkt := mktByID[ord.MarketID]
@@ -705,11 +783,19 @@ func (s *Service) StepOnce(ctx context.Context) error {
 			s.errs.Add(1)
 			log.Printf("keeper: ExecuteOrderBatch(cond %s ids=[%s]) failed: %v", feedKey, csvIDs, err)
 		} else {
-			for _, id := range readyIDs {
-				s.clearFailure("order:" + id)
+			execCount, skippedCount, parsed := parseGnoTwoIntReturn(out)
+			if !s.cfg.DryRun && parsed && execCount == 0 {
+				for _, id := range readyIDs {
+					s.recordFailure("order:"+id, wallNow)
+				}
+				log.Printf("keeper: ExecuteOrderBatch(cond %s ids=[%s]) executed=0 skipped=%d; backing off: %s", feedKey, csvIDs, skippedCount, out)
+			} else {
+				for _, id := range readyIDs {
+					s.clearFailure("order:" + id)
+				}
+				s.execs.Add(execCount)
+				log.Printf("keeper: ExecuteOrderBatch(cond %s ids=[%s]) ok: %s", feedKey, csvIDs, out)
 			}
-			s.execs.Add(parseBatchExecutedCount(out))
-			log.Printf("keeper: ExecuteOrderBatch(cond %s ids=[%s]) ok: %s", feedKey, csvIDs, out)
 		}
 	}
 
@@ -765,7 +851,14 @@ func (s *Service) StepOnce(ctx context.Context) error {
 				posNeedsGnot = true
 			}
 		}
-		if IsLikelyLiquidatable(pos, mkt, markPrice, gnotPrice, vaultCfg.UgnotFactorBps) {
+		if IsLikelyLiquidatableAt(pos, mkt, markPrice, gnotPrice, vaultCfg.UgnotFactorBps, now, lpPoolUSD) {
+			if s.cfg.MinLiqBonusUSD > 0 {
+				estBonus := EstimateLiquidationBonusUSD(pos, mkt, markPrice, gnotPrice, vaultCfg.UgnotFactorBps)
+				if estBonus < s.cfg.MinLiqBonusUSD {
+					log.Printf("keeper: skipping unprofitable liq %s %s (est_bonus=%d < min=%d)", pos.MarketID, spec, estBonus, s.cfg.MinLiqBonusUSD)
+					continue
+				}
+			}
 			liqByMarket[pos.MarketID] = append(liqByMarket[pos.MarketID], liqCandidate{
 				spec:     spec,
 				needGnot: posNeedsGnot,
@@ -824,11 +917,23 @@ func (s *Service) StepOnce(ctx context.Context) error {
 			s.errs.Add(1)
 			log.Printf("keeper: LiquidateBatch(%s) failed: %v", mktID, err)
 		} else {
-			for _, spec := range specs {
-				s.clearFailure("liq:" + mktID + ":" + spec)
+			liqCount, parsed := parseGnoIntReturn(out)
+			if !s.cfg.DryRun && parsed && liqCount == 0 {
+				for _, spec := range specs {
+					s.recordFailure("liq:"+mktID+":"+spec, wallNow)
+				}
+				log.Printf("keeper: LiquidateBatch(%s) liquidated=0; backing off: %s", mktID, out)
+			} else {
+				for _, spec := range specs {
+					s.clearFailure("liq:" + mktID + ":" + spec)
+				}
+				if parsed {
+					s.liqs.Add(liqCount)
+				} else {
+					s.liqs.Add(uint64(len(specs)))
+				}
+				log.Printf("keeper: LiquidateBatch(%s count=%d) ok: %s", mktID, len(specs), out)
 			}
-			s.liqs.Add(uint64(len(specs)))
-			log.Printf("keeper: LiquidateBatch(%s count=%d) ok: %s", mktID, len(specs), out)
 		}
 	}
 
@@ -839,12 +944,16 @@ func (s *Service) StepOnce(ctx context.Context) error {
 
 	// Periodic SettleFunding on active markets with open OI
 	if s.cfg.FundingInterval > 0 {
+		intervalSec := int64(s.cfg.FundingInterval.Seconds())
 		for _, mkt := range mktsWrap.Markets {
 			if mkt.Paused || (mkt.LongSizeUSD == 0 && mkt.ShortSizeUSD == 0) {
 				continue
 			}
 			fKey := "funding:" + mkt.MarketID
 			if s.inBackoff(fKey, wallNow) {
+				continue
+			}
+			if mkt.LastAccrualTime > 0 && now-mkt.LastAccrualTime < intervalSec {
 				continue
 			}
 			s.mu.RLock()
@@ -982,6 +1091,15 @@ func (s *Service) processLPRequests(ctx context.Context, st ChainState, markets 
 		return
 	}
 	s.pendingLPCount.Store(int64(len(requests)))
+	var maxLPAge int64
+	for _, req := range requests {
+		if req.CommitTime > 0 && now > req.CommitTime {
+			if age := now - req.CommitTime; age > maxLPAge {
+				maxLPAge = age
+			}
+		}
+	}
+	s.oldestPendingLPAge.Store(maxLPAge)
 	if len(requests) == 0 {
 		return
 	}
@@ -1077,9 +1195,18 @@ func (s *Service) processLPRequests(ctx context.Context, st ChainState, markets 
 			baseTk := ticksByFeed[rm.FeedID]
 			quoteTk := ticksByFeed[rm.QuoteFeedID]
 			if !withinLegSkew(baseTk.EffectiveTimestamp(), quoteTk.EffectiveTimestamp(), rm.MaxLegSkewSec) {
-				log.Printf("keeper: LP req #%d skipped due to ratio leg skew %s", req.RequestID, rm.MarketID)
-				ready = false
-				break
+				alignedBase, alignedQuote, alignErr := s.fetchAlignedRatioTicks(ctx, rm, req.CommitTime, req.CommitTime+maxTickOff)
+				if alignErr != nil {
+					log.Printf("keeper: LP req #%d skipped due to ratio leg skew %s: %v", req.RequestID, rm.MarketID, alignErr)
+					ready = false
+					break
+				}
+				ticksByFeed[rm.FeedID] = alignedBase
+				ticksByFeed[rm.QuoteFeedID] = alignedQuote
+				lines = lines[:0]
+				for _, fid := range feedIDs {
+					lines = append(lines, fid+"|"+ticksByFeed[fid].PackedObservations)
+				}
 			}
 		}
 		if !ready {
@@ -1098,6 +1225,17 @@ func (s *Service) processLPRequests(ctx context.Context, st ChainState, markets 
 			log.Printf("keeper: ExecuteLPRequest #%d ok: %s", req.RequestID, out)
 		}
 	}
+}
+
+func checkAcceptablePrice(ord Order, markPrice uint64) bool {
+	if ord.AcceptablePrice == 0 || markPrice == 0 {
+		return true
+	}
+	isBuy := (ord.Side == "LONG") != ord.ReduceOnly
+	if isBuy {
+		return markPrice <= ord.AcceptablePrice
+	}
+	return markPrice >= ord.AcceptablePrice
 }
 
 func checkTrigger(ord Order, markPrice uint64) bool {
@@ -1146,20 +1284,24 @@ func parseBigIntOrZero(raw string) (*big.Int, bool) {
 
 // IsLikelyLiquidatable checks position equity vs maintenance margin using exact big.Int arithmetic.
 func IsLikelyLiquidatable(pos Position, mkt Market, markPrice, gnotPrice, ugnotFactorBps uint64) bool {
+	return IsLikelyLiquidatableAt(pos, mkt, markPrice, gnotPrice, ugnotFactorBps, 0, 0)
+}
+
+func computePositionValuation(pos Position, mkt Market, markPrice, gnotPrice, ugnotFactorBps uint64, now int64, lpPoolUSD uint64) (collUSD, pnlBig, fundOwed, borrowOwed, curNotional, equity, maint *big.Int, ok bool) {
 	if pos.SizeBase == 0 || pos.SizeUSD == 0 || markPrice == 0 {
-		return false
+		return nil, nil, nil, nil, nil, nil, nil, false
 	}
-	pnl, ok := mathfuzz.PositionPnLUSD(pos.Side == "LONG", pos.SizeUSD, pos.SizeBase, markPrice)
-	if !ok {
-		return false
+	pnl, pnlOk := mathfuzz.PositionPnLUSD(pos.Side == "LONG", pos.SizeUSD, pos.SizeBase, markPrice)
+	if !pnlOk {
+		return nil, nil, nil, nil, nil, nil, nil, false
 	}
 	bpsScale := new(big.Int).SetUint64(mathfuzz.BpsScale)
-	collUSD := new(big.Int)
+	collUSD = new(big.Int)
 	if pos.CollateralDenom == "ausdc" {
 		collUSD.Mul(new(big.Int).SetUint64(pos.CollateralAmt), big.NewInt(100))
 	} else if pos.CollateralDenom == "ugnot" {
 		if pos.CollateralAmt > 0 && gnotPrice == 0 {
-			return false
+			return nil, nil, nil, nil, nil, nil, nil, false
 		}
 		if gnotPrice > 0 {
 			collUSD.Mul(new(big.Int).SetUint64(pos.CollateralAmt), new(big.Int).SetUint64(gnotPrice))
@@ -1169,42 +1311,83 @@ func IsLikelyLiquidatable(pos Position, mkt Market, markPrice, gnotPrice, ugnotF
 		}
 	}
 
-	entryFund, ok := parseBigIntOrZero(pos.EntryFundingCum)
-	if !ok {
-		return false
+	entryFund, fOk := parseBigIntOrZero(pos.EntryFundingCum)
+	if !fOk {
+		return nil, nil, nil, nil, nil, nil, nil, false
 	}
-	entryBorrow, ok := parseBigIntOrZero(pos.EntryBorrowCum)
-	if !ok {
-		return false
+	entryBorrow, bOk := parseBigIntOrZero(pos.EntryBorrowCum)
+	if !bOk {
+		return nil, nil, nil, nil, nil, nil, nil, false
 	}
 	curFundStr, curBorrowStr := mkt.CumFundingShort, mkt.CumBorrowShort
 	if pos.Side == "LONG" {
 		curFundStr, curBorrowStr = mkt.CumFundingLong, mkt.CumBorrowLong
 	}
-	curFund, ok := parseBigIntOrZero(curFundStr)
-	if !ok {
-		return false
+	curFund, cfOk := parseBigIntOrZero(curFundStr)
+	if !cfOk {
+		return nil, nil, nil, nil, nil, nil, nil, false
 	}
-	curBorrow, ok := parseBigIntOrZero(curBorrowStr)
-	if !ok {
-		return false
+	curBorrow, cbOk := parseBigIntOrZero(curBorrowStr)
+	if !cbOk {
+		return nil, nil, nil, nil, nil, nil, nil, false
 	}
 	accScale := new(big.Int).SetUint64(mathfuzz.AccScale)
+
+	// Project unaccrued funding & borrow between mkt.LastAccrualTime and now when available.
+	if now > 0 && mkt.LastAccrualTime > 0 && now > mkt.LastAccrualTime {
+		dt := now - mkt.LastAccrualTime
+		if dt > 7*86400 {
+			dt = 7 * 86400
+		}
+		dtBig := big.NewInt(dt)
+		secPerHr := big.NewInt(3600)
+		if mkt.BorrowRateBpsPerHr > 0 && lpPoolUSD > 0 {
+			totalOI := new(big.Int).Add(new(big.Int).SetUint64(mkt.LongSizeUSD), new(big.Int).SetUint64(mkt.ShortSizeUSD))
+			utilNum := new(big.Int).Mul(totalOI, new(big.Int).SetUint64(mkt.BorrowRateBpsPerHr))
+			borrowStep := new(big.Int).Mul(utilNum, accScale)
+			borrowStep.Mul(borrowStep, dtBig)
+			borrowDen := new(big.Int).Mul(new(big.Int).SetUint64(lpPoolUSD), bpsScale)
+			borrowDen.Mul(borrowDen, secPerHr)
+			if borrowDen.Sign() > 0 {
+				curBorrow = new(big.Int).Add(curBorrow, new(big.Int).Quo(borrowStep, borrowDen))
+			}
+		}
+		totalOI := new(big.Int).Add(new(big.Int).SetUint64(mkt.LongSizeUSD), new(big.Int).SetUint64(mkt.ShortSizeUSD))
+		if totalOI.Sign() > 0 && mkt.MaxFundingBpsPerHr > 0 {
+			skew := new(big.Int).Sub(new(big.Int).SetUint64(mkt.LongSizeUSD), new(big.Int).SetUint64(mkt.ShortSizeUSD))
+			skewAbs := new(big.Int).Abs(skew)
+			if skewAbs.Sign() > 0 {
+				fundRateBps := new(big.Int).Mul(skewAbs, new(big.Int).SetUint64(mkt.MaxFundingBpsPerHr))
+				fundRateBps.Quo(fundRateBps, totalOI)
+				fundDeltaStep := new(big.Int).Mul(fundRateBps, accScale)
+				fundDeltaStep.Mul(fundDeltaStep, dtBig)
+				fundDen := new(big.Int).Mul(bpsScale, secPerHr)
+				step := new(big.Int).Quo(fundDeltaStep, fundDen)
+				longHeavy := skew.Sign() > 0
+				if (pos.Side == "LONG") == longHeavy {
+					curFund = new(big.Int).Add(curFund, step)
+				} else {
+					curFund = new(big.Int).Sub(curFund, step)
+				}
+			}
+		}
+	}
+
 	fundDelta := new(big.Int).Sub(curFund, entryFund)
-	fundOwed := ceilDivBig(new(big.Int).Mul(fundDelta, new(big.Int).SetUint64(pos.SizeBase)), accScale)
-	borrowOwed := new(big.Int)
+	fundOwed = ceilDivBig(new(big.Int).Mul(fundDelta, new(big.Int).SetUint64(pos.SizeBase)), accScale)
+	borrowOwed = new(big.Int)
 	borrowDelta := new(big.Int).Sub(curBorrow, entryBorrow)
 	if borrowDelta.Sign() > 0 {
 		borrowOwed = ceilDivBig(new(big.Int).Mul(borrowDelta, new(big.Int).SetUint64(pos.SizeUSD)), accScale)
 	}
 
-	pnlBig := new(big.Int).SetUint64(pnl.Mag.Hi)
+	pnlBig = new(big.Int).SetUint64(pnl.Mag.Hi)
 	pnlBig.Lsh(pnlBig, 64)
 	pnlBig.Or(pnlBig, new(big.Int).SetUint64(pnl.Mag.Lo))
 	if pnl.IsNeg() {
 		pnlBig.Neg(pnlBig)
 	}
-	curNotional := ceilDivBig(
+	curNotional = ceilDivBig(
 		new(big.Int).Mul(new(big.Int).SetUint64(pos.SizeBase), new(big.Int).SetUint64(markPrice)),
 		new(big.Int).SetUint64(mathfuzz.PriceScale),
 	)
@@ -1230,13 +1413,13 @@ func IsLikelyLiquidatable(pos Position, mkt Market, markPrice, gnotPrice, ugnotF
 		}
 	}
 
-	equity := new(big.Int).Set(collUSD)
+	equity = new(big.Int).Set(collUSD)
 	equity.Add(equity, pnlBig)
 	equity.Sub(equity, fundOwed)
 	equity.Sub(equity, borrowOwed)
 	equity.Sub(equity, closeFee)
 
-	maintBase := curNotional
+	maintBase := new(big.Int).Set(curNotional)
 	if sizeBig := new(big.Int).SetUint64(pos.SizeUSD); sizeBig.Cmp(maintBase) > 0 {
 		maintBase = sizeBig
 	}
@@ -1250,9 +1433,43 @@ func IsLikelyLiquidatable(pos Position, mkt Market, markPrice, gnotPrice, ugnotF
 			effectiveMMRBps = softMMR
 		}
 	}
-	maint := ceilDivBig(new(big.Int).Mul(maintBase, effectiveMMRBps), bpsScale)
+	maint = ceilDivBig(new(big.Int).Mul(maintBase, effectiveMMRBps), bpsScale)
+	return collUSD, pnlBig, fundOwed, borrowOwed, curNotional, equity, maint, true
+}
 
+// IsLikelyLiquidatableAt checks position equity vs maintenance margin at time now (projecting unaccrued funding/borrow).
+func IsLikelyLiquidatableAt(pos Position, mkt Market, markPrice, gnotPrice, ugnotFactorBps uint64, now int64, lpPoolUSD uint64) bool {
+	_, _, _, _, _, equity, maint, ok := computePositionValuation(pos, mkt, markPrice, gnotPrice, ugnotFactorBps, now, lpPoolUSD)
+	if !ok {
+		return false
+	}
 	return equity.Cmp(maint) <= 0
+}
+
+// EstimateLiquidationBonusUSD estimates the expected keeper liquidation reward in USD (1e8).
+func EstimateLiquidationBonusUSD(pos Position, mkt Market, markPrice, gnotPrice, ugnotFactorBps uint64) uint64 {
+	collUSD, _, _, _, curNotional, _, _, ok := computePositionValuation(pos, mkt, markPrice, gnotPrice, ugnotFactorBps, 0, 0)
+	if !ok || curNotional == nil {
+		return 0
+	}
+	bpsScale := new(big.Int).SetUint64(mathfuzz.BpsScale)
+	closeBps := mkt.SoftLiqCloseBps
+	if closeBps == 0 {
+		closeBps = mathfuzz.BpsScale
+	}
+	bonusBps := mkt.SoftLiqBonusBps
+	if bonusBps == 0 {
+		bonusBps = 500
+	}
+	closed := ceilDivBig(new(big.Int).Mul(curNotional, new(big.Int).SetUint64(closeBps)), bpsScale)
+	bonus := new(big.Int).Quo(new(big.Int).Mul(closed, new(big.Int).SetUint64(bonusBps)), bpsScale)
+	if collUSD.Sign() > 0 && bonus.Cmp(collUSD) > 0 {
+		bonus.Set(collUSD)
+	}
+	if !bonus.IsUint64() {
+		return ^uint64(0)
+	}
+	return bonus.Uint64()
 }
 
 func (s *Service) Handler() http.Handler {
@@ -1260,29 +1477,35 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":                 "ok",
-			"dry_run":                s.cfg.DryRun,
-			"cycles":                 s.cycles.Load(),
-			"executed":               s.execs.Load(),
-			"liquidated":             s.liqs.Load(),
-			"cancelled":              s.cancs.Load(),
-			"funding_settled":        s.fundingSettled.Load(),
-			"rebalances":             s.rebalances.Load(),
-			"lp_executed":            s.lpExecs.Load(),
-			"lp_cancelled":           s.lpCancs.Load(),
-			"errors":                 s.errs.Load(),
-			"last_ok_ts":             s.lastOK.Load(),
-			"pending_orders":         s.pendingCount.Load(),
-			"pending_lp_requests":    s.pendingLPCount.Load(),
-			"open_positions":         s.openPosCount.Load(),
-			"oldest_pending_age_sec": s.oldestPendingAge.Load(),
-			"engine":                 s.cfg.EngineRealm,
+			"status":                    "ok",
+			"dry_run":                   s.cfg.DryRun,
+			"cycles":                    s.cycles.Load(),
+			"executed":                  s.execs.Load(),
+			"liquidated":                s.liqs.Load(),
+			"cancelled":                 s.cancs.Load(),
+			"funding_settled":           s.fundingSettled.Load(),
+			"rebalances":                s.rebalances.Load(),
+			"lp_executed":               s.lpExecs.Load(),
+			"lp_cancelled":              s.lpCancs.Load(),
+			"errors":                    s.errs.Load(),
+			"last_ok_ts":                s.lastOK.Load(),
+			"pending_orders":            s.pendingCount.Load(),
+			"pending_lp_requests":       s.pendingLPCount.Load(),
+			"open_positions":            s.openPosCount.Load(),
+			"oldest_pending_age_sec":    s.oldestPendingAge.Load(),
+			"oldest_pending_lp_age_sec": s.oldestPendingLPAge.Load(),
+			"engine":                    s.cfg.EngineRealm,
 		})
 	})
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		dryRunVal := 0
+		if s.cfg.DryRun {
+			dryRunVal = 1
+		}
 		_, _ = fmt.Fprintf(w,
-			"astroperp_keeper_cycles_total %d\n"+
+			"astroperp_keeper_dry_run %d\n"+
+				"astroperp_keeper_cycles_total %d\n"+
 				"astroperp_keeper_executed_orders_total %d\n"+
 				"astroperp_keeper_liquidations_total %d\n"+
 				"astroperp_keeper_cancelled_orders_total %d\n"+
@@ -1295,9 +1518,11 @@ func (s *Service) Handler() http.Handler {
 				"astroperp_keeper_pending_orders %d\n"+
 				"astroperp_keeper_pending_lp_requests %d\n"+
 				"astroperp_keeper_open_positions %d\n"+
-				"astroperp_keeper_oldest_pending_age_seconds %d\n",
+				"astroperp_keeper_oldest_pending_age_seconds %d\n"+
+				"astroperp_keeper_oldest_pending_lp_age_seconds %d\n",
+			dryRunVal,
 			s.cycles.Load(), s.execs.Load(), s.liqs.Load(), s.cancs.Load(), s.fundingSettled.Load(), s.rebalances.Load(), s.lpExecs.Load(), s.lpCancs.Load(), s.errs.Load(), s.lastOK.Load(),
-			s.pendingCount.Load(), s.pendingLPCount.Load(), s.openPosCount.Load(), s.oldestPendingAge.Load(),
+			s.pendingCount.Load(), s.pendingLPCount.Load(), s.openPosCount.Load(), s.oldestPendingAge.Load(), s.oldestPendingLPAge.Load(),
 		)
 	})
 	return mux

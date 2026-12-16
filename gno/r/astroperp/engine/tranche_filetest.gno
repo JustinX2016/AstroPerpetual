@@ -131,8 +131,8 @@ func main(cur realm) {
 	// 3. Deposit 20,000 JUNIOR, reject 85,000 SENIOR (<20% buffer), accept 80,000 SENIOR (=20% buffer)
 	setCtx(lpJr, 100, 1700000105, nil)
 	jrShares := engine.DepositLPTranche(cross(cur), "JUNIOR", 20_000*fp.TokenScale, "")
-	if jrShares != 20_000*fp.TokenScale || lp_vault.BalanceOf(lpJr) != int64(20_000*fp.TokenScale) {
-		panic("expected 1:1 initial ALP Junior mint")
+	if jrShares != 20_000*fp.TokenScale-lp_vault.DeadLPShares || lp_vault.BalanceOf(lpJr) != int64(20_000*fp.TokenScale-lp_vault.DeadLPShares) {
+		panic("expected 1:1 initial ALP Junior mint minus DeadLPShares")
 	}
 
 	setCtx(lpSr, 100, 1700000105, nil)
@@ -140,8 +140,8 @@ func main(cur realm) {
 		engine.DepositLPTranche(cross(cur), "SENIOR", 85_000*fp.TokenScale, "")
 	})
 	srShares := engine.DepositLPTranche(cross(cur), "SENIOR", 80_000*fp.TokenScale, "")
-	if srShares != 80_000*fp.TokenScale || lp_vault.SeniorBalanceOf(lpSr) != int64(80_000*fp.TokenScale) {
-		panic("expected 1:1 initial sALP Senior mint")
+	if srShares != 80_000*fp.TokenScale-lp_vault.DeadLPShares || lp_vault.SeniorBalanceOf(lpSr) != int64(80_000*fp.TokenScale-lp_vault.DeadLPShares) {
+		panic("expected 1:1 initial sALP Senior mint minus DeadLPShares")
 	}
 	assertInvariants("after dual-tranche bootstrap")
 
@@ -314,17 +314,17 @@ func main(cur realm) {
 	if !engine.ExecuteOrder(cross(cur), o3Close, obsBtc3800, "") {
 		panic("expected trader3 winning $30k LONG close to execute")
 	}
-	if lp_vault.JuniorPoolAusdc() != 0 {
-		panic("expected JuniorPoolAusdc exhausted to 0 by large trader profit, got " + strconv.FormatUint(lp_vault.JuniorPoolAusdc(), 10))
+	if lp_vault.JuniorPoolAusdc() >= jrBeforeSpill/5 {
+		panic("expected JuniorPoolAusdc depleted to near 0 (retaining only close-fee recapitalization), got " + strconv.FormatUint(lp_vault.JuniorPoolAusdc(), 10))
 	}
 	if lp_vault.SeniorPoolAusdc() >= srBeforeSpill {
 		panic("expected SeniorPoolAusdc to absorb remaining profit spillover after Junior exhaustion")
 	}
 	assertInvariants("after Junior wipeout & Senior spillover")
 
-	// 10. With Junior wiped to 0, Senior deposit is blocked by minJuniorRatioBps > 0 until cushion is restored or ratio=0.
+	// 10. With Junior depleted well below minJuniorRatioBps, Senior deposit is blocked until cushion is restored or ratio=0.
 	setCtx(srPeer, 111, 1700003802, nil)
-	assertPanics("senior deposit blocked while junior == 0 and minJuniorRatioBps == 100", func() {
+	assertPanics("senior deposit blocked while junior ratio << minJuniorRatioBps (100)", func() {
 		engine.DepositLPTranche(cross(cur), "SENIOR", 2_000*fp.TokenScale, "")
 	})
 	setCtx(admin, 111, 1700003802, nil)

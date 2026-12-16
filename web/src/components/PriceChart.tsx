@@ -84,6 +84,8 @@ export function PriceChart({
   const previewTpLineRef = useRef<IPriceLine | null>(null);
   const previewSlLineRef = useRef<IPriceLine | null>(null);
   const lastPointTimeRef = useRef<number>(0);
+  const firstPointTimeRef = useRef<number>(0);
+  const hydratedSeriesKeyRef = useRef<string>("");
   const didFitRef = useRef<boolean>(false);
   const activeCandleRef = useRef<CandleBar | null>(null);
   const lastCandleCloseRef = useRef<number>(0);
@@ -254,14 +256,17 @@ export function PriceChart({
       previewTpLineRef.current = null;
       previewSlLineRef.current = null;
       lastPointTimeRef.current = 0;
+      firstPointTimeRef.current = 0;
+      hydratedSeriesKeyRef.current = "";
       didFitRef.current = false;
       activeCandleRef.current = null;
       lastCandleCloseRef.current = 0;
     };
   }, [marketID, mode, bucketSec, priceDigits, minMove, ratio]);
 
-  // Hydrate series data
+  // Hydrate series data on market/mode/timeframe switch or historical prepend only (live ticks use .update())
   useEffect(() => {
+    const baseKey = `${marketID}|${mode}|${bucketSec}|${priceDigits}|${minMove}|${ratio ? 1 : 0}|c:${candles.length}`;
     if (mode === "area" && areaRef.current) {
       const ptsMap = new Map<number, number>();
       for (const tk of continuousTicks) {
@@ -274,30 +279,48 @@ export function PriceChart({
         .sort((a, b) => a[0] - b[0])
         .map(([time, value]) => ({ time: time as UTCTimestamp, value }));
       if (data.length > 0) {
-        areaRef.current.setData(data);
-        lastPointTimeRef.current = data[data.length - 1].time;
-        if (!didFitRef.current) {
-          chartRef.current?.timeScale().fitContent();
-          didFitRef.current = true;
+        const firstT = Number(data[0].time);
+        const needHydrate =
+          hydratedSeriesKeyRef.current !== baseKey ||
+          lastPointTimeRef.current === 0 ||
+          (firstPointTimeRef.current > 0 && firstT < firstPointTimeRef.current);
+        if (needHydrate) {
+          areaRef.current.setData(data);
+          hydratedSeriesKeyRef.current = baseKey;
+          firstPointTimeRef.current = firstT;
+          lastPointTimeRef.current = Number(data[data.length - 1].time);
+          if (!didFitRef.current) {
+            chartRef.current?.timeScale().fitContent();
+            didFitRef.current = true;
+          }
         }
       }
     } else if (mode === "candles" && candleRef.current) {
       if (computedCandles.length > 0) {
-        const data = computedCandles.map((c) => ({
-          time: c.time as UTCTimestamp,
-          open: c.open,
-          high: c.high,
-          low: c.low,
-          close: c.close,
-        }));
-        candleRef.current.setData(data);
-        const last = computedCandles[computedCandles.length - 1];
-        lastPointTimeRef.current = last.time;
-        activeCandleRef.current = { ...last };
-        lastCandleCloseRef.current = last.close;
-        if (!didFitRef.current) {
-          chartRef.current?.timeScale().fitContent();
-          didFitRef.current = true;
+        const firstT = computedCandles[0].time;
+        const needHydrate =
+          hydratedSeriesKeyRef.current !== baseKey ||
+          lastPointTimeRef.current === 0 ||
+          (firstPointTimeRef.current > 0 && firstT < firstPointTimeRef.current);
+        if (needHydrate) {
+          const data = computedCandles.map((c) => ({
+            time: c.time as UTCTimestamp,
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+          }));
+          candleRef.current.setData(data);
+          hydratedSeriesKeyRef.current = baseKey;
+          firstPointTimeRef.current = firstT;
+          const last = computedCandles[computedCandles.length - 1];
+          lastPointTimeRef.current = last.time;
+          activeCandleRef.current = { ...last };
+          lastCandleCloseRef.current = last.close;
+          if (!didFitRef.current) {
+            chartRef.current?.timeScale().fitContent();
+            didFitRef.current = true;
+          }
         }
       }
     }

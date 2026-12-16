@@ -96,6 +96,7 @@ export function DocsView({
   const seniorGainWeight = ((vaultState?.senior_pnl_gain_share_bps ?? 3000) / 10_000).toFixed(1);
   const minJuniorPct = ((vaultState?.min_junior_ratio_bps ?? 2000) / 100).toFixed(0);
 
+  const showFaucet = network.faucetEnabled !== false && network.id !== "mainnet";
   const cliFaucet = `gnokey maketx call -pkgpath "${network.ausdcRealm}" \\
   -func "Faucet" -gas-fee 1000000ugnot -gas-wanted 3000000 -broadcast \\
   -chainid "${network.chainId}" -remote "${network.rpcUrl}" <YOUR_KEY>`;
@@ -546,17 +547,29 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
                 </div>
                 <div className="card-panel-body">
                   <p className="text-secondary" style={{ margin: 0 }}>
-                    For browser trading: install Adena Wallet, add <span className="mono">{network.chainId}</span>, fund
-                    gas from the GNOT faucet, and claim 10,000 free testnet aUSDC. Use <span className="mono">gnokey</span>{" "}
-                    below for scripted execution.
+                    For browser trading: install Adena Wallet, add <span className="mono">{network.chainId}</span>,{" "}
+                    {showFaucet
+                      ? "fund gas from the GNOT faucet, and claim 10,000 free testnet aUSDC."
+                      : "ensure your wallet holds GNOT for gas and aUSDC collateral."}
+                    {" "}Use <span className="mono">gnokey</span> below for scripted execution.
                   </p>
                 </div>
               </div>
 
               {[
-                { id: "cli-faucet", label: "1. Mint 10,000 Testnet aUSDC", code: cliFaucet },
-                { id: "cli-vault", label: "2. Deposit 100 aUSDC into Senior sALP Tranche", code: cliVault },
-                { id: "cli-commit", label: "3. Commit $0-Open PnL-Share LONG on BTC-USD", code: cliCommit },
+                ...(showFaucet
+                  ? [{ id: "cli-faucet", label: "1. Mint 10,000 Testnet aUSDC", code: cliFaucet }]
+                  : []),
+                {
+                  id: "cli-vault",
+                  label: `${showFaucet ? "2" : "1"}. Deposit 100 aUSDC into Senior sALP Tranche`,
+                  code: cliVault,
+                },
+                {
+                  id: "cli-commit",
+                  label: `${showFaucet ? "3" : "2"}. Commit $0-Open PnL-Share LONG on BTC-USD`,
+                  code: cliCommit,
+                },
               ].map((blk) => (
                 <div key={blk.id} className="card-panel">
                   <div className="pane-bar">

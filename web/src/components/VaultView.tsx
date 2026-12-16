@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, Clock, ShieldCheck, Vault } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { executeContractMessagesViaAdena } from "../lib/adena";
 import { useI18n } from "../lib/i18n";
 import { fetchBoltTickAfter } from "../lib/oracle";
@@ -186,12 +186,20 @@ export function VaultView({
     : vault?.withdraw_cooldown_sec ?? 900;
   const activeLastDeposit = isSeniorSelected ? vault?.user_senior_last_deposit ?? 0 : vault?.user_last_deposit ?? 0;
 
-  const nowSec = Math.floor(Date.now() / 1000);
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const cooldownEnd = activeLastDeposit + activeCooldownSec;
   const cooldownRemain = vault && activeLastDeposit > 0 ? Math.max(0, cooldownEnd - nowSec) : 0;
 
+  useEffect(() => {
+    if (cooldownRemain <= 0) return;
+    const id = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+    return () => clearInterval(id);
+  }, [cooldownRemain > 0]);
+
   const parsedDeposit6 = parseDecimalToBigInt(depositAmt, 6);
   const depositAmt6 = parsedDeposit6 !== null && parsedDeposit6 > 0n ? parsedDeposit6 : 0n;
+  const depositInsufficientBal = Boolean(account && depositAmt6 > toSafeBigInt(ausdcBalance));
+  const depositPaused = Boolean(vault?.paused || vault?.close_only || engineState?.paused || engineState?.close_only);
   const lpFeeBps = Math.max(0, Math.min(10_000, Math.trunc(vault?.lp_fee_bps ?? 20)));
   const lpFeeBpsBig = toSafeBigInt(lpFeeBps);
   const depositFee6 =
@@ -873,6 +881,16 @@ export function VaultView({
                   </>
                 )}
               </div>
+              {depositInsufficientBal && (
+                <div className="ft-hint is-warn">
+                  Insufficient aUSDC balance (wallet has {formatToken6(ausdcBalance)} aUSDC).
+                </div>
+              )}
+              {depositPaused && (
+                <div className="ft-hint is-warn">
+                  Vault or engine is currently paused / close-only for deposits.
+                </div>
+              )}
               {depositCushionBreach && (
                 <div className="ft-hint is-warn">
                   Requires at least {minJuniorPct.toFixed(0)}% Junior cushion before adding more Senior liquidity.
@@ -885,7 +903,7 @@ export function VaultView({
             <button
               className="btn btn-primary"
               style={{ height: 36, width: "100%" }}
-              disabled={busy || seniorDisabledV1 || depositCushionBreach || depositAmt6 <= 0n}
+              disabled={busy || seniorDisabledV1 || depositPaused || depositInsufficientBal || depositCushionBreach || depositAmt6 <= 0n}
               onClick={depositLP}
             >
               {seniorDisabledV1
@@ -902,7 +920,7 @@ export function VaultView({
             <strong style={{ fontSize: 12 }}>{mv.withdrawTitlePrefix} ({activeShareSymbol})</strong>
             <span className="mono" style={{ fontSize: 11, color: cooldownRemain > 0 ? "var(--warn)" : "var(--text-muted)" }}>
               {cooldownRemain > 0
-                ? `Lock ${Math.ceil(cooldownRemain / 60)}m`
+                ? `Lock ${Math.floor(cooldownRemain / 60)}m ${String(cooldownRemain % 60).padStart(2, "0")}s`
                 : `Cooldown ${Math.round(activeCooldownSec / 60)}m`}
             </span>
           </div>
@@ -928,6 +946,16 @@ export function VaultView({
                 Est. payout: <span className="mono">{formatToken6(estNetWithdrawAusdc6)} aUSDC</span>
                 {isV3Queue && ` · +${(minExecFeeUgnot / 1e6).toFixed(2)} GNOT bounty`}
               </div>
+              {account && withdrawShares6 > toSafeBigInt(userActiveBalance) && (
+                <div className="ft-hint is-warn">
+                  Requested shares exceed wallet balance ({formatToken6(userActiveBalance)} {activeShareSymbol}).
+                </div>
+              )}
+              {cooldownRemain > 0 && (
+                <div className="ft-hint is-warn">
+                  Withdraw cooldown active — unlocks in {Math.floor(cooldownRemain / 60)}m {String(cooldownRemain % 60).padStart(2, "0")}s.
+                </div>
+              )}
               {withdrawBlockedByClaims && (
                 <div className="ft-hint is-warn">
                   LP withdrawals are paused while {formatToken6(totalUnpaidClaims6)} aUSDC unpaid profit claims remain open.
@@ -945,7 +973,7 @@ export function VaultView({
             <button
               className="btn"
               style={{ height: 36, width: "100%" }}
-              disabled={busy || seniorDisabledV1 || withdrawCushionBreach || withdrawBlockedByClaims || withdrawShares6 <= 0n}
+              disabled={busy || seniorDisabledV1 || Boolean(vault?.paused || engineState?.paused) || cooldownRemain > 0 || (Boolean(account) && withdrawShares6 > toSafeBigInt(userActiveBalance)) || withdrawCushionBreach || withdrawBlockedByClaims || withdrawShares6 <= 0n}
               onClick={withdrawLP}
             >
               {seniorDisabledV1

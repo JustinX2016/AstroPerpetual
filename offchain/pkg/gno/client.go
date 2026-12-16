@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand"
 	"net/http"
 	"os/exec"
 	"strconv"
@@ -91,6 +92,32 @@ type rpcResp struct {
 	} `json:"error"`
 }
 
+func isTransientRPCErr(code int, msg, data string) bool {
+	combined := strings.ToLower(msg + " " + data)
+	if strings.Contains(combined, "panic") || (strings.Contains(combined, "abci_query") && strings.Contains(combined, "invalid")) {
+		return false
+	}
+	if code == -32603 {
+		return true
+	}
+	tokens := []string{
+		"height is not available",
+		"pruned",
+		"could not find results for height",
+		"lowest height",
+		"blockstore",
+		"timeout",
+		"connection",
+		"eof",
+	}
+	for _, tok := range tokens {
+		if strings.Contains(combined, tok) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Client) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	body, err := json.Marshal(rpcReq{
 		JSONRPC: "2.0",
@@ -147,7 +174,13 @@ func (c *Client) call(ctx context.Context, method string, params any) (json.RawM
 			continue
 		}
 		if out.Error != nil {
-			return nil, fmt.Errorf("rpc error %d: %s %s", out.Error.Code, out.Error.Message, out.Error.Data)
+			rpcErr := fmt.Errorf("rpc error %d: %s %s", out.Error.Code, out.Error.Message, out.Error.Data)
+			if isTransientRPCErr(out.Error.Code, out.Error.Message, out.Error.Data) {
+				lastErr = rpcErr
+				c.markFailure(idx, time.Now())
+				continue
+			}
+			return nil, rpcErr
 		}
 		c.markSuccess(idx)
 		return out.Result, nil
@@ -159,6 +192,45 @@ type StatusInfo struct {
 	ChainID     string
 	BlockHeight int64
 	BlockTime   time.Time
+}
+
+func (c *Client) BlockTime(ctx context.Context, height int64) (time.Time, error) {
+	if height <= 0 {
+		return time.Time{}, errors.New("gno: height must be positive")
+	}
+	raw, err := c.call(ctx, "block", map[string]any{
+		"height": strconv.FormatInt(height, 10),
+	})
+	if err != nil {
+		return time.Time{}, err
+	}
+	var res struct {
+		BlockMeta struct {
+			Header struct {
+				Time string `json:"time"`
+			} `json:"header"`
+		} `json:"block_meta"`
+		Block struct {
+			Header struct {
+				Time string `json:"time"`
+			} `json:"header"`
+		} `json:"block"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return time.Time{}, err
+	}
+	rawTime := strings.TrimSpace(res.BlockMeta.Header.Time)
+	if rawTime == "" {
+		rawTime = strings.TrimSpace(res.Block.Header.Time)
+	}
+	if rawTime == "" {
+		return time.Time{}, fmt.Errorf("gno: missing block header time at height %d", height)
+	}
+	t, err := time.Parse(time.RFC3339Nano, rawTime)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("gno: invalid block header time %q: %w", rawTime, err)
+	}
+	return t, nil
 }
 
 func (c *Client) Status(ctx context.Context) (StatusInfo, error) {
@@ -318,11 +390,13 @@ type BroadcasterConfig struct {
 }
 
 type Broadcaster struct {
-	cfg       BroadcasterConfig
-	remotes   []string
-	sendMu    sync.Mutex
-	mu        sync.Mutex
-	preferred int
+	cfg            BroadcasterConfig
+	remotes        []string
+	sendMu         sync.Mutex
+	mu             sync.Mutex
+	preferred      int
+	unhealthyUntil []time.Time
+	cooldown       time.Duration
 }
 
 func resolveRemotes(remotes []string, single string) []string {
@@ -352,11 +426,13 @@ func isTransientBroadcastErr(outStr string, err error) bool {
 	}
 	combined := strings.ToLower(outStr + " " + err.Error())
 	tokens := []string{
+		"429", "too many requests",
 		"502", "503", "504",
 		"bad gateway", "service unavailable", "gateway timeout",
-		"deadline exceeded", "timeout",
+		"deadline exceeded", "timeout", "i/o timeout", "connection timed out",
 		"connection refused", "connection reset", "dial tcp", "eof",
 		"unable to send request", "post failed",
+		"unexpected node", "getblocknode",
 		"invalid sequence", "account sequence mismatch",
 	}
 	for _, tok := range tokens {
@@ -380,9 +456,48 @@ func NewBroadcaster(cfg BroadcasterConfig) *Broadcaster {
 	if cfg.MaxDeposit == "" {
 		cfg.MaxDeposit = "10000000ugnot"
 	}
+	remotes := resolveRemotes(cfg.Remotes, cfg.Remote)
 	return &Broadcaster{
-		cfg:     cfg,
-		remotes: resolveRemotes(cfg.Remotes, cfg.Remote),
+		cfg:            cfg,
+		remotes:        remotes,
+		unhealthyUntil: make([]time.Time, len(remotes)),
+		cooldown:       30 * time.Second,
+	}
+}
+
+func (b *Broadcaster) candidateOrder(now time.Time) []int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := len(b.remotes)
+	if n == 0 {
+		return nil
+	}
+	healthy := make([]int, 0, n)
+	cooled := make([]int, 0, n)
+	for i := 0; i < n; i++ {
+		idx := (b.preferred + i) % n
+		if idx < len(b.unhealthyUntil) && now.Before(b.unhealthyUntil[idx]) {
+			cooled = append(cooled, idx)
+		} else {
+			healthy = append(healthy, idx)
+		}
+	}
+	return append(healthy, cooled...)
+}
+
+func (b *Broadcaster) markRemote(idx int, ok bool, now time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if idx < 0 || idx >= len(b.remotes) {
+		return
+	}
+	if ok {
+		if idx < len(b.unhealthyUntil) {
+			b.unhealthyUntil[idx] = time.Time{}
+		}
+		b.preferred = idx
+	} else if idx < len(b.unhealthyUntil) {
+		b.unhealthyUntil[idx] = now.Add(b.cooldown)
 	}
 }
 
@@ -429,21 +544,18 @@ func (b *Broadcaster) Call(ctx context.Context, pkgPath, fn string, args []strin
 	b.sendMu.Lock()
 	defer b.sendMu.Unlock()
 
-	b.mu.Lock()
-	start := b.preferred
-	b.mu.Unlock()
-
-	attempts := len(b.remotes)
+	order := b.candidateOrder(time.Now())
+	attempts := len(order)
 	if attempts < 3 {
 		attempts = 3
 	}
 
 	var lastErr error
 	for attempt := 0; attempt < attempts; attempt++ {
-		remoteIdx := 0
+		remoteIdx := -1
 		remote := ""
-		if len(b.remotes) > 0 {
-			remoteIdx = (start + attempt) % len(b.remotes)
+		if len(order) > 0 {
+			remoteIdx = order[attempt%len(order)]
 			remote = b.remotes[remoteIdx]
 		}
 		cmdArgs := b.buildCallArgs(fn, pkgPath, args, send, remote)
@@ -458,22 +570,24 @@ func (b *Broadcaster) Call(ctx context.Context, pkgPath, fn string, args []strin
 		}()
 		outStr := strings.TrimSpace(string(out))
 		if err == nil {
-			if len(b.remotes) > 0 {
-				b.mu.Lock()
-				b.preferred = remoteIdx
-				b.mu.Unlock()
+			if remoteIdx >= 0 {
+				b.markRemote(remoteIdx, true, time.Now())
 			}
 			return outStr, nil
 		}
 		lastErr = fmt.Errorf("gnokey call %s.%s (remote=%s) failed: %w: %s", pkgPath, fn, remote, err, outStr)
+		if remoteIdx >= 0 {
+			b.markRemote(remoteIdx, false, time.Now())
+		}
 		if !isTransientBroadcastErr(outStr, err) {
 			return "", lastErr
 		}
 		if attempt+1 < attempts {
+			backoff := time.Duration(1200+attempt*1000)*time.Millisecond + time.Duration(rand.Intn(600))*time.Millisecond
 			select {
 			case <-ctx.Done():
 				return "", ctx.Err()
-			case <-time.After(2 * time.Second):
+			case <-time.After(backoff):
 			}
 		}
 	}

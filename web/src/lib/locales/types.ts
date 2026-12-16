@@ -67,7 +67,9 @@ export interface Messages {
       solvency: { label: string; desc: string };
     };
     netLabels: {
+      mainnet: string;
       onyx: string;
+      onyxV2: string;
       onyxV1: string;
       local: string;
     };

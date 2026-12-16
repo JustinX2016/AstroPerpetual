@@ -117,8 +117,8 @@ func main(cur realm) {
 	setCtx(lp, 100, 1700000105, nil)
 	ausdc.Approve(cross(cur), vaultAddr, 200_000*int64(fp.TokenScale))
 	shares := engine.DepositLP(cross(cur), 100_000*fp.TokenScale, "")
-	if shares != 100_000*fp.TokenScale {
-		panic("expected 1:1 initial ALP mint")
+	if shares != 100_000*fp.TokenScale-lp_vault.DeadLPShares {
+		panic("expected 1:1 initial ALP mint minus DeadLPShares")
 	}
 	lp_vault.SeedInsurance(cross(cur), 5_000*fp.TokenScale)
 

@@ -2,14 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AstroPerpClient,
+  MAINNET_PERP_PRESET,
   ONYX_PERP_PRESET,
   ceilDivBigInt,
+  computePnLShareCloseFee,
+  computeRatioPrice,
   estimateExecutionPrice,
   estimateLiquidationPrice,
   estimatePositionEquity,
+  evaluatePosition,
   floorDivBigInt,
   formatFixedBigInt,
   parseFixedBigInt,
+  priceFromSkewRange,
   unwrapGnoStringResult,
 } from "../index.js";
 
@@ -79,7 +84,7 @@ test("Adena multi-message builder approves lpVaultAddress (not engine) and sums 
   assert.equal(ausdcMsgs[0].value.pkg_path, ONYX_PERP_PRESET.ausdcRealm);
   assert.equal(ausdcMsgs[0].value.func, "Approve");
   assert.equal(ausdcMsgs[0].value.args[0], vaultAddr);
-  assert.equal(ausdcMsgs[1].value.send, "100000ugnot");
+  assert.equal(ausdcMsgs[1].value.send, "1200000ugnot");
 
   const ugnotMsgs = cli.buildApproveAndCreateOrder({
     caller: "g1trader",
@@ -101,10 +106,13 @@ test("Adena multi-message builder approves lpVaultAddress (not engine) and sums 
 
 test("preset, validation, reduceOnly collateral zeroing, and gnokey command escaping", async () => {
   assert.equal(ONYX_PERP_PRESET.rpcUrl, "https://gno.rpc.testnet.cumulo.me:443");
-  assert.ok(ONYX_PERP_PRESET.engineRealm.endsWith("/astroperp_v2/engine"));
-  assert.ok(ONYX_PERP_PRESET.vaultRealm.endsWith("/astroperp_v2/lp_vault"));
-  assert.ok(ONYX_PERP_PRESET.ausdcRealm.endsWith("/astroperp_v2/ausdc"));
-  assert.ok(ONYX_PERP_PRESET.adapterRealm.endsWith("/astroperp_v2/oracle_adapter"));
+  assert.ok(ONYX_PERP_PRESET.engineRealm.endsWith("/astroperp_v3/engine"));
+  assert.ok(ONYX_PERP_PRESET.vaultRealm.endsWith("/astroperp_v3/lp_vault"));
+  assert.ok(ONYX_PERP_PRESET.ausdcRealm.endsWith("/astroperp_v3/ausdc"));
+  assert.ok(ONYX_PERP_PRESET.adapterRealm.endsWith("/astroperp_v3/oracle_adapter"));
+  assert.equal(MAINNET_PERP_PRESET.chainId, "gnoland-1");
+  assert.equal(MAINNET_PERP_PRESET.engineRealm, "gno.land/r/nym-astro000/astroperp/engine");
+  assert.equal(AstroPerpClient.forMainnet().config.chainId, "gnoland-1");
 
   const cli = AstroPerpClient.forOnyx();
   const reduceMsgs = cli.buildApproveAndCreateOrder({
@@ -147,10 +155,11 @@ test("preset, validation, reduceOnly collateral zeroing, and gnokey command esca
   const cmd = cli.buildGnokeyCallCommand({
     pkgPath: ONYX_PERP_PRESET.engineRealm,
     func: "CancelOrder",
-    args: ["1"],
+    args: ["1", "-50"],
     keyName: 'my$(id)"key',
   });
   assert.ok(cmd.includes(" -broadcast "));
+  assert.ok(cmd.includes('-args="1" -args="-50"'));
   assert.ok(cmd.includes('"my\\$(id)\\"key"'));
 
   const origFetch = globalThis.fetch;
@@ -189,6 +198,119 @@ test("preset, validation, reduceOnly collateral zeroing, and gnokey command esca
         status: 200,
       })) as typeof fetch;
     await assert.rejects(() => cli.fetchTickAfter("BTC/USD", 100, 125), /strictly after/i);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("v3.1 math, builders, amount>0 guards, and RPC failover", async () => {
+  assert.equal(computeRatioPrice(3_000_00000000n, 60_000_00000000n), 5_000_000n);
+  assert.equal(computePnLShareCloseFee(10_000_00000000n, 500_00000000n, 6n, 2000n), 100_00000000n);
+  assert.equal(computePnLShareCloseFee(10_000_00000000n, -50_00000000n, 6n, 2000n), 6_00000000n);
+
+  const skewRes = priceFromSkewRange(50_000_00000000n, 0n, 100_000_00000000n, 1_000_000_00000000n, true);
+  assert.equal(skewRes.execPrice, 52_500_00000000n);
+
+  const evalRes = evaluatePosition({
+    side: "LONG",
+    collateralDenom: "ausdc",
+    collateralAmt: 230_000000n,
+    sizeUSD: 10_000_00000000n,
+    sizeBase: 20_000_000n,
+    markPrice: 50_000_00000000n,
+    maintMarginBps: 150n,
+    takerFeeBps: 6n,
+    softLiqFactorBps: 15000n,
+    borrowOwedUSD: 5_00000000n,
+  });
+  assert.equal(evalRes.isLiquidatable, false);
+  assert.equal(evalRes.isSoftLiquidatable, true);
+
+  const cli = AstroPerpClient.forOnyx();
+  assert.throws(() => cli.buildApproveAusdc("g1a", "g1v", 0n), /> 0/);
+  assert.throws(() => cli.buildWithdrawLP({ caller: "g1a", sharesAlp: 0n, minOutAusdc: 0n, packedBatchObs: "" }), /> 0/);
+
+  const pnlOrder = cli.buildPlaceOrderWithFeeMode({
+    caller: "g1trader",
+    lpVaultAddress: "g1vault",
+    marketID: "ETH-BTC",
+    side: "LONG",
+    orderType: "MARKET",
+    reduceOnly: false,
+    collateralDenom: "ausdc",
+    collateralDelta: 100_000000n,
+    sizeDeltaUSD: 500_00000000n,
+    acceptablePrice: 6_000_000n,
+  });
+  assert.equal(pnlOrder[1].value.func, "CreateOrderWithFeeMode");
+  assert.equal(pnlOrder[1].value.args[9], "PNL_SHARE");
+
+  const reqDep = cli.buildRequestLPDeposit({
+    caller: "g1lp",
+    lpVaultAddress: "g1vault",
+    tranche: "SENIOR",
+    amountAusdc: 5_000_000n,
+  });
+  assert.equal(reqDep[1].value.func, "RequestLPDeposit");
+  assert.equal(reqDep[1].value.args[0], "SENIOR");
+
+  const reqW = cli.buildRequestLPWithdraw({ caller: "g1lp", tranche: "JUNIOR", shares: 1_000_000n });
+  assert.equal(reqW[0].value.func, "RequestLPWithdraw");
+
+  const cancelLP = cli.buildCancelExpiredLPRequest("g1lp", 77);
+  assert.equal(cancelLP[0].value.func, "CancelExpiredLPRequest");
+
+  const claim = cli.buildClaimUnpaidProfit("g1trader");
+  assert.equal(claim[0].value.pkg_path, ONYX_PERP_PRESET.vaultRealm);
+  assert.equal(claim[0].value.func, "ClaimUnpaidProfit");
+
+  const rfqMsgs = cli.buildFillRFQQuote({
+    caller: "g1taker",
+    lpVaultAddress: "g1vault",
+    fillSizeUSD: 10_000_000000n,
+    takerReduceOnly: false,
+    takerCollateralDelta: 2_000_000n,
+    quote: {
+      signed: true,
+      indicative: false,
+      chain_id: "onyx-1",
+      engine_realm: ONYX_PERP_PRESET.engineRealm,
+      market_id: "BTC-USD",
+      maker: "g1maker",
+      maker_is_buy: false,
+      maker_reduce_only: false,
+      maker_collateral_bps: 2000,
+      quote_price: 50_000_00000000,
+      oracle_price: 50_000_00000000,
+      spread_bps: 4,
+      max_size_usd: 10_000_000000,
+      min_size_usd: 1_000_000000,
+      nonce: 42,
+      expiry: 1_800_000_000,
+      bound_taker: "g1taker",
+      digest_hex: "ab".repeat(32),
+      sig_hex: "cd".repeat(64),
+      packed_feed_obs: "obs-btc",
+    },
+  });
+  assert.equal(rfqMsgs.length, 2);
+  assert.equal(rfqMsgs[1].value.func, "FillRFQQuote");
+
+  // RPC failover verification
+  const origFetch = globalThis.fetch;
+  try {
+    const called: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const u = String(input);
+      called.push(u);
+      if (u.includes("cumulo")) return new Response("bad gw", { status: 502 });
+      const b64 = Buffer.from(`("{\\"chain_id\\":\\"onyx-1\\"}" string)`).toString("base64");
+      return new Response(JSON.stringify({ result: { response: { ResponseBase: { Data: b64 } } } }), { status: 200 });
+    }) as typeof fetch;
+    const st = await cli.getState();
+    assert.equal(st.chain_id, "onyx-1");
+    assert.equal(called.length, 2);
+    assert.ok(called[1].includes("itrocket"));
   } finally {
     globalThis.fetch = origFetch;
   }

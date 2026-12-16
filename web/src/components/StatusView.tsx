@@ -259,8 +259,25 @@ export function StatusView({
 
             <div className="kpi-tile">
               <span className="stat-label">{ms.protocolStatusLabel} ({network.chainId})</span>
-              <span className={`kpi-val ${engineState?.paused ? "pos-short" : "pos-long"}`}>
-                {engineState ? (engineState.paused ? mt.paused : engineState.close_only ? mt.closeOnly : mt.operational) : "—"}
+              <span
+                className={`kpi-val ${
+                  engineState
+                    ? engineState.paused
+                      ? "pos-short"
+                      : "pos-long"
+                    : ""
+                }`}
+                style={!engineState ? { color: network.status === "partial" ? "var(--warn)" : "var(--text-muted)" } : undefined}
+              >
+                {engineState
+                  ? engineState.paused
+                    ? mt.paused
+                    : engineState.close_only
+                      ? mt.closeOnly
+                      : mt.operational
+                  : network.status === "partial"
+                    ? "Partial (GPAS Pending)"
+                    : "Offline"}
               </span>
               <span className="kpi-sub">
                 Height <span className="mono">#{engineState?.block_height ?? oracleState?.block_height ?? "—"}</span> · Pos{" "}
@@ -329,7 +346,7 @@ export function StatusView({
                     {probes.length === 0 ? (
                       <tr>
                         <td colSpan={4} className="empty-cell">
-                          Click "Run Live Probe" to measure live latency from your browser to Bolt, Pull, and Onyx RPCs.
+                          Click "Run Live Probe" to measure live latency from your browser to Bolt, Pull, and {network.chainId} RPCs.
                         </td>
                       </tr>
                     ) : (
@@ -359,11 +376,15 @@ export function StatusView({
                   {engineState?.lp_commit_required !== undefined ? "AstroPerp v3 Module Telemetry" : "Engine v2 Module Telemetry"}
                 </strong>
                 <span className={`v2-pill ${engineState?.total_cow_matched_usd !== undefined ? "v2" : "v1"}`}>
-                  {engineState?.lp_commit_required !== undefined
-                    ? "Engine v3 Live"
-                    : engineState?.total_cow_matched_usd !== undefined
-                      ? "Engine v2"
-                      : "Engine v1 (Live)"}
+                  {!engineState
+                    ? network.status === "partial"
+                      ? "Partial / GPAS Pending"
+                      : "Offline"
+                    : engineState.lp_commit_required !== undefined
+                      ? "Engine v3 Live"
+                      : engineState.total_cow_matched_usd !== undefined
+                        ? "Engine v2"
+                        : "Engine v1 (Live)"}
                 </span>
               </div>
               <span className="mono text-muted" style={{ fontSize: 11 }}>

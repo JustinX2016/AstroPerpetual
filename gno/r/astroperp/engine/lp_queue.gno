@@ -17,12 +17,13 @@ import (
 )
 
 var (
-	lpCommitRequired     bool
-	lpMinDelayBlocks     = int64(1)
-	lpMaxTickOffsetSec   = MaxMarketTickOffsetSec
-	lpMaxSettleWindowSec = int64(60)
-	lpRequests           avl.Tree // LPRequestKey -> *types.LPRequest
-	nextLPRequestID      uint64
+	lpCommitRequired       bool
+	lpMinDelayBlocks       = int64(1)
+	lpMaxTickOffsetSec     = MaxMarketTickOffsetSec
+	lpMaxSettleWindowSec   = int64(60)
+	lpMaxCrossFeedSkewSec  = int64(5)
+	lpRequests             avl.Tree // LPRequestKey -> *types.LPRequest
+	nextLPRequestID        uint64
 )
 
 func SetLPQueueConfig(cur realm, required bool, minDelayBlocks, maxTickOffsetSec, maxSettleWindowSec int64) {
@@ -147,6 +148,26 @@ func computeAggregatePoolMetricsWindow(
 			panic(ErrMathOverflow)
 		}
 	}
+	if len(verifiedFeeds) > 1 && lpMaxCrossFeedSkewSec > 0 {
+		var minFeedTs, maxFeedTs int64
+		first := true
+		for _, pd := range verifiedFeeds {
+			if first {
+				minFeedTs, maxFeedTs = pd.Timestamp, pd.Timestamp
+				first = false
+			} else {
+				if pd.Timestamp < minFeedTs {
+					minFeedTs = pd.Timestamp
+				}
+				if pd.Timestamp > maxFeedTs {
+					maxFeedTs = pd.Timestamp
+				}
+			}
+		}
+		if maxFeedTs-minFeedTs > lpMaxCrossFeedSkewSec {
+			panic(ErrRatioLegSkew)
+		}
+	}
 	return netUPnL, effectiveReservedOI(totalGross, totalNet)
 }
 
@@ -235,7 +256,8 @@ func RequestLPWithdraw(cur realm, tranche string, shares, minOutAusdc uint64) ui
 	}
 
 	provider := cur.Previous().Address()
-	lp_vault.LockPendingLPShares(cross(cur), provider, normTranche, shares)
+	totalRes, _ := totalReservedAcrossMarkets()
+	lp_vault.LockPendingLPSharesChecked(cross(cur), provider, normTranche, shares, totalRes == 0)
 
 	pendingExecFeesUgnot = nextPendingFees
 	nextLPRequestID++
@@ -270,7 +292,7 @@ func RequestLPWithdraw(cur realm, tranche string, shares, minOutAusdc uint64) ui
 }
 
 func ExecuteLPRequest(cur realm, requestID uint64, packedBatchObs string) bool {
-	if paused {
+	if paused || lp_vault.IsPaused() || oracle_adapter.IsPaused() {
 		panic(ErrPaused)
 	}
 	v := lpRequests.Get(types.LPRequestKey(requestID))
@@ -334,7 +356,12 @@ func ExecuteLPRequest(cur realm, requestID uint64, packedBatchObs string) bool {
 		} else {
 			lp_vault.ReleasePendingLPShares(cross(cur), req.Provider, req.Tranche, req.Amount)
 		}
-		sendUgnot(cur, keeper, req.ExecFeeUgnot)
+		anyPaused := paused || lp_vault.IsPaused() || oracle_adapter.IsPaused()
+		if anyPaused {
+			sendUgnot(cur, req.Provider, req.ExecFeeUgnot)
+		} else {
+			sendUgnot(cur, keeper, req.ExecFeeUgnot)
+		}
 		reason := "lp_settlement_failed"
 		if err, ok := r.(error); ok {
 			reason = err.Error()
@@ -376,8 +403,9 @@ func CancelExpiredLPRequest(cur realm, requestID uint64) {
 	caller := cur.Previous().Address()
 
 	expired := now > req.CommitTime+lpMaxSettleWindowSec
+	anyPaused := paused || lp_vault.IsPaused() || oracle_adapter.IsPaused()
 	forceCloseOnly := req.Action == types.LPActionDeposit && (closeOnly || lp_vault.IsCloseOnly())
-	if !expired && !paused && !forceCloseOnly {
+	if !expired && !anyPaused && !forceCloseOnly {
 		panic(ErrFreeOptionCancel)
 	}
 
@@ -390,14 +418,14 @@ func CancelExpiredLPRequest(cur realm, requestID uint64) {
 		lp_vault.ReleasePendingLPShares(cross(cur), req.Provider, req.Tranche, req.Amount)
 	}
 
-	if expired && !paused && caller != req.Provider {
+	if expired && !anyPaused && caller != req.Provider {
 		sendUgnot(cur, caller, req.ExecFeeUgnot)
 	} else {
 		sendUgnot(cur, req.Provider, req.ExecFeeUgnot)
 	}
 
 	reason := "expired"
-	if paused {
+	if anyPaused {
 		reason = "paused"
 	} else if forceCloseOnly {
 		reason = "close_only"

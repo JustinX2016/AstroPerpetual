@@ -62,7 +62,8 @@ export function OnboardingModal({
   const step4Done = ausdcBalance > 0 || hasTraded;
   const completedCount = [step1Done, step2Done, step3Done, step4Done].filter(Boolean).length;
 
-  const safeFaucetUrl = safeHttpUrl(network.faucetUrl);
+  const hasFaucet = network.faucetEnabled !== false && network.id !== "mainnet";
+  const safeFaucetUrl = hasFaucet ? safeHttpUrl(network.faucetUrl) : "";
 
   return (
     <div
@@ -161,6 +162,8 @@ export function OnboardingModal({
                 <span>{t.step3Btn}</span>
                 <ExternalLink size={12} />
               </a>
+            ) : !hasFaucet ? (
+              <span className="v2-pill">Fund GNOT directly</span>
             ) : (
               <span className="v2-pill">Local gnodev</span>
             )}
@@ -169,21 +172,26 @@ export function OnboardingModal({
           <div className={`onboard-step ${step4Done ? "is-done" : ""}`}>
             <div className="onboard-step-num mono">{step4Done ? <Check size={13} /> : "04"}</div>
             <div className="onboard-step-copy">
-              <strong>{t.step4Title}</strong>
+              <strong>{hasFaucet ? t.step4Title : "Collateral aUSDC"}</strong>
               <span className="text-secondary">
-                <span className="mono">{formatToken6(ausdcBalance)} aUSDC</span> · Zero-KYC Testnet Collateral
+                <span className="mono">{formatToken6(ausdcBalance)} aUSDC</span> ·{" "}
+                {hasFaucet ? "Zero-KYC Testnet Collateral" : "Mainnet collateral (no public faucet)"}
               </span>
             </div>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={!account || busy}
-              onClick={onClaimFaucet}
-              title={!account ? t.step2ConnectBtn : t.step4Btn}
-            >
-              <Coins size={12} />
-              <span>{t.step4Btn}</span>
-            </button>
+            {hasFaucet ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!account || busy}
+                onClick={onClaimFaucet}
+                title={!account ? t.step2ConnectBtn : t.step4Btn}
+              >
+                <Coins size={12} />
+                <span>{t.step4Btn}</span>
+              </button>
+            ) : (
+              <span className="v2-pill">Bridge / Swap</span>
+            )}
           </div>
         </div>
 

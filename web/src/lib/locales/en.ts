@@ -27,7 +27,9 @@ export const en: Messages = {
       solvency: { label: "Proof of Solvency", desc: "ASTRO_POR_V1 balance sheet & Ed25519 signers" },
     },
     netLabels: {
+      mainnet: "Mainnet",
       onyx: "Onyx v3",
+      onyxV2: "Onyx v2",
       onyxV1: "Onyx v1",
       local: "Local Dev",
     },
@@ -556,7 +558,7 @@ export const en: Messages = {
       "Open leveraged positions with $0 upfront trading fee. The protocol takes 15% only from positive realized PnL at close (floored at flat round-trip fee) — zero close fee if held >= 300s and closed at a loss.",
     bentoRatioTitle: "Ratio / Pair Perpetuals",
     bentoRatioDesc:
-      "Synthesize relative value markets on-chain from dual Ed25519 legs guarded by an explicit 30s leg-timestamp skew check and shared GNOT margin reuse.",
+      "Synthesize relative value markets on-chain from dual Ed25519 legs guarded by an explicit 3s leg-timestamp skew check and shared GNOT margin reuse.",
     bentoSkewTitle: "Negative Counter-Skew Fees",
     bentoSkewDesc:
       "Orders that balance net OI pay 0% taker fee, earn +2 bps instant aUSDC maker rebate, and qualify for up to 20% partial loss reimbursement.",

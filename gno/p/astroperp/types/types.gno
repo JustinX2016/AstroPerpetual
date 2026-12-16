@@ -198,18 +198,22 @@ type TradeRecord struct {
 
 // SolvencySnapshot summarizes LP vault assets and liabilities in 1e8 USD precision for Astro PoR compatibility.
 type SolvencySnapshot struct {
-	TotalAssetsUSD   uint64
-	PoolEquityUSD    uint64
-	TraderMarginsUSD uint64
-	PendingUSD       uint64
-	InsuranceUSD     uint64
-	LossRebateUSD    uint64
-	ProtocolFeesUSD  uint64
-	NetTraderUPnLUSD types_v2.I128
-	TreasuryUgnot    uint64
-	BackingRatioBps  uint64
-	Timestamp        int64
-	BlockHeight      int64
+	TotalAssetsUSD      uint64
+	PoolEquityUSD       uint64
+	TotalLiabilitiesUSD uint64
+	SeniorPoolUSD       uint64
+	JuniorPoolUSD       uint64
+	UnpaidClaimsUSD     uint64
+	TraderMarginsUSD    uint64
+	PendingUSD          uint64
+	InsuranceUSD        uint64
+	LossRebateUSD       uint64
+	ProtocolFeesUSD     uint64
+	NetTraderUPnLUSD    types_v2.I128
+	TreasuryUgnot       uint64
+	BackingRatioBps     uint64
+	Timestamp           int64
+	BlockHeight         int64
 }
 
 // NormalizeSide canonicalizes LONG / SHORT or returns "".
@@ -569,6 +573,14 @@ func WriteSolvencyJSON(b *strings.Builder, s SolvencySnapshot) {
 	b.WriteString(strconv.FormatUint(s.TotalAssetsUSD, 10))
 	b.WriteString(`,"pool_equity_usd":`)
 	b.WriteString(strconv.FormatUint(s.PoolEquityUSD, 10))
+	b.WriteString(`,"total_liabilities_usd":`)
+	b.WriteString(strconv.FormatUint(s.TotalLiabilitiesUSD, 10))
+	b.WriteString(`,"senior_pool_usd":`)
+	b.WriteString(strconv.FormatUint(s.SeniorPoolUSD, 10))
+	b.WriteString(`,"junior_pool_usd":`)
+	b.WriteString(strconv.FormatUint(s.JuniorPoolUSD, 10))
+	b.WriteString(`,"unpaid_claims_usd":`)
+	b.WriteString(strconv.FormatUint(s.UnpaidClaimsUSD, 10))
 	b.WriteString(`,"trader_margins_usd":`)
 	b.WriteString(strconv.FormatUint(s.TraderMarginsUSD, 10))
 	b.WriteString(`,"pending_usd":`)

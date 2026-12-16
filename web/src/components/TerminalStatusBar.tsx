@@ -26,12 +26,30 @@ export function TerminalStatusBar({
   const { m } = useI18n();
   const mt = m.dapp.trade;
   const isV2 = engineState?.total_cow_matched_usd !== undefined;
-  const statusText = engineState?.paused ? mt.paused : engineState?.close_only ? mt.closeOnly : mt.operational;
-  const dotClass = engineState?.paused
-    ? "is-off"
-    : oracleTelemetry.transport === "sse"
-      ? "is-live"
-      : "is-poll";
+  const isPartialOrOffline = network.status === "partial" || !engineState;
+  const statusText = isPartialOrOffline
+    ? network.status === "partial" && !engineState
+      ? "Partial / Inactive"
+      : "Offline"
+    : engineState.paused
+      ? mt.paused
+      : engineState.close_only
+        ? mt.closeOnly
+        : mt.operational;
+  const dotClass = !engineState
+    ? network.status === "partial"
+      ? "is-poll"
+      : "is-off"
+    : engineState.paused
+      ? "is-off"
+      : oracleTelemetry.transport === "sse"
+        ? "is-live"
+        : "is-poll";
+  const statusColor = isPartialOrOffline
+    ? "var(--warn)"
+    : engineState?.paused
+      ? "var(--short)"
+      : "var(--long)";
   const transportLabel =
     oracleTelemetry.transport === "sse"
       ? "SSE"
@@ -50,7 +68,7 @@ export function TerminalStatusBar({
         title="Inspect RPC, Engine v3 Telemetry & Oracle feeds"
       >
         <span className={`live-dot ${dotClass}`} />
-        <span style={{ fontWeight: 600, color: engineState?.paused ? "var(--short)" : "var(--long)" }}>
+        <span style={{ fontWeight: 600, color: statusColor }}>
           {statusText}
         </span>
         <span className="text-muted">·</span>

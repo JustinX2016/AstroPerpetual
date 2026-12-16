@@ -147,9 +147,11 @@ export function HomeView({
 
   const isV2Engine = engineState?.total_cow_matched_usd !== undefined;
   const isV3Engine = engineState?.lp_commit_required !== undefined;
+  const isPartialNet = network.status === "partial" || !engineState;
+  const showFaucet = network.faucetEnabled !== false && network.id !== "mainnet";
   const gnowebBase = network.gnowebUrl.trim().replace(/\/+$/, "");
   const stripGnoDomain = (pkg: string) => pkg.replace(/^gno\.land/, "");
-  const safeFaucetUrl = safeHttpUrl(network.faucetUrl);
+  const safeFaucetUrl = showFaucet ? safeHttpUrl(network.faucetUrl) : "";
   const safeEngineGnowebUrl = safeHttpUrl(`${gnowebBase}${stripGnoDomain(network.engineRealm)}`);
   const safeVaultGnowebUrl = safeHttpUrl(`${gnowebBase}${stripGnoDomain(network.vaultRealm)}`);
 
@@ -382,8 +384,15 @@ export function HomeView({
                   className="home-eyebrow"
                   onClick={() => onNavigate("status")}
                 >
-                  <span className="live-dot is-live" />
-                  <span>{isV2Engine ? mh.heroLiveOn : mh.heroOffline} {network.chainId}</span>
+                  <span className={`live-dot ${isPartialNet ? "is-poll" : "is-live"}`} />
+                  <span>
+                    {network.status === "partial" && !engineState
+                      ? "GPAS Pending ·"
+                      : isV2Engine
+                        ? mh.heroLiveOn
+                        : mh.heroOffline}{" "}
+                    {network.chainId}
+                  </span>
                   {engineState?.block_height ? (
                     <>
                       <span className="text-muted">·</span>
@@ -447,15 +456,17 @@ export function HomeView({
                   <BookOpen size={13} />
                   <span>{mh.ctaGuide}</span>
                 </button>
-                <button
-                  type="button"
-                  className="btn-ghost home-cta-ghost"
-                  disabled={busy}
-                  onClick={onClaimFaucet}
-                >
-                  <Coins size={13} />
-                  <span>{mh.ctaFaucet}</span>
-                </button>
+                {showFaucet && (
+                  <button
+                    type="button"
+                    className="btn-ghost home-cta-ghost"
+                    disabled={busy}
+                    onClick={onClaimFaucet}
+                  >
+                    <Coins size={13} />
+                    <span>{mh.ctaFaucet}</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1438,9 +1449,15 @@ export function HomeView({
                 <Terminal size={14} color="var(--brand-tint)" />
                 <strong>{mh.realmsTitle} ({network.chainId})</strong>
               </div>
-              <span className="badge-soft badge-long">
-                {isV3Engine ? "ENGINE V3 LIVE" : isV2Engine ? "ENGINE V2 LIVE" : "ACTIVE"}
-              </span>
+              {isPartialNet ? (
+                <span className="badge-soft badge-warn">
+                  {network.status === "partial" ? "GPAS PENDING / PARTIAL" : "OFFLINE"}
+                </span>
+              ) : (
+                <span className="badge-soft badge-long">
+                  {isV3Engine ? "ENGINE V3 LIVE" : isV2Engine ? "ENGINE V2 LIVE" : "ACTIVE"}
+                </span>
+              )}
             </div>
 
             <div className="card-panel-body">
@@ -1693,9 +1710,11 @@ export function HomeView({
               <span>{mh.ctaSetup}</span>
             </RippleButton>
             {account ? (
-              <button className="btn-ghost home-cta-ghost" disabled={busy} onClick={onClaimFaucet}>
-                <span>{mh.ctaFaucet}</span>
-              </button>
+              showFaucet ? (
+                <button className="btn-ghost home-cta-ghost" disabled={busy} onClick={onClaimFaucet}>
+                  <span>{mh.ctaFaucet}</span>
+                </button>
+              ) : null
             ) : (
               <button className="btn-ghost home-cta-ghost" disabled={busy} onClick={onConnect}>
                 <span>{mh.ctaConnect}</span>
@@ -1745,7 +1764,9 @@ export function HomeView({
             <div className="hv2-footer-col">
               <h4>{mh.footerColDevs}</h4>
               <button type="button" onClick={() => onNavigate("status")}>{m.nav.moreItems.status.label}</button>
-              <button type="button" onClick={onOpenOnboarding}>{mh.footerFaucetGuide}</button>
+              {showFaucet && (
+                <button type="button" onClick={onOpenOnboarding}>{mh.footerFaucetGuide}</button>
+              )}
               {safeEngineGnowebUrl && (
                 <a href={safeEngineGnowebUrl} target="_blank" rel="noopener noreferrer">
                   Engine v3 gnoweb ↗
@@ -1758,7 +1779,7 @@ export function HomeView({
               )}
               {safeFaucetUrl && (
                 <a href={safeFaucetUrl} target="_blank" rel="noopener noreferrer">
-                  Onyx GNOT Faucet ↗
+                  GNOT Faucet ({network.chainId}) ↗
                 </a>
               )}
             </div>

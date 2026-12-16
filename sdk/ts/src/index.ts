@@ -1,12 +1,16 @@
-export { AstroPerpClient, ONYX_PERP_PRESET, unwrapGnoStringResult } from "./client.js";
+export { AstroPerpClient, MAINNET_PERP_PRESET, ONYX_PERP_PRESET, unwrapGnoStringResult } from "./client.js";
 export {
   ceilDivBigInt,
+  computePnLShareCloseFee,
+  computeRatioPrice,
   estimateExecutionPrice,
   estimateLiquidationPrice,
   estimatePositionEquity,
+  evaluatePosition,
   floorDivBigInt,
   formatFixedBigInt,
   parseFixedBigInt,
+  priceFromSkewRange,
   validateSendCoins,
 } from "./math.js";
 export type {
@@ -15,11 +19,16 @@ export type {
   BoltTickFrame,
   CollateralDenom,
   EngineState,
+  FeeMode,
+  LPRequestInfo,
+  LPTranche,
   MarketInfo,
+  OrderRequest,
   OrderType,
   PendingOrderInfo,
   PositionInfo,
   Side,
+  SignedRFQQuote,
   SolvencySnapshot,
   TradeRecordInfo,
   VaultState,

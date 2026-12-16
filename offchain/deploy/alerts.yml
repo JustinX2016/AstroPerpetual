@@ -1,6 +1,20 @@
 groups:
   - name: astroperp-alerts
     rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "AstroPerp target {{ $labels.job }} is unreachable"
+      - alert: KeeperDryRunActive
+        expr: astroperp_keeper_dry_run == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AstroPerp keeper is running in dry-run mode (not broadcasting orders/liquidations)"
       - alert: KeeperStale
         expr: (time() - astroperp_keeper_last_ok_timestamp) > 60
         for: 1m
@@ -22,6 +36,13 @@ groups:
           severity: warning
         annotations:
           summary: "AstroPerp pending order has waited >60s for settlement or cancellation"
+      - alert: KeeperPendingLPBacklog
+        expr: astroperp_keeper_oldest_pending_lp_age_seconds > 120
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AstroPerp pending LP queue request has waited >120s for settlement or cancellation"
       - alert: IndexerStale
         expr: (time() - astroperp_indexer_last_ok_timestamp) > 60
         for: 1m
@@ -29,3 +50,17 @@ groups:
           severity: critical
         annotations:
           summary: "AstroPerp indexer has not synced cleanly for >60s"
+      - alert: PoRBackingRatioLow
+        expr: astroperp_solvency_backing_ratio > 0 and astroperp_solvency_backing_ratio < 1.0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "AstroPerp Proof-of-Solvency backing ratio dropped below 1.0"
+      - alert: VaultInvariantBroken
+        expr: astroperp_solvency_invariants_ok == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "AstroPerp on-chain CheckInvariants() failed"

@@ -868,3 +868,108 @@ func TestKeeperPaginatesLPRequestsAndCancelsExpiredCondOrder(t *testing.T) {
 		t.Fatalf("expected pendingLP=105 cancs=1 lpCancs=1, got pendingLP=%d cancs=%d lpCancs=%d", svc.pendingLPCount.Load(), svc.cancs.Load(), svc.lpCancs.Load())
 	}
 }
+
+type stepRatioOracle struct {
+	steps map[string][]oracle.Tick
+}
+
+func (o *stepRatioOracle) FetchTickAfter(ctx context.Context, feedID string, afterTs, maxTs int64) (oracle.Tick, error) {
+	return o.FetchTickStep(ctx, feedID, afterTs, maxTs)
+}
+
+func (o *stepRatioOracle) FetchTickStep(_ context.Context, feedID string, afterTs, maxTs int64) (oracle.Tick, error) {
+	for _, tk := range o.steps[feedID] {
+		ts := tk.EffectiveTimestamp()
+		if ts > afterTs && (maxTs == 0 || ts <= maxTs) {
+			return tk, nil
+		}
+	}
+	return oracle.Tick{}, errors.New("no matching tick")
+}
+
+func (o *stepRatioOracle) FetchLatest(_ context.Context, feedID string) (oracle.Tick, error) {
+	list := o.steps[feedID]
+	if len(list) == 0 {
+		return oracle.Tick{}, errors.New("empty")
+	}
+	return list[len(list)-1], nil
+}
+
+func TestKeeperV31ZeroExecBackoffRatioStepAndProfitability(t *testing.T) {
+	if exec, skip, ok := parseGnoTwoIntReturn("(2 int)\n(1 int)"); !ok || exec != 2 || skip != 1 {
+		t.Fatalf("unexpected multiline tuple parse: ok=%v exec=%d skip=%d", ok, exec, skip)
+	}
+
+	// 1) Executed==0 backs off without clearing failure + expired CancelOrder allowed on paused market + AcceptablePrice filter on cond order
+	rpc := &mockRPC{
+		state: ChainState{BlockHeight: 110, BlockTime: 1700000200},
+		markets: []Market{
+			{MarketID: "BTC-USD", FeedID: "BTC/USD", MaintMarginBps: 150, TakerFeeBps: 6, MinDelayBlocks: 1, MaxTickOffset: 25, MaxSettleWin: 180, LastAccrualTime: 1700000100},
+			{MarketID: "PAUSED-USD", FeedID: "ETH/USD", Paused: true, MaxSettleWin: 60},
+		},
+		orders: []Order{
+			{OrderID: 1, MarketID: "BTC-USD", Side: "LONG", OrderType: "MARKET", CollateralDenom: "ausdc", CommitHeight: 108, CommitTime: 1700000180},
+			{OrderID: 2, MarketID: "BTC-USD", Side: "LONG", OrderType: "LIMIT", TriggerPrice: 51_000_00000000, AcceptablePrice: 49_000_00000000, CollateralDenom: "ausdc", CommitHeight: 100, CommitTime: 1700000100},
+			{OrderID: 3, MarketID: "PAUSED-USD", Side: "LONG", OrderType: "MARKET", CommitHeight: 10, CommitTime: 1700000000}, // expired on paused market
+		},
+	}
+	ora := &mockOracle{ticks: map[string]oracle.Tick{
+		"BTC/USD": {FeedID: "BTC/USD", MarkPrice: 50_000_00000000, Timestamp: 1700000185, QuorumMet: true, PackedObservations: "obs-btc"},
+	}}
+	tx := &failingMarketBroadcaster{retOut: "(0 int)\n(1 int)"}
+	svc := NewService(Config{
+		EngineRealm:       "r/engine",
+		VaultRealm:        "r/vault",
+		MarketFailBackoff: time.Minute,
+	}, rpc, ora, tx)
+	if err := svc.StepOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.inBackoff("order:1", time.Now()) {
+		t.Fatal("expected order:1 in backoff when ExecuteOrderBatch returned executed=0")
+	}
+	if svc.cancs.Load() != 1 || svc.execs.Load() != 0 {
+		t.Fatalf("expected 1 paused expired cancel and 0 execs (LIMIT filtered by AcceptablePrice), got cancs=%d execs=%d", svc.cancs.Load(), svc.execs.Load())
+	}
+
+	// 2) StepOracleClient aligns skewed ratio legs within [CommitTime+1..CommitTime+MaxTickOffset]
+	ratioOra := &stepRatioOracle{
+		steps: map[string][]oracle.Tick{
+			"ETH/USD": {
+				{FeedID: "ETH/USD", MarkPrice: 3000_00000000, Timestamp: 1700000181, QuorumMet: true, PackedObservations: "eth-1"},
+				{FeedID: "ETH/USD", MarkPrice: 3001_00000000, Timestamp: 1700000189, QuorumMet: true, PackedObservations: "eth-2"},
+			},
+			"BTC/USD": {
+				{FeedID: "BTC/USD", MarkPrice: 50000_00000000, Timestamp: 1700000190, QuorumMet: true, PackedObservations: "btc-1"},
+			},
+		},
+	}
+	ethBtc := Market{MarketID: "ETH-BTC", FeedID: "ETH/USD", QuoteFeedID: "BTC/USD", IsRatio: true, MaxLegSkewSec: 3}
+	bTk, qTk, err := (&Service{ora: ratioOra}).fetchAlignedRatioTicks(context.Background(), ethBtc, 1700000180, 1700000195)
+	if err != nil || bTk.EffectiveTimestamp() != 1700000189 || qTk.EffectiveTimestamp() != 1700000190 {
+		t.Fatalf("expected stepped ratio alignment (189, 190), got (%d, %d) err=%v", bTk.EffectiveTimestamp(), qTk.EffectiveTimestamp(), err)
+	}
+
+	// 3) Unaccrued borrow projection & EstimateLiquidationBonusUSD dust gate
+	pos := Position{
+		Trader: "g1a", MarketID: "BTC-USD", Side: "LONG", CollateralDenom: "ausdc", CollateralAmt: 160_000000, // $160
+		SizeUSD: 10000_00000000, SizeBase: 20_000_000, EntryPrice: 50000_00000000,
+	}
+	mktProj := Market{
+		MarketID: "BTC-USD", MaintMarginBps: 150, TakerFeeBps: 6, LongSizeUSD: 50000_00000000,
+		BorrowRateBpsPerHr: 50, LastAccrualTime: 1700000000,
+	}
+	// At mark=$50k with 0 accrued time -> equity ~$154 > $150 MMR (not liquidatable); after 7200s unaccrued borrow -> equity drops below MMR!
+	if IsLikelyLiquidatableAt(pos, mktProj, 50000_00000000, 0, 8500, 1700000000, 100000_00000000) {
+		t.Fatal("expected position safe at LastAccrualTime")
+	}
+	if !IsLikelyLiquidatableAt(pos, mktProj, 50000_00000000, 0, 8500, 1700007200, 100000_00000000) {
+		t.Fatal("expected position liquidatable after projecting 2h unaccrued borrow")
+	}
+	if bonus := EstimateLiquidationBonusUSD(Position{
+		Trader: "g1dust", MarketID: "BTC-USD", Side: "LONG", CollateralDenom: "ausdc", CollateralAmt: 5_000000,
+		SizeUSD: 5_00000000, SizeBase: 10_000, EntryPrice: 50000_00000000,
+	}, Market{SoftLiqCloseBps: 2500, SoftLiqBonusBps: 500}, 50000_00000000, 0, 8500); bonus >= 1_00000000 {
+		t.Fatalf("expected dust bonus < $1, got %d", bonus)
+	}
+}

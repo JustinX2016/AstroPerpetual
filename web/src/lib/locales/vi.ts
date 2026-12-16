@@ -27,7 +27,9 @@ export const vi: Messages = {
       solvency: { label: "Bằng chứng thanh khoản", desc: "Bảng cân đối ASTRO_POR_V1 & bộ ký Ed25519" },
     },
     netLabels: {
+      mainnet: "Mainnet",
       onyx: "Onyx v3",
+      onyxV2: "Onyx v2",
       onyxV1: "Onyx v1",
       local: "Local Dev",
     },
@@ -556,7 +558,7 @@ export const vi: Messages = {
       "Mở vị thế đòn bẩy với $0 phí giao dịch ban đầu. Giao thức thu 15% lợi nhuận dương khi chốt (tối thiểu bằng phí Flat 2 chiều) — đóng lỗ sau 300s tính $0.",
     bentoRatioTitle: "Perpetuals Ratio / Cặp chéo",
     bentoRatioDesc:
-      "Tổng hợp tỷ giá tương quan (ETH-BTC, GNOT-ATOM, BTC-GNOT) ngay trên chuỗi từ 2 chân Ed25519 kèm kiểm tra độ lệch thời gian 30s.",
+      "Tổng hợp tỷ giá tương quan (ETH-BTC, GNOT-ATOM, BTC-GNOT) ngay trên chuỗi từ 2 chân Ed25519 kèm kiểm tra độ lệch thời gian 3s.",
     bentoSkewTitle: "Phí Âm Ngược Skew",
     bentoSkewDesc:
       "Lệnh cân bằng lại OI ròng được miễn 0% phí taker, nhận ngay +2 bps thưởng maker bằng aUSDC và được hoàn tới 20% nếu chốt lỗ.",

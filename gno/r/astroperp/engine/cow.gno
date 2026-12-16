@@ -60,7 +60,7 @@ func maxU64(a, b uint64) uint64 {
 }
 
 func isCowFeeDiscountEligible(ord *types.Order) bool {
-	return ord.ReduceOnly || types.EffectiveFeeMode(ord.FeeMode) != types.FeeModePnLShare
+	return types.EffectiveFeeMode(ord.FeeMode) != types.FeeModePnLShare
 }
 
 func rejectOrCondSkip(ord *types.Order, reason string) string {

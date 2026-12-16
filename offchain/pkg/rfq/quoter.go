@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -37,6 +38,7 @@ const (
 	defaultCacheTTL       = 15 * time.Second
 	maxAllowedSpreadBps   = uint64(250)
 	maxAllowedOracleDevBp = uint64(500)
+	maxRateBuckets        = 8192
 	gnoAddrPattern        = `^g1[0-9a-z]{38}$`
 )
 
@@ -71,12 +73,16 @@ type EngineSnapshot struct {
 type Config struct {
 	ChainID            string
 	EngineRealm        string
+	AusdcRealm         string
 	MakerAddress       string
 	PrivateKeyHex      string
 	SpreadBps          uint64
 	QuoteTTL           time.Duration
 	MaxSizeUSD         uint64
+	MaxOpenNotionalUSD uint64
 	MakerCollateralBps uint64
+	APIKey             string
+	TrustedProxies     string
 	CORSOrigin         string
 	NowFunc            func() time.Time
 }
@@ -86,15 +92,21 @@ type rateBucket struct {
 	last   time.Time
 }
 
+type openQuoteEntry struct {
+	expiry  int64
+	sizeUSD uint64
+}
+
 type Service struct {
-	cfg       Config
-	rpc       GnoReader
-	ora       *oracle.Client
-	privKey   ed25519.PrivateKey
-	pubKeyHex string
-	signed    bool
-	nonce     atomic.Uint64
-	nowFn     func() time.Time
+	cfg         Config
+	rpc         GnoReader
+	ora         *oracle.Client
+	privKey     ed25519.PrivateKey
+	pubKeyHex   string
+	signed      bool
+	nonce       atomic.Uint64
+	nowFn       func() time.Time
+	trustedNets []*net.IPNet
 
 	cacheFetchMu sync.Mutex
 	cacheMu      sync.Mutex
@@ -103,9 +115,24 @@ type Service struct {
 	cachedMkts   map[string]MarketMeta
 	hasCache     bool
 
+	makerVerifyMu       sync.RWMutex
+	makerPubKeyVerified bool
+	makerVerifyChecked  time.Time
+	makerAusdcBalance   uint64
+	makerAusdcAllowance uint64
+	makerVerifyErr      string
+
+	openQuotesMu sync.Mutex
+	openQuotes   []openQuoteEntry
+
 	inFlight    chan struct{}
 	rateMu      sync.Mutex
 	rateBuckets map[string]*rateBucket
+
+	quotesIssued atomic.Uint64
+	quoteErrors  atomic.Uint64
+	rateLimited  atomic.Uint64
+	authRejected atomic.Uint64
 }
 
 type QuoteRequest struct {
@@ -194,6 +221,9 @@ func LoadKeyHexFile(path string) (string, error) {
 	info, err := os.Stat(clean)
 	if err != nil {
 		return "", fmt.Errorf("rfq: stat key file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("rfq: key file %s is not a regular file", clean)
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 		return "", fmt.Errorf("rfq: key file %s must have 0600/0400 permissions", clean)
@@ -284,12 +314,103 @@ func NewService(cfg Config, rpc GnoReader, ora *oracle.Client) (*Service, error)
 		pubKeyHex:   pubHex,
 		signed:      signed,
 		nowFn:       nowFn,
+		trustedNets: parseTrustedProxies(cfg.TrustedProxies),
 		cachedMkts:  make(map[string]MarketMeta),
 		inFlight:    make(chan struct{}, 32),
 		rateBuckets: make(map[string]*rateBucket),
 	}
 	s.nonce.Store(uint64(nowFn().UnixMicro()))
 	return s, nil
+}
+
+func parseTrustedProxies(csv string) []*net.IPNet {
+	var out []*net.IPNet
+	for _, raw := range strings.Split(csv, ",") {
+		entry := strings.TrimSpace(raw)
+		if entry == "" {
+			continue
+		}
+		if strings.Contains(entry, "/") {
+			if _, ipNet, err := net.ParseCIDR(entry); err == nil {
+				out = append(out, ipNet)
+			}
+			continue
+		}
+		if ip := net.ParseIP(entry); ip != nil {
+			bits := 128
+			if ip4 := ip.To4(); ip4 != nil {
+				ip = ip4
+				bits = 32
+			}
+			out = append(out, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+		}
+	}
+	return out
+}
+
+func unwrapQEvalStringLiteral(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(trimmed, "(") && strings.HasSuffix(trimmed, " string)") {
+		inner := strings.TrimSpace(trimmed[1 : len(trimmed)-len(" string)")])
+		if unq, err := strconv.Unquote(inner); err == nil {
+			return unq
+		}
+	}
+	if strings.HasPrefix(trimmed, `"`) && strings.HasSuffix(trimmed, `"`) {
+		if unq, err := strconv.Unquote(trimmed); err == nil {
+			return unq
+		}
+	}
+	return trimmed
+}
+
+// VerifyMakerStatus verifies on-chain RFQMakerPubKeyHex registration and optional ausdc balance/allowance.
+func (s *Service) VerifyMakerStatus(ctx context.Context) {
+	if !s.signed || s.rpc == nil {
+		return
+	}
+	var errs []string
+	pubVerified := false
+	rawPub, err := s.rpc.QEval(ctx, fmt.Sprintf("%s.RFQMakerPubKeyHex(%q)", s.cfg.EngineRealm, s.cfg.MakerAddress))
+	if err != nil {
+		errs = append(errs, fmt.Sprintf("RFQMakerPubKeyHex query failed: %v", err))
+		log.Printf("rfq: warning: %s", errs[len(errs)-1])
+	} else {
+		onChainPub := strings.ToLower(strings.TrimSpace(unwrapQEvalStringLiteral(rawPub)))
+		if onChainPub == "" {
+			errs = append(errs, "maker pubkey not registered on-chain")
+			log.Printf("rfq: warning: maker %s has empty on-chain RFQMakerPubKeyHex", s.cfg.MakerAddress)
+		} else if !strings.EqualFold(onChainPub, s.pubKeyHex) {
+			errs = append(errs, "maker pubkey mismatch vs on-chain RFQMakerPubKeyHex")
+			log.Printf("rfq: warning: local pubkey %s does not match on-chain %s", s.pubKeyHex, onChainPub)
+		} else {
+			pubVerified = true
+		}
+	}
+
+	var bal, allow uint64
+	if strings.TrimSpace(s.cfg.AusdcRealm) != "" {
+		if rawBal, bErr := s.rpc.QEval(ctx, fmt.Sprintf("%s.BalanceOf(%q)", s.cfg.AusdcRealm, s.cfg.MakerAddress)); bErr == nil {
+			bal = parseUintFromQEval(rawBal)
+			if bal == 0 {
+				errs = append(errs, "maker ausdc balance is 0")
+				log.Printf("rfq: warning: maker %s has 0 ausdc balance", s.cfg.MakerAddress)
+			}
+		} else {
+			errs = append(errs, fmt.Sprintf("ausdc BalanceOf failed: %v", bErr))
+		}
+		if rawAllow, aErr := s.rpc.QEval(ctx, fmt.Sprintf("%s.Allowance(%q,%q)", s.cfg.AusdcRealm, s.cfg.MakerAddress, s.cfg.EngineRealm)); aErr == nil {
+			allow = parseUintFromQEval(rawAllow)
+		}
+	}
+
+	s.makerVerifyMu.Lock()
+	s.makerPubKeyVerified = pubVerified
+	s.makerAusdcBalance = bal
+	s.makerAusdcAllowance = allow
+	s.makerVerifyChecked = s.nowFn()
+	s.makerVerifyErr = strings.Join(errs, "; ")
+	s.makerVerifyMu.Unlock()
 }
 
 func (s *Service) InitMinNonce(ctx context.Context) {
@@ -457,6 +578,9 @@ func (s *Service) BuildQuote(ctx context.Context, req QuoteRequest) (QuoteRespon
 	if boundTaker != "" && !gnoAddrRE.MatchString(boundTaker) {
 		return QuoteResponse{}, http.StatusBadRequest, errors.New("bound_taker must be empty or valid g1... address")
 	}
+	if s.signed && boundTaker == "" {
+		return QuoteResponse{}, http.StatusBadRequest, errors.New("bound_taker is required in signed mode")
+	}
 
 	eng, mkts, err := s.loadChainMeta(ctx)
 	if err != nil {
@@ -492,11 +616,7 @@ func (s *Service) BuildQuote(ctx context.Context, req QuoteRequest) (QuoteRespon
 	if strings.TrimSpace(eng.ChainID) != "" {
 		chainID = eng.ChainID
 	}
-	maxSize := s.cfg.MaxSizeUSD
-	if req.FillSizeUSD > maxSize {
-		maxSize = req.FillSizeUSD
-	}
-	nonce := s.nonce.Add(1)
+	maxSize := req.FillSizeUSD
 	now := s.nowFn().Unix()
 	ttl := int64(s.cfg.QuoteTTL.Seconds())
 	if ttl <= 0 {
@@ -505,6 +625,27 @@ func (s *Service) BuildQuote(ctx context.Context, req QuoteRequest) (QuoteRespon
 	expiry := now + ttl
 	maker := s.cfg.MakerAddress
 	makerReduceOnly := false
+	nonce := s.nonce.Add(1)
+
+	if s.signed && s.cfg.MaxOpenNotionalUSD > 0 {
+		s.openQuotesMu.Lock()
+		active := s.openQuotes[:0]
+		var openSum uint64
+		for _, q := range s.openQuotes {
+			if q.expiry > now {
+				active = append(active, q)
+				openSum += q.sizeUSD
+			}
+		}
+		s.openQuotes = active
+		if req.FillSizeUSD > s.cfg.MaxOpenNotionalUSD || openSum > s.cfg.MaxOpenNotionalUSD-req.FillSizeUSD {
+			s.openQuotesMu.Unlock()
+			return QuoteResponse{}, http.StatusTooManyRequests, errors.New("aggregate open signed quote notional limit exceeded")
+		}
+		s.openQuotes = append(s.openQuotes, openQuoteEntry{expiry: expiry, sizeUSD: maxSize})
+		s.openQuotesMu.Unlock()
+	}
+
 	digest := QuoteDigest(
 		chainID,
 		s.cfg.EngineRealm,
@@ -526,6 +667,7 @@ func (s *Service) BuildQuote(ctx context.Context, req QuoteRequest) (QuoteRespon
 		sig := ed25519.Sign(s.privKey, digest)
 		sigHex = hex.EncodeToString(sig)
 	}
+	s.quotesIssued.Add(1)
 
 	devBps := eng.RFQMaxOracleDevBp
 	if devBps == 0 {
@@ -576,7 +718,7 @@ func (s *Service) withCORS(next http.Handler) http.Handler {
 			}
 		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -585,12 +727,35 @@ func (s *Service) withCORS(next http.Handler) http.Handler {
 	})
 }
 
-func clientIP(r *http.Request) string {
+func (s *Service) isTrustedProxy(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	for _, n := range s.trustedNets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
 	if err != nil {
 		host = strings.TrimSpace(r.RemoteAddr)
 	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+	ip := net.ParseIP(host)
+	if s.isTrustedProxy(ip) {
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			for _, part := range strings.Split(xff, ",") {
+				if parsed := net.ParseIP(strings.TrimSpace(part)); parsed != nil {
+					return parsed.String()
+				}
+			}
+		}
 		if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
 			if parsed := net.ParseIP(realIP); parsed != nil {
 				return parsed.String()
@@ -614,10 +779,27 @@ func (s *Service) allowRate(ip string) bool {
 	if s.rateBuckets == nil {
 		s.rateBuckets = make(map[string]*rateBucket)
 	}
-	if len(s.rateBuckets) > 4096 {
+	if len(s.rateBuckets) >= maxRateBuckets {
 		for k, b := range s.rateBuckets {
 			if now.Sub(b.last) > 5*time.Minute {
 				delete(s.rateBuckets, k)
+			}
+		}
+		for len(s.rateBuckets) >= maxRateBuckets {
+			var oldestKey string
+			var oldestTime time.Time
+			first := true
+			for k, b := range s.rateBuckets {
+				if first || b.last.Before(oldestTime) {
+					oldestKey = k
+					oldestTime = b.last
+					first = false
+				}
+			}
+			if !first {
+				delete(s.rateBuckets, oldestKey)
+			} else {
+				break
 			}
 		}
 	}
@@ -643,7 +825,8 @@ func (s *Service) allowRate(ip string) bool {
 
 func (s *Service) guardRoute(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.allowRate(clientIP(r)) {
+		if !s.allowRate(s.clientIP(r)) {
+			s.rateLimited.Add(1)
 			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
 			return
 		}
@@ -655,6 +838,20 @@ func (s *Service) guardRoute(next http.HandlerFunc) http.HandlerFunc {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "server busy"})
 		}
 	}
+}
+
+func (s *Service) checkBearerAuth(r *http.Request) bool {
+	expected := strings.TrimSpace(s.cfg.APIKey)
+	if expected == "" {
+		return true
+	}
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	const prefix = "Bearer "
+	if !strings.HasPrefix(auth, prefix) {
+		return false
+	}
+	token := strings.TrimSpace(auth[len(prefix):])
+	return subtle.ConstantTimeCompare([]byte(token), []byte(expected)) == 1
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -683,30 +880,73 @@ func (s *Service) Handler() http.Handler {
 		})
 	})
 
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		signedVal := 0
+		if s.signed {
+			signedVal = 1
+		}
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		_, _ = fmt.Fprintf(w,
+			"astroperp_rfq_signed %d\n"+
+				"astroperp_rfq_quotes_issued_total %d\n"+
+				"astroperp_rfq_quote_errors_total %d\n"+
+				"astroperp_rfq_rate_limited_total %d\n"+
+				"astroperp_rfq_auth_rejected_total %d\n",
+			signedVal, s.quotesIssued.Load(), s.quoteErrors.Load(), s.rateLimited.Load(), s.authRejected.Load(),
+		)
+	})
+
 	mux.HandleFunc("/v1/info", s.guardRoute(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
+		}
+		if s.signed {
+			s.makerVerifyMu.RLock()
+			stale := s.makerVerifyChecked.IsZero() || s.nowFn().Sub(s.makerVerifyChecked) >= 60*time.Second
+			s.makerVerifyMu.RUnlock()
+			if stale {
+				s.VerifyMakerStatus(r.Context())
+			}
 		}
 		eng, _, err := s.loadChainMeta(r.Context())
 		mode := "indicative"
 		if s.signed {
 			mode = "signed"
 		}
+		s.makerVerifyMu.RLock()
+		pubVerified := s.makerPubKeyVerified
+		ausdcBal := s.makerAusdcBalance
+		ausdcAllow := s.makerAusdcAllowance
+		verifyErr := s.makerVerifyErr
+		s.makerVerifyMu.RUnlock()
+
 		resp := map[string]any{
-			"mode":               mode,
-			"signed":             s.signed,
-			"chain_id":           s.cfg.ChainID,
-			"engine_realm":       s.cfg.EngineRealm,
-			"maker":              s.cfg.MakerAddress,
-			"pubkey_hex":         s.pubKeyHex,
-			"spread_bps":         s.cfg.SpreadBps,
-			"quote_ttl_sec":      int64(s.cfg.QuoteTTL.Seconds()),
-			"max_size_usd":       s.cfg.MaxSizeUSD,
-			"rfq_enabled":        eng.RFQEnabled,
-			"taker_fee_bps":      eng.RFQTakerFeeBps,
-			"maker_fee_bps":      eng.RFQMakerFeeBps,
-			"max_oracle_dev_bps": eng.RFQMaxOracleDevBp,
+			"mode":                  mode,
+			"signed":                s.signed,
+			"chain_id":              s.cfg.ChainID,
+			"engine_realm":          s.cfg.EngineRealm,
+			"maker":                 s.cfg.MakerAddress,
+			"pubkey_hex":            s.pubKeyHex,
+			"pubkey_registered":     pubVerified,
+			"maker_ausdc_balance":   ausdcBal,
+			"maker_ausdc_allowance": ausdcAllow,
+			"spread_bps":            s.cfg.SpreadBps,
+			"quote_ttl_sec":         int64(s.cfg.QuoteTTL.Seconds()),
+			"max_size_usd":          s.cfg.MaxSizeUSD,
+			"max_open_notional_usd": s.cfg.MaxOpenNotionalUSD,
+			"auth_required":         strings.TrimSpace(s.cfg.APIKey) != "",
+			"rfq_enabled":           eng.RFQEnabled,
+			"taker_fee_bps":         eng.RFQTakerFeeBps,
+			"maker_fee_bps":         eng.RFQMakerFeeBps,
+			"max_oracle_dev_bps":    eng.RFQMaxOracleDevBp,
+		}
+		if verifyErr != "" {
+			resp["maker_warning"] = verifyErr
 		}
 		if err != nil {
 			log.Printf("rfq: /v1/info loadChainMeta error: %v", err)
@@ -720,22 +960,31 @@ func (s *Service) Handler() http.Handler {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
 			return
 		}
+		if !s.checkBearerAuth(r) {
+			s.authRejected.Add(1)
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxQuoteBodyBytes+1))
 		if err != nil {
+			s.quoteErrors.Add(1)
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read request body"})
 			return
 		}
 		if len(body) > maxQuoteBodyBytes {
+			s.quoteErrors.Add(1)
 			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
 			return
 		}
 		var req QuoteRequest
 		if err := json.Unmarshal(body, &req); err != nil {
+			s.quoteErrors.Add(1)
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON request"})
 			return
 		}
 		resp, status, err := s.BuildQuote(r.Context(), req)
 		if err != nil {
+			s.quoteErrors.Add(1)
 			if status >= http.StatusInternalServerError {
 				log.Printf("rfq: /v1/quote internal error (%d): %v", status, err)
 				writeJSON(w, status, map[string]string{"error": "market data or RPC temporarily unavailable"})

@@ -17,7 +17,6 @@ import (
 	"gno.land/p/astroperp/math"
 	"gno.land/p/astroperp/types"
 	"gno.land/p/nt/avl/v0"
-	"gno.land/r/astroperp/ausdc"
 	"gno.land/r/astroperp/oracle_adapter"
 )
 
@@ -51,8 +50,12 @@ var (
 	ErrInsufficientPend    = errors.New("lp_vault: insufficient pending bucket")
 	ErrInvariantBroken     = errors.New("lp_vault: balance invariant violated")
 	ErrInvalidTranche      = errors.New("lp_vault: invalid tranche")
-	ErrJuniorRatioBreached = errors.New("lp_vault: junior cushion ratio below minimum")
-	ErrUnpaidClaimsPending = errors.New("lp_vault: unpaid trader profit claims pending")
+	ErrJuniorRatioBreached    = errors.New("lp_vault: junior cushion ratio below minimum")
+	ErrUnpaidClaimsPending    = errors.New("lp_vault: unpaid trader profit claims pending")
+	ErrTimelockRequired       = errors.New("lp_vault: timelock proposal required")
+	ErrTimelockNotReady       = errors.New("lp_vault: timelock delay not elapsed")
+	ErrTimelockNotFound       = errors.New("lp_vault: timelock proposal not found")
+	ErrInitialDepositTooSmall = errors.New("lp_vault: initial deposit below minimum")
 )
 
 var (
@@ -256,13 +259,18 @@ func SetGuardian(cur realm, addr address) {
 	chain.Emit("GuardianUpdated", "from", prev.String(), "to", addr.String())
 }
 
-func SetEngine(cur realm, enginePkgAddr address) {
-	assertAdmin(cur)
+func applyEngine(enginePkgAddr address) {
 	if !enginePkgAddr.IsValid() {
 		panic(ErrInvalidAddress)
 	}
 	engineAddr = enginePkgAddr
 	chain.Emit("EngineSet", "engine", enginePkgAddr.String())
+}
+
+func SetEngine(cur realm, enginePkgAddr address) {
+	assertAdmin(cur)
+	assertNoTimelockRequired()
+	applyEngine(enginePkgAddr)
 }
 
 func EmergencyPause(cur realm) {
@@ -283,6 +291,41 @@ func SetCloseOnly(cur realm, c bool) {
 	chain.Emit("CloseOnlySet", "close_only", strconv.FormatBool(c))
 }
 
+func validateRiskParams(
+	maxUtilBps uint64,
+	cooldownSec int64,
+	lpFee uint64,
+	ugnotFactor uint64,
+	rebalanceDiscount uint64,
+	insShare uint64,
+	protShare uint64,
+) {
+	if maxUtilBps == 0 || maxUtilBps > fp.BpsScale || cooldownSec < 0 || cooldownSec > MaxWithdrawCooldownSec ||
+		lpFee > 1000 || ugnotFactor > fp.BpsScale || rebalanceDiscount > 1000 ||
+		insShare > fp.BpsScale || protShare > fp.BpsScale || insShare+protShare+lossRebateShareBps > fp.BpsScale {
+		panic(ErrInvalidConfig)
+	}
+}
+
+func applyRiskParams(
+	maxUtilBps uint64,
+	cooldownSec int64,
+	lpFee uint64,
+	ugnotFactor uint64,
+	rebalanceDiscount uint64,
+	insShare uint64,
+	protShare uint64,
+) {
+	maxUtilizationBps = maxUtilBps
+	withdrawCooldownSec = cooldownSec
+	lpFeeBps = lpFee
+	ugnotFactorBps = ugnotFactor
+	rebalanceDiscountBps = rebalanceDiscount
+	insuranceShareBps = insShare
+	protocolFeeShareBps = protShare
+	chain.Emit("VaultRiskUpdated", "max_util_bps", strconv.FormatUint(maxUtilBps, 10))
+}
+
 func SetRiskParams(
 	cur realm,
 	maxUtilBps uint64,
@@ -294,17 +337,9 @@ func SetRiskParams(
 	protShare uint64,
 ) {
 	assertAdmin(cur)
-	if maxUtilBps == 0 || maxUtilBps > fp.BpsScale || cooldownSec < 0 || lpFee > 1000 || ugnotFactor > fp.BpsScale || rebalanceDiscount > 1000 || insShare > fp.BpsScale || protShare > fp.BpsScale || insShare+protShare+lossRebateShareBps > fp.BpsScale {
-		panic(ErrInvalidConfig)
-	}
-	maxUtilizationBps = maxUtilBps
-	withdrawCooldownSec = cooldownSec
-	lpFeeBps = lpFee
-	ugnotFactorBps = ugnotFactor
-	rebalanceDiscountBps = rebalanceDiscount
-	insuranceShareBps = insShare
-	protocolFeeShareBps = protShare
-	chain.Emit("VaultRiskUpdated", "max_util_bps", strconv.FormatUint(maxUtilBps, 10))
+	assertNoTimelockRequired()
+	validateRiskParams(maxUtilBps, cooldownSec, lpFee, ugnotFactor, rebalanceDiscount, insShare, protShare)
+	applyRiskParams(maxUtilBps, cooldownSec, lpFee, ugnotFactor, rebalanceDiscount, insShare, protShare)
 }
 
 func SetLossRebateShare(cur realm, shareBps uint64) {
@@ -360,7 +395,7 @@ func LockPendingAusdc(cur realm, trader address, amount uint64) {
 	if amount == 0 {
 		return
 	}
-	ausdc.TransferFrom(cross(cur), trader, selfAddr, int64(amount))
+	stableTransferFrom(cur, trader, selfAddr, int64(amount))
 	pendingCollateralAusdc += amount
 }
 
@@ -386,7 +421,7 @@ func RefundPending(cur realm, trader address, denom string, amount uint64) {
 			panic(ErrInsufficientPend)
 		}
 		pendingCollateralAusdc -= amount
-		ausdc.Transfer(cross(cur), trader, int64(amount))
+		stableTransfer(cur, trader, int64(amount))
 		return
 	}
 	if denom == types.CollateralUGNOT {
@@ -433,7 +468,7 @@ func AddMarginAusdc(cur realm, trader address, amount uint64) {
 	if amount == 0 {
 		panic(ErrInvalidAmount)
 	}
-	ausdc.TransferFrom(cross(cur), trader, selfAddr, int64(amount))
+	stableTransferFrom(cur, trader, selfAddr, int64(amount))
 	traderMarginAusdc += amount
 }
 
@@ -459,7 +494,7 @@ func ReleaseMargin(cur realm, trader address, denom string, amount uint64) {
 			panic(ErrInsufficientMargin)
 		}
 		traderMarginAusdc -= amount
-		ausdc.Transfer(cross(cur), trader, int64(amount))
+		stableTransfer(cur, trader, int64(amount))
 		return
 	}
 	if denom == types.CollateralUGNOT {
@@ -472,6 +507,27 @@ func ReleaseMargin(cur realm, trader address, denom string, amount uint64) {
 		return
 	}
 	panic(ErrInvalidConfig)
+}
+
+func creditLossRebateAusdc(amount uint64) uint64 {
+	if amount == 0 {
+		return 0
+	}
+	if maxLossRebateAusdc == 0 {
+		lossRebateAusdc += amount
+		return amount
+	}
+	var room uint64
+	if lossRebateAusdc < maxLossRebateAusdc {
+		room = maxLossRebateAusdc - lossRebateAusdc
+	}
+	toRebate := minU64(amount, room)
+	lossRebateAusdc += toRebate
+	overflow := amount - toRebate
+	if overflow > 0 {
+		insuranceAusdc += overflow
+	}
+	return toRebate
 }
 
 func splitAusdcFee(amount uint64) {
@@ -487,7 +543,7 @@ func splitAusdcFee(amount uint64) {
 	lp := amount - ins - prot - reb
 	insuranceAusdc += ins
 	protocolFeesAusdc += prot
-	lossRebateAusdc += reb
+	creditLossRebateAusdc(reb)
 	creditLPFee(lp)
 }
 
@@ -536,6 +592,19 @@ func ChargeFundingAusdc(cur realm, amount uint64) {
 	}
 	traderMarginAusdc -= amount
 	creditLPPnL(amount)
+}
+
+// ChargeFundingUgnot routes positive accrued funding 100% into treasuryUgnot without fee splitting.
+func ChargeFundingUgnot(cur realm, amount uint64) {
+	assertEngine(cur)
+	if amount == 0 {
+		return
+	}
+	if traderMarginUgnot < amount {
+		panic(ErrInsufficientMargin)
+	}
+	traderMarginUgnot -= amount
+	treasuryUgnot += amount
 }
 
 func ChargeFeeUgnot(cur realm, amount uint64) {
@@ -614,20 +683,30 @@ func fundUnpaidClaims(amount uint64) uint64 {
 	return take
 }
 
+func debitBackstopForTraderProfit(rem uint64) uint64 {
+	if rem == 0 {
+		return 0
+	}
+	fromIns := minU64(rem, insuranceAusdc)
+	insuranceAusdc -= fromIns
+	rem -= fromIns
+	fromReb := uint64(0)
+	if rem > 0 {
+		fromReb = minU64(rem, lossRebateAusdc)
+		lossRebateAusdc -= fromReb
+	}
+	return fromIns + fromReb
+}
+
 func payAusdcProfit(cur realm, trader address, amount uint64) uint64 {
 	if amount == 0 {
 		return 0
 	}
 	fromLP := debitLPJuniorFirst(amount)
-	rem := amount - fromLP
-	fromIns := uint64(0)
-	if rem > 0 {
-		fromIns = minU64(rem, insuranceAusdc)
-		insuranceAusdc -= fromIns
-	}
-	paid := fromLP + fromIns
+	fromBackstop := debitBackstopForTraderProfit(amount - fromLP)
+	paid := fromLP + fromBackstop
 	if paid > 0 {
-		ausdc.Transfer(cross(cur), trader, int64(paid))
+		stableTransfer(cur, trader, int64(paid))
 	}
 	if paid < amount {
 		recordUnpaidClaim(trader, amount-paid)
@@ -647,14 +726,10 @@ func payAusdcProfitUgnot(cur realm, trader address, amount uint64) uint64 {
 		fromLP = debitLPJuniorFirst(rem)
 		rem -= fromLP
 	}
-	fromIns := uint64(0)
-	if rem > 0 {
-		fromIns = minU64(rem, insuranceAusdc)
-		insuranceAusdc -= fromIns
-	}
-	paid := fromRes + fromLP + fromIns
+	fromBackstop := debitBackstopForTraderProfit(rem)
+	paid := fromRes + fromLP + fromBackstop
 	if paid > 0 {
-		ausdc.Transfer(cross(cur), trader, int64(paid))
+		stableTransfer(cur, trader, int64(paid))
 	}
 	if paid < amount {
 		recordUnpaidClaim(trader, amount-paid)
@@ -692,6 +767,7 @@ func SettlePnLAusdcWithFee(
 	if paused {
 		panic(ErrPaused)
 	}
+	syncRebalanceVesting()
 	if traderMarginAusdc < marginToRelease {
 		panic(ErrInsufficientMargin)
 	}
@@ -710,13 +786,8 @@ func SettlePnLAusdcWithFee(
 	if !netPnLUSD.IsNeg() {
 		netProfitTarget := i128MagToAusdcFloor(netPnLUSD.Mag)
 		fromLP := debitLPJuniorFirst(netProfitTarget)
-		rem := netProfitTarget - fromLP
-		fromIns := uint64(0)
-		if rem > 0 {
-			fromIns = minU64(rem, insuranceAusdc)
-			insuranceAusdc -= fromIns
-		}
-		paidProfit := fromLP + fromIns
+		fromBackstop := debitBackstopForTraderProfit(netProfitTarget - fromLP)
+		paidProfit := fromLP + fromBackstop
 		if paidProfit < netProfitTarget {
 			unpaidProfitAusdc = netProfitTarget - paidProfit
 			recordUnpaidClaim(trader, unpaidProfitAusdc)
@@ -725,15 +796,15 @@ func SettlePnLAusdcWithFee(
 		if isLiquidation && liqBonusAusdc > 0 && liquidator.IsValid() {
 			bonus := minU64(liqBonusAusdc, totalAvail)
 			if bonus > 0 {
-				ausdc.Transfer(cross(cur), liquidator, int64(bonus))
+				stableTransfer(cur, liquidator, int64(bonus))
 				totalAvail -= bonus
 			}
 		}
 		if totalAvail > 0 {
-			ausdc.Transfer(cross(cur), trader, int64(totalAvail))
+			stableTransfer(cur, trader, int64(totalAvail))
 		}
 		if unpaidProfitAusdc == 0 && feeAusdc > 0 {
-			feeFromLP := debitLPJuniorFirst(feeAusdc)
+			feeFromLP := debitLPFeeOrDivert(feeAusdc)
 			splitAusdcFee(feeFromLP)
 		}
 		return 0, unpaidProfitAusdc
@@ -748,23 +819,23 @@ func SettlePnLAusdcWithFee(
 			if isLiquidation && liqBonusAusdc > 0 && liquidator.IsValid() {
 				bonus := minU64(liqBonusAusdc, rem)
 				if bonus > 0 {
-					ausdc.Transfer(cross(cur), liquidator, int64(bonus))
+					stableTransfer(cur, liquidator, int64(bonus))
 					rem -= bonus
 				}
 			}
 			if rem > 0 {
-				ausdc.Transfer(cross(cur), trader, int64(rem))
+				stableTransfer(cur, trader, int64(rem))
 			}
 		} else if isLiquidation && liqBonusAusdc > 0 && liquidator.IsValid() && insuranceAusdc > 0 {
 			bonus := minU64(liqBonusAusdc, insuranceAusdc)
 			if bonus > 0 {
 				insuranceAusdc -= bonus
-				ausdc.Transfer(cross(cur), liquidator, int64(bonus))
+				stableTransfer(cur, liquidator, int64(bonus))
 			}
 		}
 		var extraFromGross uint64
 		if feeAusdc > lossAusdc {
-			extraFromGross = debitLPJuniorFirst(feeAusdc - lossAusdc)
+			extraFromGross = debitLPFeeOrDivert(feeAusdc - lossAusdc)
 		}
 		splitAusdcFee(feeFromMargin + extraFromGross)
 		return 0, 0
@@ -789,12 +860,12 @@ func SettlePnLAusdcWithFee(
 		if isLiquidation && liqBonusAusdc > 0 && liquidator.IsValid() {
 			bonus := minU64(liqBonusAusdc, rem)
 			if bonus > 0 {
-				ausdc.Transfer(cross(cur), liquidator, int64(bonus))
+				stableTransfer(cur, liquidator, int64(bonus))
 				rem -= bonus
 			}
 		}
 		if rem > 0 {
-			ausdc.Transfer(cross(cur), trader, int64(rem))
+			stableTransfer(cur, trader, int64(rem))
 		}
 		return 0, 0
 	}
@@ -810,7 +881,7 @@ func SettlePnLAusdcWithFee(
 		bonus := minU64(liqBonusAusdc, insuranceAusdc)
 		if bonus > 0 {
 			insuranceAusdc -= bonus
-			ausdc.Transfer(cross(cur), liquidator, int64(bonus))
+			stableTransfer(cur, liquidator, int64(bonus))
 		}
 	}
 	return badDebtAusdc, 0
@@ -849,6 +920,7 @@ func SettlePnLUgnotWithFee(
 	if paused {
 		panic(ErrPaused)
 	}
+	syncRebalanceVesting()
 	netPnLUSD, ok := preFeePnLUSD.Sub(types_v2.I128FromUint64(feeUSD))
 	if !ok {
 		panic(ErrInvalidAmount)
@@ -883,7 +955,13 @@ func SettlePnLUgnotWithFee(
 		}
 		if unpaidProfitAusdc == 0 && feeUSD > 0 {
 			feeAusdc := i128MagToAusdcCeil(types_v2.U128{Lo: feeUSD})
-			splitAusdcFee(debitLPJuniorFirst(feeAusdc))
+			fromRes := minU64(feeAusdc, ugnotReserveAusdc)
+			ugnotReserveAusdc -= fromRes
+			fromLP := uint64(0)
+			if feeAusdc > fromRes {
+				fromLP = debitLPFeeOrDivert(feeAusdc - fromRes)
+			}
+			splitAusdcFee(fromRes + fromLP)
 		}
 		return 0, 0, unpaidProfitAusdc
 	}
@@ -914,7 +992,13 @@ func SettlePnLUgnotWithFee(
 		}
 		if preFeePnLUSD.IsPos() {
 			grossAusdc := i128MagToAusdcFloor(preFeePnLUSD.Mag)
-			splitAusdcFee(debitLPJuniorFirst(grossAusdc))
+			fromRes := minU64(grossAusdc, ugnotReserveAusdc)
+			ugnotReserveAusdc -= fromRes
+			fromLP := uint64(0)
+			if grossAusdc > fromRes {
+				fromLP = debitLPFeeOrDivert(grossAusdc - fromRes)
+			}
+			splitAusdcFee(fromRes + fromLP)
 		}
 		return feeFromMargin, 0, 0
 	}
@@ -1050,7 +1134,7 @@ func BuyTreasuryUgnot(cur realm, ausdcAmount, minUgnotOut uint64, packedGnotObs 
 		panic(ErrSlippageExceeded)
 	}
 
-	ausdc.TransferFrom(cross(cur), caller, selfAddr, int64(ausdcAmount))
+	stableTransferFrom(cur, caller, selfAddr, int64(ausdcAmount))
 	rem := ausdcAmount
 	rem -= fundUnpaidClaims(rem)
 	if rem > 0 && ugnotReserveAusdc < ugnotReserveTargetAusdc {
@@ -1060,7 +1144,7 @@ func BuyTreasuryUgnot(cur realm, ausdcAmount, minUgnotOut uint64, packedGnotObs 
 		rem -= toRes
 	}
 	if rem > 0 {
-		creditLPPnL(rem)
+		creditRebalanceSurplus(rem)
 	}
 	treasuryUgnot -= ugnotOut
 
@@ -1069,6 +1153,59 @@ func BuyTreasuryUgnot(cur realm, ausdcAmount, minUgnotOut uint64, packedGnotObs 
 
 	chain.Emit(
 		"TreasuryRebalanced",
+		"buyer", caller.String(),
+		"ausdc_in", strconv.FormatUint(ausdcAmount, 10),
+		"ugnot_out", strconv.FormatUint(ugnotOut, 10),
+		"gnot_price", strconv.FormatUint(pd.Price, 10),
+	)
+	return ugnotOut
+}
+
+// RebalanceInsuranceUgnot swaps aUSDC for seized insurance ugnot at a small discount so
+// insuranceUgnot can backstop aUSDC bad debt instead of remaining stranded.
+func RebalanceInsuranceUgnot(cur realm, ausdcAmount, minUgnotOut uint64, packedGnotObs string) uint64 {
+	if paused {
+		panic(ErrPaused)
+	}
+	if ausdcAmount == 0 || insuranceUgnot == 0 {
+		panic(ErrInvalidAmount)
+	}
+	caller := cur.Previous().Address()
+	pd := oracle_adapter.VerifyLatestOrNewer(cross(cur), "GNOT/USD", packedGnotObs, 0, 0, 0)
+
+	discBps := fp.BpsScale - rebalanceDiscountBps
+	discPrice, ok := fp.MulDiv64Ceil(pd.Price, discBps, fp.BpsScale)
+	if !ok || discPrice == 0 {
+		panic(ErrInvalidAmount)
+	}
+	usdIn, ok := fp.Tokens6ToUsd8(ausdcAmount)
+	if !ok {
+		panic(ErrInvalidAmount)
+	}
+	ugnotOut, ok := fp.MulDiv64Floor(usdIn, fp.TokenScale, discPrice)
+	if !ok || ugnotOut == 0 {
+		panic(ErrInvalidAmount)
+	}
+	if ugnotOut > insuranceUgnot {
+		panic(ErrInsufficientPool)
+	}
+	if ugnotOut < minUgnotOut {
+		panic(ErrSlippageExceeded)
+	}
+
+	stableTransferFrom(cur, caller, selfAddr, int64(ausdcAmount))
+	rem := ausdcAmount
+	rem -= fundUnpaidClaims(rem)
+	if rem > 0 {
+		insuranceAusdc += rem
+	}
+	insuranceUgnot -= ugnotOut
+
+	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
+	b.SendCoins(selfAddr, caller, chain.Coins{{Denom: "ugnot", Amount: int64(ugnotOut)}})
+
+	chain.Emit(
+		"InsuranceRebalanced",
 		"buyer", caller.String(),
 		"ausdc_in", strconv.FormatUint(ausdcAmount, 10),
 		"ugnot_out", strconv.FormatUint(ugnotOut, 10),
@@ -1103,14 +1240,12 @@ func SeedUgnotReserve(cur realm, amountAusdc uint64) {
 		panic(ErrInvalidAmount)
 	}
 	caller := cur.Previous().Address()
-	ausdc.TransferFrom(cross(cur), caller, selfAddr, int64(amountAusdc))
+	stableTransferFrom(cur, caller, selfAddr, int64(amountAusdc))
 	ugnotReserveAusdc += amountAusdc
 	chain.Emit("UgnotReserveSeeded", "from", caller.String(), "amount_ausdc", strconv.FormatUint(amountAusdc, 10))
 }
 
-// WithdrawUgnotReserve lets admin withdraw excess ugnot reserve when no unpaid trader claims exist.
-func WithdrawUgnotReserve(cur realm, to address, amountAusdc uint64) {
-	assertAdmin(cur)
+func applyWithdrawUgnotReserve(cur realm, to address, amountAusdc uint64) {
 	if totalUnpaidClaimsAusdc > claimableAusdc {
 		panic(ErrUnpaidClaimsPending)
 	}
@@ -1121,8 +1256,15 @@ func WithdrawUgnotReserve(cur realm, to address, amountAusdc uint64) {
 		panic(ErrInsufficientPool)
 	}
 	ugnotReserveAusdc -= amountAusdc
-	ausdc.Transfer(cross(cur), to, int64(amountAusdc))
+	stableTransfer(cur, to, int64(amountAusdc))
 	chain.Emit("UgnotReserveWithdrawn", "to", to.String(), "amount_ausdc", strconv.FormatUint(amountAusdc, 10))
+}
+
+// WithdrawUgnotReserve lets admin withdraw excess ugnot reserve when no unpaid trader claims exist.
+func WithdrawUgnotReserve(cur realm, to address, amountAusdc uint64) {
+	assertAdmin(cur)
+	assertNoTimelockRequired()
+	applyWithdrawUgnotReserve(cur, to, amountAusdc)
 }
 
 // SeedInsurance lets anyone contribute aUSDC into the InsuranceFund.
@@ -1134,7 +1276,7 @@ func SeedInsurance(cur realm, amountAusdc uint64) {
 		panic(ErrInvalidAmount)
 	}
 	caller := cur.Previous().Address()
-	ausdc.TransferFrom(cross(cur), caller, selfAddr, int64(amountAusdc))
+	stableTransferFrom(cur, caller, selfAddr, int64(amountAusdc))
 	insuranceAusdc += amountAusdc
 	chain.Emit("InsuranceSeeded", "from", caller.String(), "amount_ausdc", strconv.FormatUint(amountAusdc, 10))
 }
@@ -1148,8 +1290,8 @@ func SeedLossRebate(cur realm, amountAusdc uint64) {
 		panic(ErrInvalidAmount)
 	}
 	caller := cur.Previous().Address()
-	ausdc.TransferFrom(cross(cur), caller, selfAddr, int64(amountAusdc))
-	lossRebateAusdc += amountAusdc
+	stableTransferFrom(cur, caller, selfAddr, int64(amountAusdc))
+	creditLossRebateAusdc(amountAusdc)
 	chain.Emit("LossRebateSeeded", "from", caller.String(), "amount_ausdc", strconv.FormatUint(amountAusdc, 10))
 }
 
@@ -1162,7 +1304,7 @@ func SeedClaimReserve(cur realm, amountAusdc uint64) {
 		panic(ErrInvalidAmount)
 	}
 	caller := cur.Previous().Address()
-	ausdc.TransferFrom(cross(cur), caller, selfAddr, int64(amountAusdc))
+	stableTransferFrom(cur, caller, selfAddr, int64(amountAusdc))
 	funded := fundUnpaidClaims(amountAusdc)
 	rem := amountAusdc - funded
 	if rem > 0 {
@@ -1205,7 +1347,7 @@ func ClaimUnpaidProfit(cur realm, maxAmount uint64) uint64 {
 	}
 	totalUnpaidClaimsAusdc -= payout
 	claimableAusdc -= payout
-	ausdc.Transfer(cross(cur), caller, int64(payout))
+	stableTransfer(cur, caller, int64(payout))
 	chain.Emit(
 		"UnpaidProfitClaimed",
 		"trader", caller.String(),
@@ -1216,16 +1358,16 @@ func ClaimUnpaidProfit(cur realm, maxAmount uint64) uint64 {
 }
 
 // DivertLPToLossRebate transfers a portion of positive skew funding collected in LP pool
-// into the ring-fenced lossRebateAusdc bucket.
+// into the ring-fenced lossRebateAusdc bucket without inflating juniorPnLDeficitAusdc.
 func DivertLPToLossRebate(cur realm, amountAusdc uint64) uint64 {
 	assertEngine(cur)
 	if amountAusdc == 0 || lpPoolAusdc == 0 {
 		return 0
 	}
-	moved := debitLPJuniorFirst(amountAusdc)
-	lossRebateAusdc += moved
-	chain.Emit("LossRebateFunded", "source", "funding_split", "amount_ausdc", strconv.FormatUint(moved, 10))
-	return moved
+	moved := debitLPFeeOrDivert(amountAusdc)
+	credited := creditLossRebateAusdc(moved)
+	chain.Emit("LossRebateFunded", "source", "funding_split", "amount_ausdc", strconv.FormatUint(credited, 10))
+	return credited
 }
 
 // PayLossRebateAusdc pays counter-skew maker or realized-loss rebates strictly out of lossRebateAusdc.
@@ -1236,7 +1378,7 @@ func PayLossRebateAusdc(cur realm, trader address, amountAusdc uint64) uint64 {
 	}
 	paid := minU64(amountAusdc, lossRebateAusdc)
 	lossRebateAusdc -= paid
-	ausdc.Transfer(cross(cur), trader, int64(paid))
+	stableTransfer(cur, trader, int64(paid))
 	chain.Emit("LossRebatePaid", "trader", trader.String(), "amount_ausdc", strconv.FormatUint(paid, 10))
 	return paid
 }
@@ -1251,7 +1393,7 @@ func WithdrawProtocolFees(cur realm, to address, ausdcAmt, ugnotAmt uint64) {
 	}
 	if ausdcAmt > 0 {
 		protocolFeesAusdc -= ausdcAmt
-		ausdc.Transfer(cross(cur), to, int64(ausdcAmt))
+		stableTransfer(cur, to, int64(ausdcAmt))
 	}
 	if ugnotAmt > 0 {
 		protocolFeesUgnot -= ugnotAmt
@@ -1278,8 +1420,8 @@ func CheckInvariants() error {
 	if claimableAusdc > totalUnpaidClaimsAusdc {
 		return ErrInvariantBroken
 	}
-	ausdcBal := ausdc.BalanceOf(selfAddr)
-	expectedAusdc := lpPoolAusdc + traderMarginAusdc + pendingCollateralAusdc + insuranceAusdc + lossRebateAusdc + protocolFeesAusdc + claimableAusdc + ugnotReserveAusdc + pendingLPDepositAusdc
+	ausdcBal := stableBalanceOf(selfAddr)
+	expectedAusdc := lpPoolAusdc + traderMarginAusdc + pendingCollateralAusdc + insuranceAusdc + lossRebateAusdc + protocolFeesAusdc + claimableAusdc + ugnotReserveAusdc + pendingLPDepositAusdc + pendingRebalanceAusdc
 	if ausdcBal < 0 || uint64(ausdcBal) < expectedAusdc {
 		return ErrInvariantBroken
 	}
@@ -1297,7 +1439,7 @@ func CheckInvariants() error {
 
 // GetSolvencySnapshot builds a Proof-of-Solvency snapshot (1e8 USD precision) compatible with Astro PoR.
 func GetSolvencySnapshot(netTraderUPnLUSD types_v2.I128, gnotPriceUSD uint64) types.SolvencySnapshot {
-	ausdcTotal := lpPoolAusdc + traderMarginAusdc + pendingCollateralAusdc + insuranceAusdc + lossRebateAusdc + protocolFeesAusdc + claimableAusdc + ugnotReserveAusdc + pendingLPDepositAusdc
+	ausdcTotal := lpPoolAusdc + traderMarginAusdc + pendingCollateralAusdc + insuranceAusdc + lossRebateAusdc + protocolFeesAusdc + claimableAusdc + ugnotReserveAusdc + pendingLPDepositAusdc + pendingRebalanceAusdc
 	ausdcUSD, _ := fp.Tokens6ToUsd8(ausdcTotal)
 
 	ugnotTotal := traderMarginUgnot + pendingCollateralUgnot + treasuryUgnot + insuranceUgnot + protocolFeesUgnot
@@ -1317,6 +1459,8 @@ func GetSolvencySnapshot(netTraderUPnLUSD types_v2.I128, gnotPriceUSD uint64) ty
 		}
 	}
 	poolEqUSD := PoolEquityUSD(effectiveUPnL)
+	srPoolUSD, _ := fp.Tokens6ToUsd8(seniorPoolAusdc)
+	jrPoolUSD, _ := fp.Tokens6ToUsd8(juniorPoolAusdc)
 
 	var traderLiabUSD uint64
 	if tLiab, ok := types_v2.I128FromUint64(traderMarginsUSD).Add(netTraderUPnLUSD); !ok && netTraderUPnLUSD.IsPos() {
@@ -1338,6 +1482,7 @@ func GetSolvencySnapshot(netTraderUPnLUSD types_v2.I128, gnotPriceUSD uint64) ty
 	cAusdcUSD, _ := fp.Tokens6ToUsd8(totalUnpaidClaimsAusdc)
 	fAusdcUSD, _ := fp.Tokens6ToUsd8(protocolFeesAusdc)
 	fUgnotUSD, _ := math.CollateralSpotValueUSD(types.CollateralUGNOT, protocolFeesUgnot, gnotPriceUSD)
+	vestAusdcUSD, _ := fp.Tokens6ToUsd8(pendingRebalanceAusdc)
 
 	liabilities := satAdd64(poolEqUSD, traderLiabUSD)
 	liabilities = satAdd64(liabilities, pAusdcUSD)
@@ -1347,6 +1492,7 @@ func GetSolvencySnapshot(netTraderUPnLUSD types_v2.I128, gnotPriceUSD uint64) ty
 	liabilities = satAdd64(liabilities, cAusdcUSD)
 	liabilities = satAdd64(liabilities, fAusdcUSD)
 	liabilities = satAdd64(liabilities, fUgnotUSD)
+	liabilities = satAdd64(liabilities, vestAusdcUSD)
 	var backingBps uint64 = fp.BpsScale
 	if liabilities > 0 {
 		if b, ok := fp.MulDiv64Floor(totalAssetsUSD, fp.BpsScale, liabilities); ok {
@@ -1355,18 +1501,22 @@ func GetSolvencySnapshot(netTraderUPnLUSD types_v2.I128, gnotPriceUSD uint64) ty
 	}
 
 	return types.SolvencySnapshot{
-		TotalAssetsUSD:   totalAssetsUSD,
-		PoolEquityUSD:    poolEqUSD,
-		TraderMarginsUSD: traderMarginsUSD,
-		PendingUSD:       pAusdcUSD + pLPAusdcUSD + pUgnotUSD,
-		InsuranceUSD:     iAusdcUSD + iUgnotUSD,
-		LossRebateUSD:    rAusdcUSD,
-		ProtocolFeesUSD:  fAusdcUSD + fUgnotUSD,
-		NetTraderUPnLUSD: netTraderUPnLUSD,
-		TreasuryUgnot:    treasuryUgnot,
-		BackingRatioBps:  backingBps,
-		Timestamp:        time.Now().Unix(),
-		BlockHeight:      runtime.ChainHeight(),
+		TotalAssetsUSD:      totalAssetsUSD,
+		PoolEquityUSD:       poolEqUSD,
+		TotalLiabilitiesUSD: liabilities,
+		SeniorPoolUSD:       srPoolUSD,
+		JuniorPoolUSD:       jrPoolUSD,
+		UnpaidClaimsUSD:     cAusdcUSD,
+		TraderMarginsUSD:    traderMarginsUSD,
+		PendingUSD:          pAusdcUSD + pLPAusdcUSD + pUgnotUSD,
+		InsuranceUSD:        iAusdcUSD + iUgnotUSD,
+		LossRebateUSD:       rAusdcUSD,
+		ProtocolFeesUSD:     fAusdcUSD + fUgnotUSD,
+		NetTraderUPnLUSD:    netTraderUPnLUSD,
+		TreasuryUgnot:       treasuryUgnot,
+		BackingRatioBps:     backingBps,
+		Timestamp:           time.Now().Unix(),
+		BlockHeight:         runtime.ChainHeight(),
 	}
 }
 

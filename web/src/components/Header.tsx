@@ -11,11 +11,13 @@ import {
   Globe,
   GraduationCap,
   Layers,
+  Menu,
   Search,
   ShieldCheck,
   Trophy,
   Vault,
   Wallet,
+  X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
@@ -73,11 +75,12 @@ export function Header({
   const { locale, setLocale, m } = useI18n();
   const [moreOpen, setMoreOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const langRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!moreOpen && !langOpen) return;
+    if (!moreOpen && !langOpen && !mobileOpen) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (moreOpen && moreRef.current && !moreRef.current.contains(target)) {
@@ -91,6 +94,7 @@ export function Header({
       if (e.key === "Escape") {
         setMoreOpen(false);
         setLangOpen(false);
+        setMobileOpen(false);
       }
     };
     window.addEventListener("mousedown", onDown);
@@ -99,7 +103,7 @@ export function Header({
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [moreOpen, langOpen]);
+  }, [moreOpen, langOpen, mobileOpen]);
 
   const navItems: AnimatedTabItem<AppTab>[] = [
     { id: "home", label: m.nav.overview, icon: <Compass size={13} /> },
@@ -119,8 +123,9 @@ export function Header({
   ];
 
   function shortNetLabel(net: NetworkConfig): string {
-    if (net.id === "mainnet") return "Mainnet";
+    if (net.id === "mainnet") return m.nav.netLabels.mainnet ?? "Mainnet";
     if (net.id === "onyx") return m.nav.netLabels.onyx;
+    if (net.id === "onyx-v2") return m.nav.netLabels.onyxV2 ?? "Onyx v2";
     if (net.id === "onyx-v1") return m.nav.netLabels.onyxV1;
     if (net.id === "local") return m.nav.netLabels.local;
     return net.label;
@@ -301,7 +306,7 @@ export function Header({
           ))}
         </select>
 
-        {selectedNetwork.id !== "mainnet" && (
+        {selectedNetwork.faucetEnabled !== false && selectedNetwork.id !== "mainnet" && (
           <button
             className="btn"
             disabled={busy}
@@ -329,7 +334,39 @@ export function Header({
             </span>
           )}
         </button>
+
+        <button
+          type="button"
+          className="mobile-menu-btn"
+          aria-expanded={mobileOpen}
+          aria-label="Toggle navigation menu"
+          onClick={() => setMobileOpen((v) => !v)}
+        >
+          {mobileOpen ? <X size={16} /> : <Menu size={16} />}
+        </button>
       </div>
+
+      {mobileOpen && (
+        <nav className="mobile-nav-drawer" aria-label="Mobile navigation">
+          {[...navItems, ...moreItems].map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`mobile-nav-item ${active ? "is-active" : ""}`}
+                onClick={() => {
+                  onSelectTab(item.id);
+                  setMobileOpen(false);
+                }}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
     </header>
   );
 }

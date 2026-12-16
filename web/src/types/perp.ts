@@ -56,6 +56,8 @@ export interface RpcTelemetry {
 export interface NetworkConfig {
   id: string;
   label: string;
+  status?: "live" | "partial";
+  faucetEnabled?: boolean;
   chainId: string;
   rpcUrl: string;
   proxyRpcPath: string;

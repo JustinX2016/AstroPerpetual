@@ -11,11 +11,13 @@ RUN apk add --no-cache git ca-certificates && \
     CGO_ENABLED=0 GOOS=linux go install -trimpath -ldflags="-s -w" github.com/gnolang/gno/gno.land/cmd/gnokey@${GNO_VERSION}
 
 FROM alpine:3.21
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates && adduser -D -u 10001 astro && mkdir -p /gnohome && chown -R astro:astro /gnohome
 COPY --from=builder /out/astro-keeper /usr/local/bin/astro-keeper
 COPY --from=gnokey-builder /go/bin/gnokey /usr/local/bin/gnokey
 ENV GNOHOME=/gnohome
 ENV ASTROPERP_GNOKEY_BIN=/usr/local/bin/gnokey
 VOLUME ["/gnohome"]
 EXPOSE 8091
+USER astro
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD wget -qO- http://127.0.0.1:8091/health >/dev/null || exit 1
 ENTRYPOINT ["/usr/local/bin/astro-keeper"]
