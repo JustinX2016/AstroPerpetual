@@ -11,18 +11,18 @@
 #>
 param(
     [string]$Namespace = "nym-astro000",
-    [string]$Prefix = "astroperp",
+    [string]$Prefix = "astroperp_v2",
     [string]$OracleNamespace = "",
     [string]$OraclePrefix = "astrooracle",
     [string]$ChainID = "gnoland-1",
     [string]$Remote = "https://rpc.gno.land:443",
-    [string]$GasFee = "100000ugnot",
-    [string]$GasWanted = "75000000",
-    [string]$VaultGasFee = "300000ugnot",
-    [string]$VaultGasWanted = "220000000",
+    [string]$GasFee = "150000ugnot",
+    [string]$GasWanted = "120000000",
+    [string]$VaultGasFee = "350000ugnot",
+    [string]$VaultGasWanted = "260000000",
     [string]$EngineGasFee = "600000ugnot",
     [string]$EngineGasWanted = "500000000",
-    [string]$MaxDeposit = "80000000ugnot",
+    [string]$MaxDeposit = "100000000ugnot",
     [string]$KeyName = "",
     [string]$HomeDir = "",
     [string]$Password = "",
@@ -53,8 +53,8 @@ if ([string]::IsNullOrWhiteSpace($Namespace) -or [string]::IsNullOrWhiteSpace($P
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $GnoRoot = Join-Path $RepoRoot "gno"
-$StageRoot = Join-Path $RepoRoot "build\gnoland-1-astroperp\gno"
-$ReportPath = Join-Path $RepoRoot "build\gnoland-1-astroperp\deploy-report.json"
+$StageRoot = Join-Path $RepoRoot "build\gnoland-1-$Prefix\gno"
+$ReportPath = Join-Path $RepoRoot "build\gnoland-1-$Prefix\deploy-report.json"
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
 if ([string]::IsNullOrWhiteSpace($GnoBin)) {

@@ -76,7 +76,7 @@ npm run build
 ## Deployment Environments
 
 - **Onyx Testnet (`onyx-1`, `astroperp_v3`) — Live:** Full protocol stack deployed and served at `https://perp.astroteam.site`.
-- **Gno.land Mainnet (`gnoland-1`, `nym-astro000/astroperp`) — Pending GPAS Enablement:** Deployment (`scripts/deploy-mainnet.ps1`) and market bootstrap (`scripts/bootstrap-mainnet.ps1`) scripts and SDK/UI presets are prepared; mainnet realm activation awaits GPAS package enablement.
+- **Gno.land Mainnet (`gnoland-1`, `nym-astro000/astroperp_v2`) — Parked / Pending GPAS Enablement:** Full P0–P3 8-package stack submitted at blocks `2324128–2324142`; `scripts/deploy-mainnet.ps1` and `scripts/bootstrap-mainnet.ps1` plus SDK/UI presets are aligned to `nym-astro000/astroperp_v2`.
 
 Always simulate before broadcasting:
 

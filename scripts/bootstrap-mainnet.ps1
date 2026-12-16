@@ -10,7 +10,7 @@
 [CmdletBinding()]
 param(
     [string]$Namespace = "nym-astro000",
-    [string]$Prefix = "astroperp",
+    [string]$Prefix = "astroperp_v2",
     [string]$OracleNamespace = "",
     [string]$OraclePrefix = "astrooracle",
     [string]$ChainID = "gnoland-1",

@@ -111,7 +111,7 @@ test("preset, validation, reduceOnly collateral zeroing, and gnokey command esca
   assert.ok(ONYX_PERP_PRESET.ausdcRealm.endsWith("/astroperp_v3/ausdc"));
   assert.ok(ONYX_PERP_PRESET.adapterRealm.endsWith("/astroperp_v3/oracle_adapter"));
   assert.equal(MAINNET_PERP_PRESET.chainId, "gnoland-1");
-  assert.equal(MAINNET_PERP_PRESET.engineRealm, "gno.land/r/nym-astro000/astroperp/engine");
+  assert.equal(MAINNET_PERP_PRESET.engineRealm, "gno.land/r/nym-astro000/astroperp_v2/engine");
   assert.equal(AstroPerpClient.forMainnet().config.chainId, "gnoland-1");
 
   const cli = AstroPerpClient.forOnyx();
