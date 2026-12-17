@@ -12,6 +12,10 @@
 param(
     [string]$Namespace = "nym-astro000",
     [string]$Prefix = "astroperp_v2",
+    [string]$BasePrefix = "",
+    [string]$StablecoinRealm = "",
+    [string]$StablecoinSymbol = "",
+    [string]$StablecoinSourceRoot = "",
     [string]$OracleNamespace = "",
     [string]$OraclePrefix = "astrooracle",
     [string]$ChainID = "gnoland-1",
@@ -41,7 +45,12 @@ $ErrorActionPreference = "Stop"
 
 $Namespace = $Namespace.Trim().Trim('/')
 $Prefix = $Prefix.Trim().Trim('/')
+$BasePrefix = $BasePrefix.Trim().Trim('/')
+$StablecoinRealm = $StablecoinRealm.Trim().Trim('/')
+$StablecoinSymbol = $StablecoinSymbol.Trim()
+$StablecoinSourceRoot = $StablecoinSourceRoot.Trim()
 $OraclePrefix = $OraclePrefix.Trim().Trim('/')
+$EffectiveBasePrefix = if ([string]::IsNullOrWhiteSpace($BasePrefix)) { $Prefix } else { $BasePrefix }
 if ([string]::IsNullOrWhiteSpace($OracleNamespace)) {
     $OracleNamespace = $Namespace
 } else {
@@ -123,9 +132,23 @@ $RewriteAstroOracle = {
     return $t
 }
 
+$RewriteAstroPerpBase = {
+    param([string]$Text)
+    $t = $Text.Replace("gno.land/p/astroperp/", "gno.land/p/$Namespace/$EffectiveBasePrefix/")
+    $t = $t.Replace("gno.land/r/astroperp/", "gno.land/r/$Namespace/$EffectiveBasePrefix/")
+    $t = $t.Replace("gno.land/p/astrooracle/", "gno.land/p/$OracleNamespace/$OraclePrefix/")
+    $t = $t.Replace("gno.land/r/astrooracle/", "gno.land/r/$OracleNamespace/$OraclePrefix/")
+    return $t
+}
+
 $RewriteAstroPerp = {
     param([string]$Text)
-    $t = $Text.Replace("gno.land/p/astroperp/", "gno.land/p/$Namespace/$Prefix/")
+    $t = $Text
+    if (-not [string]::IsNullOrWhiteSpace($StablecoinRealm)) {
+        $t = $t.Replace('"gno.land/r/astroperp/ausdc"', ('ausdc "{0}"' -f $StablecoinRealm))
+    }
+    $t = $t.Replace("gno.land/p/astroperp/", "gno.land/p/$Namespace/$EffectiveBasePrefix/")
+    $t = $t.Replace("gno.land/r/astroperp/oracle_adapter", "gno.land/r/$Namespace/$EffectiveBasePrefix/oracle_adapter")
     $t = $t.Replace("gno.land/r/astroperp/", "gno.land/r/$Namespace/$Prefix/")
     $t = $t.Replace("gno.land/p/astrooracle/", "gno.land/p/$OracleNamespace/$OraclePrefix/")
     $t = $t.Replace("gno.land/r/astrooracle/", "gno.land/r/$OracleNamespace/$OraclePrefix/")
@@ -147,12 +170,28 @@ if (-not $SkipTests) {
     Write-Host "==> [1/4] Skipping pre-flight gno test (-SkipTests)" -ForegroundColor Yellow
 }
 
-Write-Host "==> [2/4] Staging AstroPerp v3 packages under gno.land/{p,r}/$Namespace/$Prefix..." -ForegroundColor Cyan
+Write-Host "==> [2/4] Staging AstroPerp v3 packages under gno.land/{p,r}/$Namespace/$Prefix (BasePrefix=$EffectiveBasePrefix)..." -ForegroundColor Cyan
 if (Test-Path $StageRoot) {
     Remove-Item -Recurse -Force $StageRoot
 }
 New-Item -ItemType Directory -Force -Path $StageRoot | Out-Null
 Write-Utf8NoBom -Path (Join-Path $StageRoot "gnowork.toml") -Content ""
+
+if (-not [string]::IsNullOrWhiteSpace($StablecoinSourceRoot)) {
+    if (-not (Test-Path $StablecoinSourceRoot)) {
+        throw "StablecoinSourceRoot not found: $StablecoinSourceRoot"
+    }
+    foreach ($mirrorRoot in @("p\nt", "r\nt", "p\moul", "p\onbloc", "p\$Namespace", "r\$Namespace")) {
+        $srcMirror = Join-Path $StablecoinSourceRoot $mirrorRoot
+        if (Test-Path $srcMirror) {
+            Get-ChildItem -Path $srcMirror -Recurse -Filter "gnomod.toml" | ForEach-Object {
+                $pkgDir = $_.Directory.FullName
+                $relDir = $pkgDir.Substring($StablecoinSourceRoot.TrimEnd('\').Length + 1)
+                Copy-StageDir -SourceDir $pkgDir -DestDir (Join-Path $StageRoot $relDir)
+            }
+        }
+    }
+}
 
 if (Test-Path (Join-Path $GnoRoot "p\nt\avl\v0")) {
     Copy-StageDir -SourceDir (Join-Path $GnoRoot "p\nt\avl\v0") -DestDir (Join-Path $StageRoot "p\nt\avl\v0")
@@ -167,16 +206,40 @@ foreach ($oracleRel in @("p\astrooracle\types_v2", "p\astrooracle\verifier_v2", 
     }
 }
 
-$Packages = @(
-    @{ Kind = "p"; Name = "fp";           GasFee = $GasFee;       GasWanted = $GasWanted },
-    @{ Kind = "p"; Name = "ledger";       GasFee = $GasFee;       GasWanted = $GasWanted },
-    @{ Kind = "p"; Name = "types";        GasFee = $GasFee;       GasWanted = $GasWanted },
-    @{ Kind = "p"; Name = "math";         GasFee = $GasFee;       GasWanted = $GasWanted },
-    @{ Kind = "r"; Name = "ausdc";        GasFee = $GasFee;       GasWanted = $GasWanted },
-    @{ Kind = "r"; Name = "oracle_adapter"; GasFee = $GasFee;     GasWanted = $GasWanted },
-    @{ Kind = "r"; Name = "lp_vault";     GasFee = $VaultGasFee;  GasWanted = $VaultGasWanted },
-    @{ Kind = "r"; Name = "engine";       GasFee = $EngineGasFee; GasWanted = $EngineGasWanted }
+$ReusedBaseMirrorPackages = @(
+    @{ Kind = "p"; Name = "fp" },
+    @{ Kind = "p"; Name = "ledger" },
+    @{ Kind = "p"; Name = "types" },
+    @{ Kind = "p"; Name = "math" },
+    @{ Kind = "r"; Name = "oracle_adapter" }
 )
+
+if (-not [string]::IsNullOrWhiteSpace($BasePrefix)) {
+    foreach ($bm in $ReusedBaseMirrorPackages) {
+        $srcDir = Join-Path $GnoRoot "$($bm.Kind)\astroperp\$($bm.Name)"
+        $dstDir = Join-Path $StageRoot "$($bm.Kind)\$Namespace\$EffectiveBasePrefix\$($bm.Name)"
+        Copy-StageDir -SourceDir $srcDir -DestDir $dstDir -Transform $RewriteAstroPerpBase
+    }
+    $Packages = @(
+        @{ Kind = "r"; Name = "lp_vault";     GasFee = $VaultGasFee;  GasWanted = $VaultGasWanted },
+        @{ Kind = "r"; Name = "engine";       GasFee = $EngineGasFee; GasWanted = $EngineGasWanted }
+    )
+} else {
+    $Packages = @(
+        @{ Kind = "p"; Name = "fp";             GasFee = $GasFee;       GasWanted = $GasWanted },
+        @{ Kind = "p"; Name = "ledger";         GasFee = $GasFee;       GasWanted = $GasWanted },
+        @{ Kind = "p"; Name = "types";          GasFee = $GasFee;       GasWanted = $GasWanted },
+        @{ Kind = "p"; Name = "math";           GasFee = $GasFee;       GasWanted = $GasWanted }
+    )
+    if ([string]::IsNullOrWhiteSpace($StablecoinRealm)) {
+        $Packages += @{ Kind = "r"; Name = "ausdc"; GasFee = $GasFee; GasWanted = $GasWanted }
+    }
+    $Packages += @(
+        @{ Kind = "r"; Name = "oracle_adapter"; GasFee = $GasFee;       GasWanted = $GasWanted },
+        @{ Kind = "r"; Name = "lp_vault";       GasFee = $VaultGasFee;  GasWanted = $VaultGasWanted },
+        @{ Kind = "r"; Name = "engine";         GasFee = $EngineGasFee; GasWanted = $EngineGasWanted }
+    )
+}
 
 foreach ($pkg in $Packages) {
     $srcDir = Join-Path $GnoRoot "$($pkg.Kind)\astroperp\$($pkg.Name)"
@@ -184,7 +247,7 @@ foreach ($pkg in $Packages) {
     Copy-StageDir -SourceDir $srcDir -DestDir $dstDir -Transform $RewriteAstroPerp
 }
 
-if ($DisableAusdcFaucet) {
+if ([string]::IsNullOrWhiteSpace($StablecoinRealm) -and [string]::IsNullOrWhiteSpace($BasePrefix) -and $DisableAusdcFaucet) {
     $ausdcFile = Join-Path $StageRoot "r\$Namespace\$Prefix\ausdc\ausdc.gno"
     $ausdcText = [System.IO.File]::ReadAllText($ausdcFile, $Utf8NoBom)
     $updatedAusdc = $ausdcText.Replace("faucetEnabled = true", "faucetEnabled = false")
@@ -195,11 +258,35 @@ if ($DisableAusdcFaucet) {
     Write-Host "    Patched staged ausdc.gno: faucetEnabled = false" -ForegroundColor Green
 }
 
+if (-not [string]::IsNullOrWhiteSpace($StablecoinSymbol)) {
+    $vaultRenderFile = Join-Path $StageRoot "r\$Namespace\$Prefix\lp_vault\vault.gno"
+    if (Test-Path $vaultRenderFile) {
+        $vt = [System.IO.File]::ReadAllText($vaultRenderFile, $Utf8NoBom)
+        $vtNew = $vt.Replace("LP Pool aUSDC:**", "LP Pool ${StablecoinSymbol}:**")
+        $vtNew = $vtNew.Replace("Senior Pool aUSDC:**", "Senior Pool ${StablecoinSymbol}:**")
+        $vtNew = $vtNew.Replace("Junior Pool aUSDC:**", "Junior Pool ${StablecoinSymbol}:**")
+        $vtNew = $vtNew.Replace("Trader Margin aUSDC:**", "Trader Margin ${StablecoinSymbol}:**")
+        $vtNew = $vtNew.Replace("Insurance Fund aUSDC:**", "Insurance Fund ${StablecoinSymbol}:**")
+        $vtNew = $vtNew.Replace("Loss Rebate Pool aUSDC:**", "Loss Rebate Pool ${StablecoinSymbol}:**")
+        $vtNew = $vtNew.Replace('6) + " aUSDC', ('6) + " ' + $StablecoinSymbol))
+        Write-Utf8NoBom -Path $vaultRenderFile -Content $vtNew
+    }
+    $engRenderFile = Join-Path $StageRoot "r\$Namespace\$Prefix\engine\render.gno"
+    if (Test-Path $engRenderFile) {
+        $et = [System.IO.File]::ReadAllText($engRenderFile, $Utf8NoBom)
+        $etNew = $et.Replace('6) + " aUSDC', ('6) + " ' + $StablecoinSymbol))
+        Write-Utf8NoBom -Path $engRenderFile -Content $etNew
+    }
+    Write-Host "    Patched staged Render() human labels -> $StablecoinSymbol" -ForegroundColor Green
+}
+
 $leakHits = @()
 foreach ($scanDir in @(
     (Join-Path $StageRoot "p\$Namespace\$Prefix"),
-    (Join-Path $StageRoot "r\$Namespace\$Prefix")
-)) {
+    (Join-Path $StageRoot "r\$Namespace\$Prefix"),
+    (Join-Path $StageRoot "p\$Namespace\$EffectiveBasePrefix"),
+    (Join-Path $StageRoot "r\$Namespace\$EffectiveBasePrefix")
+) | Select-Object -Unique) {
     if (Test-Path $scanDir) {
         Get-ChildItem -Path $scanDir -Recurse -File | ForEach-Object {
             $content = [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom)
@@ -366,6 +453,9 @@ $reportJson = [PSCustomObject]@{
     remote             = $Remote
     namespace          = $Namespace
     prefix             = $Prefix
+    basePrefix         = $EffectiveBasePrefix
+    stablecoinRealm    = $StablecoinRealm
+    stablecoinSymbol   = $StablecoinSymbol
     oraclePrefix       = $OraclePrefix
     disableAusdcFaucet = $DisableAusdcFaucet
     simulateOnly       = [bool]$SimulateOnly

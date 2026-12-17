@@ -23,8 +23,10 @@ import {
   previewExecution,
   previewLiqPrice,
   previewSoftLiqPrice,
+  quoteTokenSymbol,
   toSafeBigInt,
 } from "../lib/perpMath";
+import { safeHttpUrl } from "../lib/url";
 import { saveFlashPreset, type FlashBracketPreset } from "../lib/tpslPresets";
 import type {
   BoltTickFrame,
@@ -101,6 +103,8 @@ export function OrderTicket({
 }: OrderTicketProps) {
   const { m } = useI18n();
   const mt = m.dapp.trade;
+  const stableSym = quoteTokenSymbol(network);
+  const safeMintUrl = safeHttpUrl(network.mintStableUrl);
   const [ticketMode, setTicketMode] = useState<TicketMode>("pro");
   const [side, setSide] = useState<Side>("LONG");
   const [orderType, setOrderType] = useState<OrderType>("MARKET");
@@ -410,7 +414,7 @@ export function OrderTicket({
     const maxTreas = toSafeBigInt(vault?.max_treasury_ugnot ?? engineState?.max_treasury_ugnot ?? 0);
     const curTreas = toSafeBigInt(vault?.treasury_ugnot ?? 0);
     if (maxTreas > 0n && curTreas >= maxTreas) {
-      return `Treasury ugnot cap (${formatToken6(maxTreas, 0)} GNOT) reached — switch to aUSDC collateral.`;
+      return `Treasury ugnot cap (${formatToken6(maxTreas, 0)} GNOT) reached — switch to ${stableSym} collateral.`;
     }
     const maxSide = toSafeBigInt(side === "LONG" ? market.max_ugnot_long_oi_usd : market.max_ugnot_short_oi_usd);
     const curSide = toSafeBigInt(side === "LONG" ? market.long_ugnot_size_usd : market.short_ugnot_size_usd);
@@ -451,7 +455,7 @@ export function OrderTicket({
         return `Insufficient GNOT: need ${formatToken6(totalUgnotNeeded)} GNOT (${collateralDenom === "ugnot" && !effReduceOnly ? "collateral + " : ""}${(Number(reqExecUgnot) / 1e6).toFixed(2)} GNOT keeper bounty).`;
       }
       if (!effReduceOnly && collateralDenom === "ausdc" && preview.collAmt6 > toSafeBigInt(ausdcBalance)) {
-        return `Insufficient aUSDC balance: need ${formatToken6(preview.collAmt6)}, wallet has ${formatToken6(ausdcBalance)}.`;
+        return `Insufficient ${stableSym} balance: need ${formatToken6(preview.collAmt6)}, wallet has ${formatToken6(ausdcBalance)}.`;
       }
     }
     if (!effReduceOnly && preview.sizeDeltaUSD8 > 0n) {
@@ -573,10 +577,10 @@ export function OrderTicket({
       return `Below market minimum notional (${formatUsd8(market.min_order_size_usd)}).`;
     }
     if (!effReduceOnly) {
-      if (rfqColl6 <= 0n) return "Enter aUSDC collateral for non-reduce RFQ fill.";
+      if (rfqColl6 <= 0n) return `Enter ${stableSym} collateral for non-reduce RFQ fill.`;
       const collUsd8 = rfqColl6 * 100n;
       if (rfqFillSize8 * 10_000n > collUsd8 * toSafeBigInt(market.max_leverage_bps)) {
-        return `Leverage exceeds market max (${maxLev}x). Increase aUSDC collateral or reduce size.`;
+        return `Leverage exceeds market max (${maxLev}x). Increase ${stableSym} collateral or reduce size.`;
       }
     }
     if (!rfqQuote) return "";
@@ -930,7 +934,7 @@ export function OrderTicket({
           leverage: effectiveLev,
           stakeLabel:
             collateralDenom === "ausdc"
-              ? `$${Number(flashStakeUsd).toFixed(0)} aUSDC`
+              ? `$${Number(flashStakeUsd).toFixed(0)} ${stableSym}`
               : `${formatToken6(preview.collAmt6)} GNOT`,
           createdAtMs: Date.now(),
         };
@@ -1205,7 +1209,7 @@ export function OrderTicket({
                   className={`ft-denom-btn ${collateralDenom === "ausdc" ? "active" : ""}`}
                   onClick={() => setCollateralDenom("ausdc")}
                 >
-                  aUSDC
+                  {stableSym}
                 </button>
                 <button
                   type="button"
@@ -1460,7 +1464,7 @@ export function OrderTicket({
           </div>
 
           <div className="ft-v1-note" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-            <span>aUSDC · FLAT · 0% Skew Impact</span>
+            <span>{stableSym} · FLAT · 0% Skew Impact</span>
             <span className="mono" style={{ color: "var(--cyan)" }}>
               Taker {(engineState?.rfq_taker_fee_bps ?? 2)} bp · ±{((engineState?.rfq_max_oracle_dev_bps ?? 100) / 100).toFixed(2)}%
             </span>
@@ -1497,14 +1501,14 @@ export function OrderTicket({
           {!effReduceOnly && (
             <div className="field-group">
               <div className="field-label">
-                <span>aUSDC Collateral (Max {maxLev}x)</span>
+                <span>{stableSym} Collateral (Max {maxLev}x)</span>
                 {account && (
                   <span
                     className="mono"
                     style={{ cursor: "pointer" }}
                     onClick={() => setRfqCollInput(formatFixedFloor(toSafeBigInt(ausdcBalance), 6, 6))}
                   >
-                    Avail: {formatToken6(ausdcBalance)} aUSDC
+                    Avail: {formatToken6(ausdcBalance)} {stableSym}
                   </span>
                 )}
               </div>
@@ -1513,9 +1517,9 @@ export function OrderTicket({
                   value={rfqCollInput}
                   onChange={(e) => setRfqCollInput(e.target.value)}
                   placeholder="100"
-                  aria-label="RFQ aUSDC collateral"
+                  aria-label={`RFQ ${stableSym} collateral`}
                 />
-                <span className="input-suffix">aUSDC</span>
+                <span className="input-suffix">{stableSym}</span>
               </div>
             </div>
           )}
@@ -1597,7 +1601,7 @@ export function OrderTicket({
                 </div>
                 <div className="summary-row" style={{ fontSize: 11 }}>
                   <span>RFQ Taker Fee ({engineState?.rfq_taker_fee_bps ?? 2} bp)</span>
-                  <strong>{formatUsd8(feeUsd8)} aUSDC</strong>
+                  <strong>{formatUsd8(feeUsd8)} {stableSym}</strong>
                 </div>
                 <div className="summary-row" style={{ fontSize: 11 }}>
                   <span>Maker Counterparty</span>
@@ -1679,7 +1683,7 @@ export function OrderTicket({
                 <span>Collateral ({collateralDenom === "ugnot" ? `${Number(ugnotFactorBps) / 100}% Factor` : "100% USD"})</span>
                 {account && (
                   <span className="mono" style={{ cursor: "pointer" }} onClick={() => applyPercent(100)}>
-                    Avail: {formatToken6(availTokenDisplay)} {collateralDenom === "ausdc" ? "aUSDC" : "GNOT"}
+                    Avail: {formatToken6(availTokenDisplay)} {collateralDenom === "ausdc" ? stableSym : "GNOT"}
                   </span>
                 )}
               </div>
@@ -1696,7 +1700,7 @@ export function OrderTicket({
                   }}
                   onClick={() => setCollateralDenom("ausdc")}
                 >
-                  aUSDC
+                  {stableSym}
                 </button>
                 <button
                   className={`side-btn ${collateralDenom === "ugnot" ? "active" : ""}`}
@@ -1720,8 +1724,16 @@ export function OrderTicket({
                   placeholder={collateralDenom === "ausdc" ? "100.00" : "1000.00"}
                   aria-label="Collateral amount"
                 />
-                <span className="input-suffix">{collateralDenom === "ausdc" ? "aUSDC" : "GNOT"}</span>
+                <span className="input-suffix">{collateralDenom === "ausdc" ? stableSym : "GNOT"}</span>
               </div>
+              {collateralDenom === "ausdc" && account && ausdcBalance === 0 && safeMintUrl && (
+                <div className="ft-hint">
+                  Need collateral?{" "}
+                  <a href={safeMintUrl} target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>
+                    Mint {stableSym} ↗
+                  </a>
+                </div>
+              )}
 
               <div className="pct-row">
                 {[10, 25, 50, 75, 100].map((pct) => (
@@ -1905,7 +1917,7 @@ export function OrderTicket({
             {preview && preview.makerRebateUSD8 > 0n && (
               <div className="summary-row">
                 <span>Est. Maker Rebate</span>
-                <strong className="pos-long">+{formatUsd8(preview.makerRebateUSD8)} aUSDC</strong>
+                <strong className="pos-long">+{formatUsd8(preview.makerRebateUSD8)} {stableSym}</strong>
               </div>
             )}
             {(market?.cow_fee_discount_bps ?? 0) > 0 && effectiveFeeMode === "FLAT" && (
@@ -2010,8 +2022,8 @@ export function OrderTicket({
           Margin Account
         </div>
         <div className="summary-row">
-          <span>aUSDC Wallet</span>
-          <strong>{account ? `${formatToken6(ausdcBalance)} aUSDC` : "—"}</strong>
+          <span>{stableSym} Wallet</span>
+          <strong>{account ? `${formatToken6(ausdcBalance)} ${stableSym}` : "—"}</strong>
         </div>
         <div className="summary-row">
           <span>GNOT Wallet</span>

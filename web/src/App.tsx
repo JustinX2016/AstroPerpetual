@@ -125,8 +125,8 @@ const FALLBACK_NETWORK: NetworkConfig = {
   gnowebUrl: "https://gno.land",
   explorerUrl: "https://gnoscan.io",
   faucetUrl: "",
-  boltUrl: "https://astroteam.site/api/bolt",
-  aggregatorUrl: "https://astroteam.site/api/pull",
+  boltUrl: "https://astroteam.site/api/mainnet/bolt",
+  aggregatorUrl: "https://astroteam.site/api/mainnet/pull",
   indexerUrl: "",
   rfqUrl: "",
   engineRealm: "gno.land/r/nym-astro000/astroperp_v2/engine",
@@ -939,6 +939,7 @@ export function App() {
 
           {tab === "rewards" && (
             <RewardsView
+              network={selectedNet}
               account={account}
               ausdcBalance={ausdcBal}
               markets={markets}

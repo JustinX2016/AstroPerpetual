@@ -92,10 +92,11 @@ export function LegalModal({ tab, onSelectTab, onClose, network }: LegalModalPro
                 your private keys and sign every transaction independently via Adena Wallet or <span className="mono">gnokey</span>.
               </p>
               <p style={{ margin: 0 }} className="text-secondary">
-                <strong>2. {network.id === "mainnet" ? "Gno.land Mainnet Environment" : "Testnet Environment"}:</strong>{" "}
-                {network.id === "mainnet" ? (
+                <strong>2. {network.id.startsWith("mainnet") ? "Gno.land Mainnet Environment" : "Testnet Environment"}:</strong>{" "}
+                {network.id.startsWith("mainnet") ? (
                   <>
-                    You are interacting with <span className="mono">{network.label}</span> ({network.chainId}).
+                    You are interacting with <span className="mono">{network.label}</span> ({network.chainId}) using{" "}
+                    <span className="mono">{network.quoteSymbol || "aUSDC"}</span> settlement.
                     Ensure realms are enabled on-chain and carefully verify asset balances and transaction gas fees
                     before signing any mainnet transaction.
                   </>

@@ -22,6 +22,8 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
 import { LOCALE_OPTIONS } from "../lib/locales/types";
+import { quoteTokenSymbol } from "../lib/perpMath";
+import { safeHttpUrl } from "../lib/url";
 import type { NetworkConfig, OracleTelemetry } from "../types/perp";
 import { AnimatedTabs, type AnimatedTabItem } from "./animate-ui";
 import { AstroLogo } from "./AssetBadge";
@@ -124,6 +126,7 @@ export function Header({
 
   function shortNetLabel(net: NetworkConfig): string {
     if (net.id === "mainnet") return m.nav.netLabels.mainnet ?? "Mainnet";
+    if (net.id === "mainnet-ausd") return "Mainnet (aUSDb)";
     if (net.id === "onyx") return m.nav.netLabels.onyx;
     if (net.id === "onyx-v2") return m.nav.netLabels.onyxV2 ?? "Onyx v2";
     if (net.id === "onyx-v1") return m.nav.netLabels.onyxV1;
@@ -131,6 +134,8 @@ export function Header({
     return net.label;
   }
 
+  const stableSym = quoteTokenSymbol(selectedNetwork);
+  const safeMintUrl = safeHttpUrl(selectedNetwork.mintStableUrl);
   const shortAddr = account ? `${account.slice(0, 7)}...${account.slice(-4)}` : m.nav.connectAdena;
   const activeMoreItem = moreItems.find((item) => item.id === activeTab);
   const currentLangOpt = LOCALE_OPTIONS.find((opt) => opt.code === locale) ?? LOCALE_OPTIONS[0];
@@ -166,8 +171,8 @@ export function Header({
         >
           <AstroLogo size={17} />
           <span>AstroPerp</span>
-          <span className={`brand-tag ${selectedNetwork.id === "mainnet" || selectedNetwork.id === "onyx" || selectedNetwork.id === "onyx-v2" ? "is-v2" : ""}`}>
-            {selectedNetwork.id === "mainnet" ? "MAINNET" : selectedNetwork.id === "onyx" ? "v3" : selectedNetwork.id === "onyx-v2" ? "v2" : selectedNetwork.id === "onyx-v1" ? "v1" : "DEV"}
+          <span className={`brand-tag ${selectedNetwork.id.startsWith("mainnet") || selectedNetwork.id === "onyx" || selectedNetwork.id === "onyx-v2" ? "is-v2" : ""}`}>
+            {selectedNetwork.id === "mainnet-ausd" ? "aUSDb" : selectedNetwork.id === "mainnet" ? (stableSym !== "aUSDC" ? stableSym : "MAINNET") : selectedNetwork.id === "onyx" ? "v3" : selectedNetwork.id === "onyx-v2" ? "v2" : selectedNetwork.id === "onyx-v1" ? "v1" : "DEV"}
           </span>
         </button>
 
@@ -306,7 +311,7 @@ export function Header({
           ))}
         </select>
 
-        {selectedNetwork.faucetEnabled !== false && selectedNetwork.id !== "mainnet" && (
+        {selectedNetwork.faucetEnabled !== false && !selectedNetwork.id.startsWith("mainnet") ? (
           <button
             className="btn"
             disabled={busy}
@@ -322,7 +327,19 @@ export function Header({
             <Coins size={13} />
             <span>{m.nav.faucetBtn}</span>
           </button>
-        )}
+        ) : safeMintUrl ? (
+          <a
+            className="btn"
+            href={safeMintUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ textDecoration: "none" }}
+            title={`Mint ${stableSym} via Astro aUSD CDP`}
+          >
+            <Coins size={13} />
+            <span>Mint {stableSym}</span>
+          </a>
+        ) : null}
 
         <button className={`btn-wallet ${account ? "" : "is-connect"}`} disabled={busy} onClick={onConnect}>
           {account && <span className="live-dot is-live" />}
@@ -330,7 +347,7 @@ export function Header({
           <span className="mono">{shortAddr}</span>
           {account && (
             <span className="mono wallet-bal-chip">
-              {(ausdcBalance / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 })} aUSDC
+              {(ausdcBalance / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 })} {stableSym}
             </span>
           )}
         </button>

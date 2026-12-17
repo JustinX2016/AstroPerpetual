@@ -11,6 +11,7 @@ import {
   formatFixedFloor,
   formatMarketPrice,
   formatMarketPriceNum,
+  formatStableLabel,
   formatToken6,
   formatUsd8,
   isRatioMarket,
@@ -18,6 +19,7 @@ import {
   parseDecimalToBigInt,
   previewLiqPrice,
   previewSoftLiqPrice,
+  quoteTokenSymbol,
   toSafeBigInt,
 } from "../lib/perpMath";
 import { loadFlashPresets, removeFlashPreset, type FlashBracketPreset } from "../lib/tpslPresets";
@@ -97,6 +99,7 @@ export function PortfolioTabs({
 }: PortfolioTabsProps) {
   const { m } = useI18n();
   const mt = m.dapp.trade;
+  const stableSym = quoteTokenSymbol(network);
   const [tab, setTab] = useState<"positions" | "orders" | "trades">("positions");
   const [activeOnly, setActiveOnly] = useState(false);
   const [busyKey, setBusyKey] = useState("");
@@ -621,7 +624,7 @@ export function PortfolioTabs({
                       </span>
                       <strong>{account ? mt.emptyOpenTitle : mt.emptyConnectTitle}</strong>
                       <span className="text-muted">
-                        {account ? mt.emptyOpenDesc : mt.emptyConnectDesc}
+                        {account ? mt.emptyOpenDesc : formatStableLabel(mt.emptyConnectDesc, stableSym)}
                       </span>
                       {!account && (onConnect || onOpenOnboarding) && (
                         <div style={{ display: "inline-flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
@@ -716,7 +719,7 @@ export function PortfolioTabs({
                       </td>
                       <td className="mono">{formatUsd8(p.size_usd)}</td>
                       <td className="mono">
-                        {formatToken6(p.collateral_amt)} {p.collateral_denom === "ausdc" ? "aUSDC" : "GNOT"}
+                        {formatToken6(p.collateral_amt)} {p.collateral_denom === "ausdc" ? stableSym : "GNOT"}
                       </td>
                       <td className="mono">{formatMarketPrice(p.entry_price, mkt)}</td>
                       <td className="mono">{mark ? formatMarketPrice(mark, mkt) : "—"}</td>
@@ -1057,7 +1060,7 @@ export function PortfolioTabs({
       {marginModalPos && (() => {
         const pos = marginModalPos;
         const mkt = mktByID.get(pos.market_id);
-        const unitLabel = pos.collateral_denom === "ausdc" ? "aUSDC" : "GNOT";
+        const unitLabel = pos.collateral_denom === "ausdc" ? stableSym : "GNOT";
         const delta6 = parseDecimalToBigInt(marginInput, 6) ?? 0n;
         const curColl6 = toSafeBigInt(pos.collateral_amt);
         const nextColl6 =

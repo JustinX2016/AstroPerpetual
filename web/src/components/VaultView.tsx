@@ -10,11 +10,14 @@ import {
   computeVaultUtilization,
   formatCompactUsd8,
   formatFixedFloor,
+  formatStableLabel,
   formatToken6,
   formatUsd8,
   parseDecimalToBigInt,
+  quoteTokenSymbol,
   toSafeBigInt,
 } from "../lib/perpMath";
+import { safeHttpUrl } from "../lib/url";
 import type {
   BoltTickFrame,
   EngineState,
@@ -63,6 +66,8 @@ export function VaultView({
 }: VaultViewProps) {
   const { m } = useI18n();
   const mv = m.dapp.vault;
+  const stableSym = quoteTokenSymbol(network);
+  const safeMintUrl = safeHttpUrl(network.mintStableUrl);
   const [selectedTranche, setSelectedTranche] = useState<VaultTranche>("JUNIOR");
   const [depositAmt, setDepositAmt] = useState("1000");
   const [withdrawShares, setWithdrawShares] = useState("500");
@@ -309,7 +314,7 @@ export function VaultView({
           memo: `AstroPerp RequestLPDeposit ${selectedTranche}`,
         });
         onActionDone(
-          `Queued deposit of ${depositAmt} aUSDC → ${activeShareSymbol} (${hash}). Keeper settles next block.`
+          `Queued deposit of ${depositAmt} ${stableSym} → ${activeShareSymbol} (${hash}). Keeper settles next block.`
         );
       } else {
         const batch = buildActiveBatch();
@@ -332,7 +337,7 @@ export function VaultView({
           ],
           memo: trancheEnabled ? `AstroPerp DepositLPTranche ${selectedTranche}` : "AstroPerp DepositLP",
         });
-        onActionDone(`Deposited ${depositAmt} aUSDC into ${activeShareSymbol} (${hash})`);
+        onActionDone(`Deposited ${depositAmt} ${stableSym} into ${activeShareSymbol} (${hash})`);
       }
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
@@ -474,7 +479,7 @@ export function VaultView({
     const gnotTk = ticksByFeed["GNOT/USD"];
     if (!gnotTk?.packed_observations) return onError("Missing fresh GNOT/USD Bolt tick.");
     const amt6 = parseDecimalToBigInt(rebalanceAusdc, 6);
-    if (amt6 === null || amt6 <= 0n) return onError("Invalid aUSDC amount.");
+    if (amt6 === null || amt6 <= 0n) return onError(`Invalid ${stableSym} amount.`);
     const gnotPrice8 = toSafeBigInt(Math.round(gnotTk.mark_price));
     if (gnotPrice8 <= 0n) return onError("Invalid live GNOT/USD oracle price.");
     const discountBps = toSafeBigInt(Math.max(0, Math.min(9999, Math.trunc(vault?.rebalance_discount_bps ?? 50))));
@@ -535,7 +540,7 @@ export function VaultView({
             {mv.solvencyLabel} {solvency ? `${(solvency.backing_ratio_bps / 100).toFixed(2)}%` : "—"}
           </span>
           <span className="v2-pill rebate">
-            {m.home.kpiRebateTitle} {vault ? formatToken6(vault.loss_rebate_ausdc ?? 0, 0) : "0"} aUSDC
+            {m.home.kpiRebateTitle} {vault ? formatToken6(vault.loss_rebate_ausdc ?? 0, 0) : "0"} {stableSym}
           </span>
         </div>
       </div>
@@ -547,11 +552,11 @@ export function VaultView({
             <div>
               <strong style={{ fontSize: 12.5 }}>Unpaid Profit Claims Queue Active</strong>
               <div className="text-secondary" style={{ fontSize: 11.5 }}>
-                Pending queue: <span className="mono">{formatToken6(totalUnpaidClaims6)} aUSDC</span> · Funded
-                claimable: <span className="mono pos-long">{formatToken6(vault?.claimable_ausdc ?? 0)} aUSDC</span>
+                Pending queue: <span className="mono">{formatToken6(totalUnpaidClaims6)} {stableSym}</span> · Funded
+                claimable: <span className="mono pos-long">{formatToken6(vault?.claimable_ausdc ?? 0)} {stableSym}</span>
                 {account && userUnpaidClaimAusdc > 0 && (
                   <>
-                    {" · "}Your owed claim: <strong className="mono pos-long">{formatToken6(userUnpaidClaimAusdc)} aUSDC</strong>
+                    {" · "}Your owed claim: <strong className="mono pos-long">{formatToken6(userUnpaidClaimAusdc)} {stableSym}</strong>
                   </>
                 )}
                 . LP withdrawals remain paused until unpaid claims clear.
@@ -573,8 +578,8 @@ export function VaultView({
 
       <div className="grid-4">
         <div className="kpi-tile">
-          <span className="stat-label">{mv.tvlLabel}</span>
-          <span className="kpi-val">{vault ? `${formatToken6(vault.lp_pool_ausdc)} aUSDC` : "—"}</span>
+          <span className="stat-label">{formatStableLabel(mv.tvlLabel, stableSym)}</span>
+          <span className="kpi-val">{vault ? `${formatToken6(vault.lp_pool_ausdc)} ${stableSym}` : "—"}</span>
           <span className="kpi-sub">
             ALP: <span className="mono">{vault ? formatToken6(vault.alp_total_supply) : "—"}</span>
             {trancheEnabled && (
@@ -636,7 +641,7 @@ export function VaultView({
       <div className="grid-2">
         <div className="card-panel">
           <div className="pane-bar">
-            <strong style={{ fontSize: 12 }}>Protocol Fee Waterfall (aUSDC)</strong>
+            <strong style={{ fontSize: 12 }}>Protocol Fee Waterfall ({stableSym})</strong>
             <span className="v2-pill cow">P1 Economically Rebalanced</span>
           </div>
           <div className="card-panel-body" style={{ gap: 10 }}>
@@ -681,7 +686,7 @@ export function VaultView({
                 <div className="field-label">
                   <span>ugnot PnL Reserve</span>
                   <span className="mono">
-                    {formatToken6(ugnotReserve6, 0)} / {ugnotReserveTarget6 > 0 ? formatToken6(ugnotReserveTarget6, 0) : "0"} aUSDC
+                    {formatToken6(ugnotReserve6, 0)} / {ugnotReserveTarget6 > 0 ? formatToken6(ugnotReserveTarget6, 0) : "0"} {stableSym}
                   </span>
                 </div>
                 <div className="gauge-track" style={{ marginTop: 4 }}>
@@ -781,7 +786,7 @@ export function VaultView({
               </div>
               <div className="v2-tranche-meta">
                 <span>
-                  TVL: <b className="mono">{formatToken6(juniorPoolAusdc)}</b> aUSDC
+                  TVL: <b className="mono">{formatToken6(juniorPoolAusdc)}</b> {stableSym}
                 </span>
                 <span>
                   Your Bal: <b className="mono">{vault ? formatToken6(vault.user_alp_balance) : "0.00"}</b> ALP
@@ -823,7 +828,7 @@ export function VaultView({
               </div>
               <div className="v2-tranche-meta">
                 <span>
-                  TVL: <b className="mono">{formatToken6(seniorPoolAusdc)}</b> aUSDC
+                  TVL: <b className="mono">{formatToken6(seniorPoolAusdc)}</b> {stableSym}
                 </span>
                 <span>
                   Your Bal: <b className="mono">{vault ? formatToken6(vault.user_salp_balance ?? 0) : "0.00"}</b> sALP
@@ -850,7 +855,7 @@ export function VaultView({
       <div className="grid-3">
         <div className="card-panel">
           <div className="pane-bar">
-            <strong style={{ fontSize: 12 }}>{mv.depositTitlePrefix} → {activeShareSymbol}</strong>
+            <strong style={{ fontSize: 12 }}>{formatStableLabel(mv.depositTitlePrefix, stableSym)} → {activeShareSymbol}</strong>
             <span className="mono text-muted" style={{ fontSize: 11 }}>
               {selectedTranche} · Fee {lpFeeBps / 100}%{isV3Queue ? ` · +${(minExecFeeUgnot / 1e6).toFixed(2)} GNOT` : ""}
             </span>
@@ -859,19 +864,31 @@ export function VaultView({
             <div className="field-group">
               <div className="field-label">
                 <span>Amount</span>
-                {account && (
-                  <span
-                    className="mono"
-                    style={{ cursor: "pointer" }}
-                    onClick={() => setDepositAmt(formatFixedFloor(toSafeBigInt(ausdcBalance), 6, 6))}
-                  >
-                    Wallet: {formatToken6(ausdcBalance)} aUSDC
-                  </span>
-                )}
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  {safeMintUrl && (
+                    <a
+                      href={safeMintUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontSize: 10.5, color: "var(--cyan)", textDecoration: "none" }}
+                    >
+                      Mint {stableSym} ↗
+                    </a>
+                  )}
+                  {account && (
+                    <span
+                      className="mono"
+                      style={{ cursor: "pointer" }}
+                      onClick={() => setDepositAmt(formatFixedFloor(toSafeBigInt(ausdcBalance), 6, 6))}
+                    >
+                      Wallet: {formatToken6(ausdcBalance)} {stableSym}
+                    </span>
+                  )}
+                </span>
               </div>
               <div className="input-box">
                 <input value={depositAmt} onChange={(e) => setDepositAmt(e.target.value)} />
-                <span className="input-suffix">aUSDC</span>
+                <span className="input-suffix">{stableSym}</span>
               </div>
               <div className="ft-hint">
                 Est. mint: <span className="mono">{formatToken6(estMintShares6)} {activeShareSymbol}</span>
@@ -883,7 +900,7 @@ export function VaultView({
               </div>
               {depositInsufficientBal && (
                 <div className="ft-hint is-warn">
-                  Insufficient aUSDC balance (wallet has {formatToken6(ausdcBalance)} aUSDC).
+                  Insufficient {stableSym} balance (wallet has {formatToken6(ausdcBalance)} {stableSym}).
                 </div>
               )}
               {depositPaused && (
@@ -943,7 +960,7 @@ export function VaultView({
                 <span className="input-suffix">{activeShareSymbol}</span>
               </div>
               <div className="ft-hint">
-                Est. payout: <span className="mono">{formatToken6(estNetWithdrawAusdc6)} aUSDC</span>
+                Est. payout: <span className="mono">{formatToken6(estNetWithdrawAusdc6)} {stableSym}</span>
                 {isV3Queue && ` · +${(minExecFeeUgnot / 1e6).toFixed(2)} GNOT bounty`}
               </div>
               {account && withdrawShares6 > toSafeBigInt(userActiveBalance) && (
@@ -958,7 +975,7 @@ export function VaultView({
               )}
               {withdrawBlockedByClaims && (
                 <div className="ft-hint is-warn">
-                  LP withdrawals are paused while {formatToken6(totalUnpaidClaims6)} aUSDC unpaid profit claims remain open.
+                  LP withdrawals are paused while {formatToken6(totalUnpaidClaims6)} {stableSym} unpaid profit claims remain open.
                 </div>
               )}
               {withdrawCushionBreach && (
@@ -993,21 +1010,21 @@ export function VaultView({
           <div className="card-panel-body">
             <div className="field-group">
               <div className="field-label">
-                <span>Spend aUSDC</span>
+                <span>Spend {stableSym}</span>
                 <span className="mono">
                   Treasury: {vault ? formatToken6(vault.treasury_ugnot) : "0"} GNOT
                 </span>
               </div>
               <div className="input-box">
                 <input value={rebalanceAusdc} onChange={(e) => setRebalanceAusdc(e.target.value)} />
-                <span className="input-suffix">aUSDC</span>
+                <span className="input-suffix">{stableSym}</span>
               </div>
               <div className="ft-hint">
                 Refills unpaid claims → ugnot PnL reserve → LP pool.
               </div>
             </div>
             <button className="btn" style={{ height: 36, width: "100%" }} disabled={busy} onClick={buyTreasuryUgnot}>
-              {mv.swapGnotBtn}
+              {formatStableLabel(mv.swapGnotBtn, stableSym)}
             </button>
           </div>
         </div>
@@ -1069,7 +1086,7 @@ export function VaultView({
                         </td>
                         <td className="mono">{req.tranche}</td>
                         <td className="mono">
-                          {formatToken6(req.amount)} {req.action === "DEPOSIT" ? "aUSDC" : req.tranche === "SENIOR" ? "sALP" : "ALP"}
+                          {formatToken6(req.amount)} {req.action === "DEPOSIT" ? stableSym : req.tranche === "SENIOR" ? "sALP" : "ALP"}
                         </td>
                         <td className="mono text-secondary">{formatToken6(req.min_out)}</td>
                         <td className="mono" style={{ color: expired ? "var(--short)" : ready ? "var(--long)" : "var(--warn)" }}>
@@ -1128,7 +1145,7 @@ export function VaultView({
             <thead>
               <tr>
                 <th>Bucket</th>
-                <th>aUSDC (1e6)</th>
+                <th>{stableSym} (1e6)</th>
                 <th>Native GNOT (1e6)</th>
                 <th>Purpose</th>
               </tr>
@@ -1193,7 +1210,7 @@ export function VaultView({
                   <td className="mono pos-long">{formatToken6(vault.ugnot_reserve_ausdc)}</td>
                   <td className="mono text-muted">—</td>
                   <td className="text-secondary">
-                    Dedicated aUSDC buffer absorbing ugnot-collateral profits ahead of LP &amp; Insurance (target {formatToken6(vault.ugnot_reserve_target_ausdc ?? 0, 0)} aUSDC)
+                    Dedicated {stableSym} buffer absorbing ugnot-collateral profits ahead of LP &amp; Insurance (target {formatToken6(vault.ugnot_reserve_target_ausdc ?? 0, 0)} {stableSym})
                   </td>
                 </tr>
               )}
@@ -1211,7 +1228,7 @@ export function VaultView({
                 <td className="mono">—</td>
                 <td className="text-secondary">
                   {vault?.loss_rebate_share_bps !== undefined
-                    ? `Funded by ${(vault.loss_rebate_share_bps / 100).toFixed(1)}% of aUSDC fees + crowded funding to rebate counter-skew losses`
+                    ? `Funded by ${(vault.loss_rebate_share_bps / 100).toFixed(1)}% of ${stableSym} fees + crowded funding to rebate counter-skew losses`
                     : "Counter-skew loss rebate reserve"}
                 </td>
               </tr>

@@ -11,11 +11,13 @@
 param(
     [string]$Namespace = "nym-astro000",
     [string]$Prefix = "astroperp_v2",
+    [string]$BasePrefix = "",
+    [string]$StablecoinRealm = "",
     [string]$OracleNamespace = "",
     [string]$OraclePrefix = "astrooracle",
     [string]$ChainID = "gnoland-1",
     [string]$Remote = "https://rpc.gno.land:443",
-    [string]$BoltUrl = "https://astroteam.site/api/bolt",
+    [string]$BoltUrl = "https://astroteam.site/api/mainnet/bolt",
     [Parameter(Mandatory = $true)][string]$KeyName,
     [string]$HomeDir = "",
     [string]$Password = "",
@@ -34,7 +36,10 @@ $ErrorActionPreference = "Stop"
 
 $Namespace = $Namespace.Trim().Trim('/')
 $Prefix = $Prefix.Trim().Trim('/')
+$BasePrefix = $BasePrefix.Trim().Trim('/')
+$StablecoinRealm = $StablecoinRealm.Trim().Trim('/')
 $OraclePrefix = $OraclePrefix.Trim().Trim('/')
+$EffectiveBasePrefix = if ([string]::IsNullOrWhiteSpace($BasePrefix)) { $Prefix } else { $BasePrefix }
 if ([string]::IsNullOrWhiteSpace($OracleNamespace)) {
     $OracleNamespace = $Namespace
 } else {
@@ -53,8 +58,8 @@ if ([string]::IsNullOrWhiteSpace($GnokeyBin)) {
     }
 }
 
-$AusdcPath   = "gno.land/r/$Namespace/$Prefix/ausdc"
-$AdapterPath = "gno.land/r/$Namespace/$Prefix/oracle_adapter"
+$AusdcPath   = if (-not [string]::IsNullOrWhiteSpace($StablecoinRealm)) { $StablecoinRealm } else { "gno.land/r/$Namespace/$Prefix/ausdc" }
+$AdapterPath = "gno.land/r/$Namespace/$EffectiveBasePrefix/oracle_adapter"
 $VaultPath   = "gno.land/r/$Namespace/$Prefix/lp_vault"
 $EnginePath  = "gno.land/r/$Namespace/$Prefix/engine"
 $OraclePath  = "gno.land/r/$OracleNamespace/$OraclePrefix/oracle_v2"
@@ -156,8 +161,26 @@ if ([string]$engineState.vault -ne $vaultAddr) {
     Write-Host "[SKIP] Engine vault already set to $vaultAddr" -ForegroundColor DarkGray
 }
 
+$configuredFeeds = New-Object 'System.Collections.Generic.HashSet[string]'
+try {
+    $adapterJson = Query-QEvalJSON "$AdapterPath.ExportAdapterJSON()"
+    if ($adapterJson -and $adapterJson.policies) {
+        foreach ($pol in $adapterJson.policies) {
+            if ([int64](Get-PropVal $pol "max_age_sec" 0) -gt 0 -and $pol.feed_id) {
+                [void]$configuredFeeds.Add([string]$pol.feed_id)
+            }
+        }
+    }
+} catch {
+    Write-Warning "Could not read $AdapterPath.ExportAdapterJSON() ($_); will call ConfigureFeed."
+}
+
 foreach ($feed in @("BTC/USD", "ETH/USD", "ATOM/USD", "GNOT/USD", "USDC/USD")) {
-    Invoke-RealmCall -PkgPath $AdapterPath -Func "ConfigureFeed" -CallArgs @($feed, "60", "0", "false", "0", "0", "0")
+    if ($configuredFeeds.Contains($feed)) {
+        Write-Host "[SKIP] Oracle adapter feed already configured: $feed" -ForegroundColor DarkGray
+    } else {
+        Invoke-RealmCall -PkgPath $AdapterPath -Func "ConfigureFeed" -CallArgs @($feed, "60", "0", "false", "0", "0", "0")
+    }
 }
 
 Write-Host "==> [3/5] Registering 7 AstroPerp markets + risk guards (idempotent)..." -ForegroundColor Cyan

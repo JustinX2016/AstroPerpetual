@@ -2,7 +2,7 @@ import { ArrowRight, Check, Coins, Copy, ExternalLink, ShieldAlert, Wallet, X } 
 import { useEffect, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
 import { useI18n } from "../lib/i18n";
-import { formatToken6 } from "../lib/perpMath";
+import { formatToken6, quoteTokenSymbol } from "../lib/perpMath";
 import { safeHttpUrl } from "../lib/url";
 import type { NetworkConfig } from "../types/perp";
 
@@ -62,9 +62,11 @@ export function OnboardingModal({
   const step4Done = ausdcBalance > 0 || hasTraded;
   const completedCount = [step1Done, step2Done, step3Done, step4Done].filter(Boolean).length;
 
-  const hasFaucet = network.faucetEnabled !== false && network.id !== "mainnet";
-  const isMainnet = network.id === "mainnet";
+  const hasFaucet = network.faucetEnabled !== false && !network.id.startsWith("mainnet");
+  const isMainnet = network.id.startsWith("mainnet");
+  const stableSym = quoteTokenSymbol(network);
   const safeFaucetUrl = hasFaucet ? safeHttpUrl(network.faucetUrl) : "";
+  const safeMintUrl = safeHttpUrl(network.mintStableUrl);
 
   return (
     <div
@@ -173,10 +175,14 @@ export function OnboardingModal({
           <div className={`onboard-step ${step4Done ? "is-done" : ""}`}>
             <div className="onboard-step-num mono">{step4Done ? <Check size={13} /> : "04"}</div>
             <div className="onboard-step-copy">
-              <strong>{hasFaucet ? t.step4Title : "Collateral aUSDC"}</strong>
+              <strong>{hasFaucet ? t.step4Title : `Mint ${stableSym} Collateral`}</strong>
               <span className="text-secondary">
-                <span className="mono">{formatToken6(ausdcBalance)} aUSDC</span> ·{" "}
-                {hasFaucet ? "Zero-KYC Testnet Collateral" : "Mainnet collateral (no public faucet)"}
+                <span className="mono">{formatToken6(ausdcBalance)} {stableSym}</span> ·{" "}
+                {hasFaucet
+                  ? "Zero-KYC Testnet Collateral"
+                  : safeMintUrl
+                    ? `CDP-backed Astro aUSD (${stableSym}) on ${network.chainId}`
+                    : "Mainnet collateral (no public faucet)"}
               </span>
             </div>
             {hasFaucet ? (
@@ -190,6 +196,17 @@ export function OnboardingModal({
                 <Coins size={12} />
                 <span>{t.step4Btn}</span>
               </button>
+            ) : safeMintUrl ? (
+              <a
+                className="btn btn-primary btn-sm"
+                href={safeMintUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ textDecoration: "none" }}
+              >
+                <span>Mint {stableSym}</span>
+                <ExternalLink size={12} />
+              </a>
             ) : (
               <span className="v2-pill">Bridge / Swap</span>
             )}

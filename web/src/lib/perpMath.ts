@@ -1,4 +1,12 @@
-import type { BoltTickFrame, CandleBar, CollateralDenom, FeeMode, MarketInfo, PositionInfo, TickPoint } from "../types/perp";
+import type { BoltTickFrame, CandleBar, CollateralDenom, FeeMode, MarketInfo, NetworkConfig, PositionInfo, TickPoint } from "../types/perp";
+
+export function quoteTokenSymbol(net?: Pick<NetworkConfig, "quoteSymbol">): string {
+  return net?.quoteSymbol?.trim() || "aUSDC";
+}
+
+export function formatStableLabel(text: string, stableSym: string): string {
+  return stableSym === "aUSDC" ? text : text.replace(/aUSDC/g, stableSym);
+}
 
 const PRICE_SCALE = 100_000_000n;
 const TOKEN_SCALE = 1_000_000n;

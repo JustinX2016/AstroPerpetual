@@ -2,7 +2,7 @@ import { Activity, ArrowRight, Check, Copy, Search, Trophy } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
 import { useI18n } from "../lib/i18n";
-import { formatCompactUsd8, formatToken6, formatUsd8 } from "../lib/perpMath";
+import { formatCompactUsd8, formatToken6, formatUsd8, quoteTokenSymbol } from "../lib/perpMath";
 import type { LeaderboardEntry, NetworkConfig, TradeRecordInfo, VaultState } from "../types/perp";
 import { SpotlightCard } from "./animate-ui";
 
@@ -26,6 +26,7 @@ export function LeaderboardView({
 }: LeaderboardViewProps) {
   const { m } = useI18n();
   const ml = m.dapp.leaderboard;
+  const stableSym = quoteTokenSymbol(network);
   const [copiedAddr, setCopiedAddr] = useState("");
   const [query, setQuery] = useState("");
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -96,7 +97,7 @@ export function LeaderboardView({
         <div className="kpi-tile">
           <span className="stat-label">{ml.poolLabel}</span>
           <span className="kpi-val pos-long">
-            {vaultState ? `${formatToken6(vaultState.loss_rebate_ausdc ?? 0, 0)} aUSDC` : "—"}
+            {vaultState ? `${formatToken6(vaultState.loss_rebate_ausdc ?? 0, 0)} ${stableSym}` : "—"}
           </span>
           <span className="kpi-sub">{m.home.kpiRebateSub}</span>
         </div>

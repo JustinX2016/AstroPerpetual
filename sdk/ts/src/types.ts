@@ -8,6 +8,8 @@ export interface AstroPerpConfig {
   chainId: string;
   rpcUrl: string;
   fallbackRpcUrls?: string[];
+  quoteSymbol?: string;
+  mintStableUrl?: string;
   engineRealm: string;
   vaultRealm: string;
   ausdcRealm: string;

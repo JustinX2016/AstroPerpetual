@@ -1,4 +1,4 @@
-export { AstroPerpClient, MAINNET_PERP_PRESET, ONYX_PERP_PRESET, unwrapGnoStringResult } from "./client.js";
+export { AstroPerpClient, MAINNET_AUSD_PERP_PRESET, MAINNET_PERP_PRESET, ONYX_PERP_PRESET, unwrapGnoStringResult } from "./client.js";
 export {
   ceilDivBigInt,
   computePnLShareCloseFee,

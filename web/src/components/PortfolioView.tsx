@@ -13,6 +13,7 @@ import {
   isRatioMarket,
   previewLiqPrice,
   previewSoftLiqPrice,
+  quoteTokenSymbol,
   toSafeBigInt,
 } from "../lib/perpMath";
 import type {
@@ -78,6 +79,7 @@ export function PortfolioView({
 }: PortfolioViewProps) {
   const { m } = useI18n();
   const mp = m.dapp.portfolio;
+  const stableSym = quoteTokenSymbol(network);
   const [subTab, setSubTab] = useState<PortSubTab>("positions");
 
   const mktById = useMemo(() => new Map(markets.map((m) => [m.market_id, m])), [markets]);
@@ -236,7 +238,7 @@ export function PortfolioView({
         <div className="grid-4">
           <div className="kpi-tile">
             <span className="stat-label">Account Equity Tracking</span>
-            <span className="kpi-sub">Spot aUSDC + GNOT, isolated perp margin, and ALP/sALP LP positions.</span>
+            <span className="kpi-sub">Spot {stableSym} + GNOT, isolated perp margin, and ALP/sALP LP positions.</span>
           </div>
           <div className="kpi-tile">
             <span className="stat-label">Perp Margin &amp; Soft Liq</span>
@@ -244,7 +246,7 @@ export function PortfolioView({
           </div>
           <div className="kpi-tile">
             <span className="stat-label">CoW &amp; Skew Savings</span>
-            <span className="kpi-sub">Verify cumulative fee waivers, maker rebates, and loss rebates paid in aUSDC.</span>
+            <span className="kpi-sub">Verify cumulative fee waivers, maker rebates, and loss rebates paid in {stableSym}.</span>
           </div>
           <div className="kpi-tile">
             <span className="stat-label">PnL Cards &amp; CSV Export</span>
@@ -256,7 +258,7 @@ export function PortfolioView({
   }
 
   const allocSegments = [
-    { label: "Wallet aUSDC", val: walletAusdcUsd8, color: "var(--brand-light)" },
+    { label: `Wallet ${stableSym}`, val: walletAusdcUsd8, color: "var(--brand-light)" },
     { label: "Wallet GNOT", val: walletGnotUsd8, color: "#93c5fd" },
     { label: "Perp Equity", val: perpEquityUsd8, color: "var(--cyan)" },
     { label: "Junior ALP", val: alpValueUsd8, color: "#34d399" },
@@ -294,7 +296,7 @@ export function PortfolioView({
           <span className="stat-label">{mp.totalEquity}</span>
           <span className="kpi-val">{formatUsd8(totalEquityUsd8)}</span>
           <span className="kpi-sub mono">
-            {formatToken6(ausdcBalance)} aUSDC · {formatToken6(ugnotBalance)} GNOT
+            {formatToken6(ausdcBalance)} {stableSym} · {formatToken6(ugnotBalance)} GNOT
           </span>
         </div>
 
@@ -499,7 +501,7 @@ export function PortfolioView({
                         </td>
                         <td className="mono">{formatUsd8(p.size_usd)}</td>
                         <td className="mono">
-                          {formatToken6(p.collateral_amt)} {p.collateral_denom === "ausdc" ? "aUSDC" : "GNOT"}
+                          {formatToken6(p.collateral_amt)} {p.collateral_denom === "ausdc" ? stableSym : "GNOT"}
                         </td>
                         <td className="mono">
                           {entryFmt} → {markFmt}

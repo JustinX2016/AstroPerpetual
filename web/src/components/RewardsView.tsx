@@ -1,12 +1,13 @@
 import { ArrowRight, Check, Gift, Repeat, ShieldCheck, Sparkles, Trophy, Wallet } from "lucide-react";
 import { useMemo } from "react";
 import { useI18n } from "../lib/i18n";
-import { formatCompactUsd8, formatToken6, formatUsd8, isRatioMarket } from "../lib/perpMath";
-import type { EngineState, MarketInfo, PositionInfo, TradeRecordInfo, VaultState } from "../types/perp";
+import { formatCompactUsd8, formatToken6, formatUsd8, isRatioMarket, quoteTokenSymbol } from "../lib/perpMath";
+import type { EngineState, MarketInfo, NetworkConfig, PositionInfo, TradeRecordInfo, VaultState } from "../types/perp";
 import { SpotlightCard } from "./animate-ui";
 import type { AppTab } from "./Header";
 
 interface RewardsViewProps {
+  network?: NetworkConfig;
   account: string;
   ausdcBalance: number;
   markets: MarketInfo[];
@@ -21,6 +22,7 @@ interface RewardsViewProps {
 }
 
 export function RewardsView({
+  network,
   account,
   ausdcBalance,
   markets,
@@ -35,6 +37,7 @@ export function RewardsView({
 }: RewardsViewProps) {
   const { m } = useI18n();
   const mr = m.dapp.rewards;
+  const stableSym = quoteTokenSymbol(network);
   const mktById = useMemo(() => new Map(markets.map((m) => [m.market_id, m])), [markets]);
 
   const userTrades = useMemo(
@@ -113,7 +116,7 @@ export function RewardsView({
           <span className="stat-label">{mr.poolLabel}</span>
           <span className="kpi-val" style={{ color: "var(--cyan)" }}>
             {vaultState?.loss_rebate_ausdc !== undefined
-              ? `${formatToken6(vaultState.loss_rebate_ausdc)} aUSDC`
+              ? `${formatToken6(vaultState.loss_rebate_ausdc)} ${stableSym}`
               : "—"}
           </span>
           <span className="kpi-sub">
@@ -265,7 +268,7 @@ export function RewardsView({
                   <th>Market</th>
                   <th>Side</th>
                   <th>Size</th>
-                  <th style={{ textAlign: "right" }}>Rebate (aUSDC)</th>
+                  <th style={{ textAlign: "right" }}>Rebate ({stableSym})</th>
                 </tr>
               </thead>
               <tbody>
@@ -274,7 +277,7 @@ export function RewardsView({
                     <td colSpan={4} className="empty-cell">
                       No counter-skew rebates distributed yet. Pool holds{" "}
                       <span className="mono">
-                        {vaultState?.loss_rebate_ausdc !== undefined ? `${formatToken6(vaultState.loss_rebate_ausdc)} aUSDC` : "—"}
+                        {vaultState?.loss_rebate_ausdc !== undefined ? `${formatToken6(vaultState.loss_rebate_ausdc)} ${stableSym}` : "—"}
                       </span>{" "}
                       ready to pay counter-skew fills (+2 bps maker rebate + up to 20% loss rebate).
                     </td>

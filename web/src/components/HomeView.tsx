@@ -34,6 +34,7 @@ import {
   formatToken6,
   formatUsd8,
   isRatioMarket,
+  quoteTokenSymbol,
   toSafeBigInt,
 } from "../lib/perpMath";
 import { safeHttpUrl } from "../lib/url";
@@ -147,7 +148,9 @@ export function HomeView({
 
   const isV2Engine = engineState?.total_cow_matched_usd !== undefined;
   const isV3Engine = engineState?.lp_commit_required !== undefined;
-  const isMainnet = network.id === "mainnet";
+  const isMainnet = network.id.startsWith("mainnet");
+  const stableSym = quoteTokenSymbol(network);
+  const safeMintUrl = safeHttpUrl(network.mintStableUrl);
   const isPartialNet = network.status === "partial" || !engineState;
   const showFaucet = network.faucetEnabled !== false && !isMainnet;
   const gnowebBase = network.gnowebUrl.trim().replace(/\/+$/, "");
@@ -317,12 +320,14 @@ export function HomeView({
       role: "AstroOracle v2 Ed25519 bridge, causal staleness & GnoSwap TWAP deviation hooks",
     },
     {
-      name: "ausdc",
+      name: stableSym === "aUSDC" ? "ausdc" : `ausd (${stableSym})`,
       path: network.ausdcRealm,
       addr: "",
       role: showFaucet
         ? "GRC20 6-decimal settlement asset with permissionless testnet faucet"
-        : "GRC20 6-decimal settlement collateral asset on Gno.land",
+        : stableSym === "aUSDC"
+          ? "GRC20 6-decimal settlement collateral asset on Gno.land"
+          : `CDP-backed Astro aUSD (${stableSym}) 6-decimal settlement collateral`,
     },
   ];
 
@@ -675,7 +680,7 @@ export function HomeView({
             <span className="kpi-sub">
               {trancheEnabled
                 ? `ALP ${formatToken6(juniorPoolAusdc, 0)} · sALP ${formatToken6(seniorPoolAusdc, 0)}`
-                : "Single-asset aUSDC · ALP pool"}
+                : `Single-asset ${stableSym} · ALP pool`}
             </span>
           </SpotlightCard>
 
@@ -970,10 +975,10 @@ export function HomeView({
                 {mh.rebateBoxBadge}
               </span>
               <div className="hv2-rebate-bal mono">
-                {vaultState ? `${formatToken6(vaultState.loss_rebate_ausdc ?? 0)} aUSDC` : "—"}
+                {vaultState ? `${formatToken6(vaultState.loss_rebate_ausdc ?? 0)} ${stableSym}` : "—"}
               </div>
               <p className="text-secondary" style={{ margin: 0, fontSize: 12 }}>
-                <strong>{((vaultState?.loss_rebate_share_bps ?? 500) / 100).toFixed(1)}%</strong> aUSDC fees +{" "}
+                <strong>{((vaultState?.loss_rebate_share_bps ?? 500) / 100).toFixed(1)}%</strong> {stableSym} fees +{" "}
                 <strong>20%</strong> funding
               </p>
               <button
@@ -1223,7 +1228,7 @@ export function HomeView({
             <div className="v2-cushion-wrap">
               <div className="field-label" style={{ marginBottom: 7 }}>
                 <span>
-                  {mh.vaultSplitTitle}: {vaultState ? `${formatToken6(vaultState.lp_pool_ausdc, 0)} aUSDC` : "—"} (
+                  {mh.vaultSplitTitle}: {vaultState ? `${formatToken6(vaultState.lp_pool_ausdc, 0)} ${stableSym}` : "—"} (
                   {juniorPct.toFixed(1)}% / {seniorPct.toFixed(1)}%)
                 </span>
                 <span className="mono text-muted" style={{ fontSize: 11 }}>
@@ -1244,7 +1249,7 @@ export function HomeView({
                   <span className="v2-pill pnl">1.0x Weight · {juniorFeePct}% Eff.</span>
                 </div>
                 <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
-                  {formatToken6(juniorPoolAusdc, 2)} aUSDC
+                  {formatToken6(juniorPoolAusdc, 2)} {stableSym}
                 </div>
                 <span className="text-secondary" style={{ fontSize: 12 }}>
                   {mh.vaultJuniorDesc}
@@ -1257,7 +1262,7 @@ export function HomeView({
                   <span className="v2-pill cow">{seniorFeeMult}x/{seniorGainMult}x · {seniorFeePct}% Eff.</span>
                 </div>
                 <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
-                  {formatToken6(seniorPoolAusdc, 2)} aUSDC
+                  {formatToken6(seniorPoolAusdc, 2)} {stableSym}
                 </div>
                 <span className="text-secondary" style={{ fontSize: 12 }}>
                   {mh.vaultSeniorDesc}
@@ -1571,7 +1576,7 @@ export function HomeView({
               <div className="hv2-solv-cell">
                 <span className="stat-label">{mh.solvRebateLabel}</span>
                 <strong className="mono" style={{ color: "var(--cyan)" }}>
-                  {solvency ? formatUsd8(solvency.loss_rebate_usd ?? 0) : vaultState ? `${formatToken6(vaultState.loss_rebate_ausdc ?? 0)} aUSDC` : "—"}
+                  {solvency ? formatUsd8(solvency.loss_rebate_usd ?? 0) : vaultState ? `${formatToken6(vaultState.loss_rebate_ausdc ?? 0)} ${stableSym}` : "—"}
                 </strong>
               </div>
               <div className="hv2-solv-cell">
@@ -1698,7 +1703,7 @@ export function HomeView({
               </span>
               <span>→</span>
               <span className={ausdcBalance > 0 ? "pos-long" : ""}>
-                {ausdcBalance > 0 ? <Check size={12} /> : null} {isMainnet ? "03 Hold aUSDC & Trade" : mh.ctaStep3}
+                {ausdcBalance > 0 ? <Check size={12} /> : null} {isMainnet ? `03 Hold ${stableSym} & Trade` : mh.ctaStep3}
               </span>
             </div>
           </div>
@@ -1712,7 +1717,18 @@ export function HomeView({
               <Coins size={14} />
               <span>{isMainnet ? "Wallet Setup Guide" : mh.ctaSetup}</span>
             </RippleButton>
-            {account ? (
+            {safeMintUrl ? (
+              <a
+                className="btn-ghost home-cta-ghost"
+                href={safeMintUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}
+              >
+                <span>Mint {stableSym}</span>
+                <ExternalLink size={12} />
+              </a>
+            ) : account ? (
               showFaucet ? (
                 <button className="btn-ghost home-cta-ghost" disabled={busy} onClick={onClaimFaucet}>
                   <span>{mh.ctaFaucet}</span>

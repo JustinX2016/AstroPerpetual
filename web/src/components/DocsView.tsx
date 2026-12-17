@@ -17,7 +17,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
 import { useI18n } from "../lib/i18n";
-import { formatCompactUsd8, isRatioMarket } from "../lib/perpMath";
+import { formatCompactUsd8, isRatioMarket, quoteTokenSymbol } from "../lib/perpMath";
 import { safeHttpUrl } from "../lib/url";
 import type { EngineState, MarketInfo, NetworkConfig, VaultState } from "../types/perp";
 import type { AppTab } from "./Header";
@@ -96,18 +96,19 @@ export function DocsView({
   const seniorGainWeight = ((vaultState?.senior_pnl_gain_share_bps ?? 3000) / 10_000).toFixed(1);
   const minJuniorPct = ((vaultState?.min_junior_ratio_bps ?? 2000) / 100).toFixed(0);
 
-  const showFaucet = network.faucetEnabled !== false && network.id !== "mainnet";
+  const stableSym = quoteTokenSymbol(network);
+  const showFaucet = network.faucetEnabled !== false && !network.id.startsWith("mainnet");
   const cliFaucet = `gnokey maketx call -pkgpath "${network.ausdcRealm}" \\
   -func "Faucet" -gas-fee 1000000ugnot -gas-wanted 3000000 -broadcast \\
   -chainid "${network.chainId}" -remote "${network.rpcUrl}" <YOUR_KEY>`;
 
-  const cliVault = `# Step 1: Approve lp_vault to spend 100 aUSDC (100000000 base units)
+  const cliVault = `# Step 1: Approve lp_vault to spend 100 ${stableSym} (100000000 base units)
 gnokey maketx call -pkgpath "${network.ausdcRealm}" \\
   -func "Approve" -args "${vaultSpender}" -args "100000000" \\
   -gas-fee 1000000ugnot -gas-wanted 3000000 -broadcast \\
   -chainid "${network.chainId}" -remote "${network.rpcUrl}" <YOUR_KEY>
 
-# Step 2: Queue 2-Phase Deposit of 100 aUSDC into Senior sALP via engine (keeper settles ~1 blk)
+# Step 2: Queue 2-Phase Deposit of 100 ${stableSym} into Senior sALP via engine (keeper settles ~1 blk)
 gnokey maketx call -pkgpath "${network.engineRealm}" \\
   -func "RequestLPDeposit" -args "SENIOR" -args "100000000" -args "99000000" \\
   -send "1200000ugnot" -gas-fee 1000000ugnot -gas-wanted 10000000 -broadcast \\
@@ -331,7 +332,7 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
                   </div>
                   <div className="card-panel-body">
                     <p className="text-secondary" style={{ margin: 0, fontSize: 12.5 }}>
-                      Counter-skew opens reducing net pool imbalance pay 0% taker fee and earn +2 bps instant aUSDC maker rebate,
+                      Counter-skew opens reducing net pool imbalance pay 0% taker fee and earn +2 bps instant {stableSym} maker rebate,
                       plus up to 20% realized-loss rebate (300s min hold, capped at pro-rata net fees paid), funded by 5% of
                       fees and 20% of crowded funding.
                     </p>
@@ -505,7 +506,7 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
               <div className="card-panel-body" style={{ gap: 12 }}>
                 <p className="text-secondary" style={{ margin: 0, lineHeight: 1.65 }}>
                   Instead of legging two separate USD positions and paying double fees and two independent funding rates,
-                  AstroPerp v3 settles pair relative strength inside a single isolated position backed directly by aUSDC
+                  AstroPerp v3 settles pair relative strength inside a single isolated position backed directly by {stableSym}
                   or native GNOT collateral.
                 </p>
                 <div className="grid-3">
@@ -549,8 +550,8 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
                   <p className="text-secondary" style={{ margin: 0 }}>
                     For browser trading: install Adena Wallet, add <span className="mono">{network.chainId}</span>,{" "}
                     {showFaucet
-                      ? "fund gas from the GNOT faucet, and claim 10,000 free testnet aUSDC."
-                      : "ensure your wallet holds GNOT for gas and aUSDC collateral."}
+                      ? `fund gas from the GNOT faucet, and claim 10,000 free testnet ${stableSym}.`
+                      : `ensure your wallet holds GNOT for gas and ${stableSym} collateral.`}
                     {" "}Use <span className="mono">gnokey</span> below for scripted execution.
                   </p>
                 </div>
@@ -558,11 +559,11 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
 
               {[
                 ...(showFaucet
-                  ? [{ id: "cli-faucet", label: "1. Mint 10,000 Testnet aUSDC", code: cliFaucet }]
+                  ? [{ id: "cli-faucet", label: `1. Mint 10,000 Testnet ${stableSym}`, code: cliFaucet }]
                   : []),
                 {
                   id: "cli-vault",
-                  label: `${showFaucet ? "2" : "1"}. Deposit 100 aUSDC into Senior sALP Tranche`,
+                  label: `${showFaucet ? "2" : "1"}. Deposit 100 ${stableSym} into Senior sALP Tranche`,
                   code: cliVault,
                 },
                 {

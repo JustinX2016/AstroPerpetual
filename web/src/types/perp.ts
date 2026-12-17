@@ -58,6 +58,8 @@ export interface NetworkConfig {
   label: string;
   status?: "live" | "partial";
   faucetEnabled?: boolean;
+  quoteSymbol?: string;
+  mintStableUrl?: string;
   chainId: string;
   rpcUrl: string;
   proxyRpcPath: string;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AstroPerpClient,
+  MAINNET_AUSD_PERP_PRESET,
   MAINNET_PERP_PRESET,
   ONYX_PERP_PRESET,
   ceilDivBigInt,
@@ -112,7 +113,14 @@ test("preset, validation, reduceOnly collateral zeroing, and gnokey command esca
   assert.ok(ONYX_PERP_PRESET.adapterRealm.endsWith("/astroperp_v3/oracle_adapter"));
   assert.equal(MAINNET_PERP_PRESET.chainId, "gnoland-1");
   assert.equal(MAINNET_PERP_PRESET.engineRealm, "gno.land/r/nym-astro000/astroperp_v2/engine");
+  assert.equal(MAINNET_PERP_PRESET.boltUrl, "https://astroteam.site/api/mainnet/bolt");
   assert.equal(AstroPerpClient.forMainnet().config.chainId, "gnoland-1");
+  assert.equal(MAINNET_AUSD_PERP_PRESET.chainId, "gnoland-1");
+  assert.equal(MAINNET_AUSD_PERP_PRESET.engineRealm, "gno.land/r/nym-astro000/astroperp_v3/engine");
+  assert.equal(MAINNET_AUSD_PERP_PRESET.vaultRealm, "gno.land/r/nym-astro000/astroperp_v3/lp_vault");
+  assert.equal(MAINNET_AUSD_PERP_PRESET.ausdcRealm, "gno.land/r/nym-astro000/astrousd_beta/ausd");
+  assert.equal(MAINNET_AUSD_PERP_PRESET.quoteSymbol, "aUSDb");
+  assert.equal(AstroPerpClient.forMainnetAusd().config.ausdcRealm, "gno.land/r/nym-astro000/astrousd_beta/ausd");
 
   const cli = AstroPerpClient.forOnyx();
   const reduceMsgs = cli.buildApproveAndCreateOrder({

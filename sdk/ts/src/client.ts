@@ -47,8 +47,24 @@ export const MAINNET_PERP_PRESET: AstroPerpConfig = {
   ausdcRealm: "gno.land/r/nym-astro000/astroperp_v2/ausdc",
   adapterRealm: "gno.land/r/nym-astro000/astroperp_v2/oracle_adapter",
   oracleRealm: "gno.land/r/nym-astro000/astrooracle/oracle_v2",
-  boltUrl: "https://astroteam.site/api/bolt",
-  aggregatorUrl: "https://astroteam.site/api/pull",
+  boltUrl: "https://astroteam.site/api/mainnet/bolt",
+  aggregatorUrl: "https://astroteam.site/api/mainnet/pull",
+  porRealm: "gno.land/r/nym-astro000/astrooracle/por_v2",
+};
+
+export const MAINNET_AUSD_PERP_PRESET: AstroPerpConfig = {
+  chainId: "gnoland-1",
+  rpcUrl: "https://rpc.gno.land:443",
+  fallbackRpcUrls: [],
+  quoteSymbol: "aUSDb",
+  mintStableUrl: "https://stable.astroteam.site",
+  engineRealm: "gno.land/r/nym-astro000/astroperp_v3/engine",
+  vaultRealm: "gno.land/r/nym-astro000/astroperp_v3/lp_vault",
+  ausdcRealm: "gno.land/r/nym-astro000/astrousd_beta/ausd",
+  adapterRealm: "gno.land/r/nym-astro000/astroperp_v2/oracle_adapter",
+  oracleRealm: "gno.land/r/nym-astro000/astrooracle/oracle_v2",
+  boltUrl: "https://astroteam.site/api/mainnet/bolt",
+  aggregatorUrl: "https://astroteam.site/api/mainnet/pull",
   porRealm: "gno.land/r/nym-astro000/astrooracle/por_v2",
 };
 
@@ -151,6 +167,10 @@ export class AstroPerpClient {
 
   static forMainnet(overrides: Partial<AstroPerpConfig> = {}): AstroPerpClient {
     return new AstroPerpClient({ ...MAINNET_PERP_PRESET, ...overrides });
+  }
+
+  static forMainnetAusd(overrides: Partial<AstroPerpConfig> = {}): AstroPerpClient {
+    return new AstroPerpClient({ ...MAINNET_AUSD_PERP_PRESET, ...overrides });
   }
 
   async qevalRaw(expr: string): Promise<string> {

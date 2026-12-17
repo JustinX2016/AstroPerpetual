@@ -16,7 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
 import { useI18n } from "../lib/i18n";
 import { probeEndpoints } from "../lib/oracle";
-import { formatCompactUsd8, formatPrice, formatPriceNum, formatToken6, formatUsd8, formatUtcIso } from "../lib/perpMath";
+import { formatCompactUsd8, formatPrice, formatPriceNum, formatStableLabel, formatToken6, formatUsd8, formatUtcIso, quoteTokenSymbol } from "../lib/perpMath";
 import { safeHttpUrl } from "../lib/url";
 import type {
   BoltTickFrame,
@@ -62,6 +62,7 @@ export function StatusView({
   const { m } = useI18n();
   const ms = m.dapp.status;
   const mt = m.dapp.trade;
+  const stableSym = quoteTokenSymbol(network);
   const [section, setSection] = useState<"telemetry" | "solvency">(initialSection);
   const [probes, setProbes] = useState<EndpointProbeResult[]>([]);
   const [probing, setProbing] = useState(false);
@@ -157,7 +158,7 @@ export function StatusView({
     { label: "Perp Engine", path: network.engineRealm, addr: engineState?.self_address },
     { label: "LP Vault (ALP)", path: network.vaultRealm, addr: vaultState?.self_address },
     { label: "Oracle Adapter", path: network.adapterRealm },
-    { label: "aUSDC Token", path: network.ausdcRealm },
+    { label: stableSym === "aUSDC" ? "aUSDC Token" : `Astro aUSD (${stableSym})`, path: network.ausdcRealm },
     { label: "AstroOracle v2", path: network.oracleRealm },
     { label: "Astro PoR", path: network.porRealm },
   ];
@@ -429,9 +430,9 @@ export function StatusView({
                   </span>
                   <strong className="mono">
                     {vaultState?.loss_rebate_ausdc !== undefined
-                      ? `${formatToken6(vaultState.loss_rebate_ausdc)} aUSDC`
+                      ? `${formatToken6(vaultState.loss_rebate_ausdc)} ${stableSym}`
                       : engineState?.loss_rebate_ausdc !== undefined
-                        ? `${formatToken6(engineState.loss_rebate_ausdc)} aUSDC`
+                        ? `${formatToken6(engineState.loss_rebate_ausdc)} ${stableSym}`
                         : "—"}
                   </strong>
                   <span className="text-muted">
@@ -468,7 +469,7 @@ export function StatusView({
                   </strong>
                   <span className="text-muted">
                     {vaultState?.salp_total_supply !== undefined
-                      ? `Senior / Junior aUSDC · Min cushion ${((vaultState.min_junior_ratio_bps ?? 2000) / 100).toFixed(0)}%`
+                      ? `Senior / Junior ${stableSym} · Min cushion ${((vaultState.min_junior_ratio_bps ?? 2000) / 100).toFixed(0)}%`
                       : "Single-tranche v1 ALP"}
                   </span>
                 </div>
@@ -498,7 +499,7 @@ export function StatusView({
                     <div className="v2-telemetry-item">
                       <span className="stat-label">ugnot Isolated Reserve &amp; OI</span>
                       <strong className="mono">
-                        {formatToken6(vaultState?.ugnot_reserve_ausdc ?? engineState.ugnot_reserve_ausdc ?? 0, 0)} aUSDC
+                        {formatToken6(vaultState?.ugnot_reserve_ausdc ?? engineState.ugnot_reserve_ausdc ?? 0, 0)} {stableSym}
                       </strong>
                       <span className="text-muted">
                         OI {formatCompactUsd8(engineState.total_ugnot_oi_usd ?? 0)} · Cap {(engineState.max_ugnot_oi_bps ?? 2000) / 100}% LP
@@ -685,9 +686,9 @@ export function StatusView({
 
           <div className="card-panel">
             <div className="pane-bar">
-              <strong style={{ fontSize: 12 }}>{ms.stackTitle}</strong>
+              <strong style={{ fontSize: 12 }}>{formatStableLabel(ms.stackTitle, stableSym)}</strong>
               <span className="mono text-secondary" style={{ fontSize: 11 }}>
-                Total Reserves {formatToken6((seniorAusdc + juniorAusdc + insuranceAusdc + rebateAusdc + ugnotReserveAusdc) * 1e6)} aUSDC
+                Total Reserves {formatToken6((seniorAusdc + juniorAusdc + insuranceAusdc + rebateAusdc + ugnotReserveAusdc) * 1e6)} {stableSym}
               </span>
             </div>
             <div className="card-panel-body">
@@ -756,7 +757,7 @@ export function StatusView({
                     <td><span className="badge-soft badge-long">ASSET</span></td>
                     <td className="mono">{solvency ? formatUsd8(solvency.total_assets_usd) : "—"}</td>
                     <td className="text-secondary">
-                      Combined vault aUSDC holdings plus valued native GNOT margin (oracle-priced).
+                      Combined vault {stableSym} holdings plus valued native GNOT margin (oracle-priced).
                     </td>
                   </tr>
                   <tr>
@@ -781,9 +782,9 @@ export function StatusView({
                     <tr>
                       <td>ugnot Isolated Reserve</td>
                       <td><span className="badge-soft">RESERVE</span></td>
-                      <td className="mono">{formatToken6(ugnotReserveRaw6)} aUSDC</td>
+                      <td className="mono">{formatToken6(ugnotReserveRaw6)} {stableSym}</td>
                       <td className="text-secondary">
-                        Dedicated aUSDC buffer isolating native GNOT-collateral PnL ahead of LP equity &amp; Insurance.
+                        Dedicated {stableSym} buffer isolating native GNOT-collateral PnL ahead of LP equity &amp; Insurance.
                       </td>
                     </tr>
                   )}

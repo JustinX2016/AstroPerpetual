@@ -49,6 +49,18 @@ const COLORS: Record<string, AssetTheme> = {
     fg: "#10b981",
     ring: "rgba(16, 185, 129, 0.48)",
   },
+  AUSD: {
+    iconSrc: "/tokens/usdc.svg",
+    bg: "rgba(6, 182, 212, 0.16)",
+    fg: "#22d3ee",
+    ring: "rgba(34, 211, 238, 0.48)",
+  },
+  AUSDB: {
+    iconSrc: "/tokens/usdc.svg",
+    bg: "rgba(6, 182, 212, 0.16)",
+    fg: "#22d3ee",
+    ring: "rgba(34, 211, 238, 0.48)",
+  },
 };
 
 function TokenCircle({ token, size }: { token: string; size: number }) {
@@ -101,7 +113,7 @@ function TokenCircle({ token, size }: { token: string; size: number }) {
   );
 }
 
-const USD_QUOTES = new Set(["", "USD", "USDC", "AUSDC"]);
+const USD_QUOTES = new Set(["", "USD", "USDC", "AUSDC", "AUSD", "AUSDB"]);
 
 export function AssetBadge({ symbol, size = 22 }: AssetBadgeProps) {
   const segs = symbol.split(/[-/]/).map((s) => s.trim().toUpperCase());
