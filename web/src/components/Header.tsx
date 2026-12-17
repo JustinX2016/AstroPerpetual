@@ -125,8 +125,11 @@ export function Header({
   ];
 
   function shortNetLabel(net: NetworkConfig): string {
-    if (net.id === "mainnet") return m.nav.netLabels.mainnet ?? "Mainnet";
-    if (net.id === "mainnet-ausd") return "Mainnet (aUSDb)";
+    if (net.id === "mainnet") {
+      return net.quoteSymbol && net.quoteSymbol !== "aUSDC"
+        ? `${m.nav.netLabels.mainnet ?? "Mainnet"} (${net.quoteSymbol})`
+        : (m.nav.netLabels.mainnet ?? "Mainnet");
+    }
     if (net.id === "onyx") return m.nav.netLabels.onyx;
     if (net.id === "onyx-v2") return m.nav.netLabels.onyxV2 ?? "Onyx v2";
     if (net.id === "onyx-v1") return m.nav.netLabels.onyxV1;
@@ -172,7 +175,7 @@ export function Header({
           <AstroLogo size={17} />
           <span>AstroPerp</span>
           <span className={`brand-tag ${selectedNetwork.id.startsWith("mainnet") || selectedNetwork.id === "onyx" || selectedNetwork.id === "onyx-v2" ? "is-v2" : ""}`}>
-            {selectedNetwork.id === "mainnet-ausd" ? "aUSDb" : selectedNetwork.id === "mainnet" ? (stableSym !== "aUSDC" ? stableSym : "MAINNET") : selectedNetwork.id === "onyx" ? "v3" : selectedNetwork.id === "onyx-v2" ? "v2" : selectedNetwork.id === "onyx-v1" ? "v1" : "DEV"}
+            {selectedNetwork.id.startsWith("mainnet") ? (stableSym !== "aUSDC" ? `MAINNET · ${stableSym}` : "MAINNET") : selectedNetwork.id === "onyx" ? "v3" : selectedNetwork.id === "onyx-v2" ? "v2" : selectedNetwork.id === "onyx-v1" ? "v1" : "DEV"}
           </span>
         </button>
 

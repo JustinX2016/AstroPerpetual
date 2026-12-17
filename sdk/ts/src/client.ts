@@ -42,20 +42,6 @@ export const MAINNET_PERP_PRESET: AstroPerpConfig = {
   chainId: "gnoland-1",
   rpcUrl: "https://rpc.gno.land:443",
   fallbackRpcUrls: [],
-  engineRealm: "gno.land/r/nym-astro000/astroperp_v2/engine",
-  vaultRealm: "gno.land/r/nym-astro000/astroperp_v2/lp_vault",
-  ausdcRealm: "gno.land/r/nym-astro000/astroperp_v2/ausdc",
-  adapterRealm: "gno.land/r/nym-astro000/astroperp_v2/oracle_adapter",
-  oracleRealm: "gno.land/r/nym-astro000/astrooracle/oracle_v2",
-  boltUrl: "https://astroteam.site/api/mainnet/bolt",
-  aggregatorUrl: "https://astroteam.site/api/mainnet/pull",
-  porRealm: "gno.land/r/nym-astro000/astrooracle/por_v2",
-};
-
-export const MAINNET_AUSD_PERP_PRESET: AstroPerpConfig = {
-  chainId: "gnoland-1",
-  rpcUrl: "https://rpc.gno.land:443",
-  fallbackRpcUrls: [],
   quoteSymbol: "aUSDb",
   mintStableUrl: "https://stable.astroteam.site",
   engineRealm: "gno.land/r/nym-astro000/astroperp_v3/engine",
@@ -67,6 +53,8 @@ export const MAINNET_AUSD_PERP_PRESET: AstroPerpConfig = {
   aggregatorUrl: "https://astroteam.site/api/mainnet/pull",
   porRealm: "gno.land/r/nym-astro000/astrooracle/por_v2",
 };
+
+export const MAINNET_AUSD_PERP_PRESET: AstroPerpConfig = MAINNET_PERP_PRESET;
 
 export function unwrapGnoStringResult(raw: string): string {
   const trimmed = raw.trim();
