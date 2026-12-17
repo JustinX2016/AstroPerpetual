@@ -36,13 +36,13 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/api\/local-rpc/, ""),
       },
       "/api/bolt": {
-        target: "https://astro-oracle-six.vercel.app/api/bolt",
+        target: "https://astroteam.site/api/bolt",
         changeOrigin: true,
         secure: true,
         rewrite: (path) => path.replace(/^\/api\/bolt/, ""),
       },
       "/api/pull": {
-        target: "https://astro-oracle-six.vercel.app/api/pull",
+        target: "https://astroteam.site/api/pull",
         changeOrigin: true,
         secure: true,
         rewrite: (path) => path.replace(/^\/api\/pull/, ""),

@@ -63,6 +63,7 @@ export function OnboardingModal({
   const completedCount = [step1Done, step2Done, step3Done, step4Done].filter(Boolean).length;
 
   const hasFaucet = network.faucetEnabled !== false && network.id !== "mainnet";
+  const isMainnet = network.id === "mainnet";
   const safeFaucetUrl = hasFaucet ? safeHttpUrl(network.faucetUrl) : "";
 
   return (
@@ -78,7 +79,7 @@ export function OnboardingModal({
       <div className="ap-modal" style={{ maxWidth: 560 }}>
         <div className="ap-modal-head">
           <div>
-            <span className="stat-label">{t.eyebrow}</span>
+            <span className="stat-label">{isMainnet ? "Mainnet Wallet Setup" : t.eyebrow}</span>
             <h3 id="onboard-title" style={{ margin: "2px 0 0", fontSize: 16 }}>
               {t.titlePrefix} {network.label}
             </h3>
@@ -146,7 +147,7 @@ export function OnboardingModal({
           <div className={`onboard-step ${step3Done ? "is-done" : ""}`}>
             <div className="onboard-step-num mono">{step3Done ? <Check size={13} /> : "03"}</div>
             <div className="onboard-step-copy">
-              <strong>{t.step3Title}</strong>
+              <strong>{isMainnet ? "Fund Mainnet GNOT for Gas & Keeper Bounty" : t.step3Title}</strong>
               <span className="text-secondary">
                 <span className="mono">{formatToken6(ugnotBalance)} GNOT</span> · 1.20 GNOT keeper bounty
               </span>
@@ -198,7 +199,7 @@ export function OnboardingModal({
         <div className="ap-modal-foot">
           <span className="v2-pill" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
             <ShieldAlert size={11} color="var(--warn)" />
-            {t.footPill}
+            {isMainnet ? "Gno.land Mainnet (gnoland-1) · Non-custodial" : t.footPill}
           </span>
           <button
             type="button"

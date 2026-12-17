@@ -15,7 +15,7 @@ param(
     [string]$OraclePrefix = "astrooracle",
     [string]$ChainID = "gnoland-1",
     [string]$Remote = "https://rpc.gno.land:443",
-    [string]$BoltUrl = "https://astro-oracle-six.vercel.app/api/bolt",
+    [string]$BoltUrl = "https://astroteam.site/api/bolt",
     [Parameter(Mandatory = $true)][string]$KeyName,
     [string]$HomeDir = "",
     [string]$Password = "",
@@ -64,9 +64,12 @@ function Query-QEvalRaw {
     $b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($Expr))
     $body = @{ jsonrpc = "2.0"; id = "boot"; method = "abci_query"; params = @{ path = "vm/qeval"; data = $b64 } } | ConvertTo-Json -Compress
     $resp = Invoke-RestMethod -Uri $Remote -Method Post -ContentType "application/json" -Body $body -TimeoutSec 12
-    if ($resp.error) { throw "RPC error querying $Expr : $($resp.error.message)" }
-    if ($resp.result.response.ResponseBase.Error) { throw "QEval error on $Expr : $($resp.result.response.ResponseBase.Error)" }
-    $rawB64 = $resp.result.response.ResponseBase.Data
+    $rpcErr = Get-PropVal $resp "error"
+    if ($rpcErr) { throw "RPC error querying $Expr : $(Get-PropVal $rpcErr 'message' $rpcErr)" }
+    $rb = $resp.result.response.ResponseBase
+    $rbErr = Get-PropVal $rb "Error"
+    if ($rbErr) { throw "QEval error on $Expr : $($rbErr | ConvertTo-Json -Compress)" }
+    $rawB64 = [string](Get-PropVal $rb "Data" "")
     if ([string]::IsNullOrWhiteSpace($rawB64)) { return "" }
     return [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($rawB64)).Trim()
 }
@@ -130,7 +133,8 @@ try {
 
 try {
     $ticksResp = Invoke-RestMethod -Uri ($BoltUrl.TrimEnd('/') + "/v1/ticks") -TimeoutSec 8
-    $firstChain = if ($ticksResp.ticks -and $ticksResp.ticks.Count -gt 0) { [string](Get-PropVal $ticksResp.ticks[0] "chain_id" "") } else { "" }
+    $ticksArr = Get-PropVal $ticksResp "ticks" @()
+    $firstChain = if ($ticksArr -and $ticksArr.Count -gt 0) { [string](Get-PropVal $ticksArr[0] "chain_id" "") } else { "" }
     if ($firstChain -and $firstChain -ne $ChainID) {
         Write-Warning "AstroOracle Bolt relayer ($BoltUrl) appears bound to chain_id '$firstChain' instead of '$ChainID'! Deploy/point a '$ChainID' AstroOracle relayer before trading."
     }

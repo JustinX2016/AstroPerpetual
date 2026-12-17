@@ -147,8 +147,9 @@ export function HomeView({
 
   const isV2Engine = engineState?.total_cow_matched_usd !== undefined;
   const isV3Engine = engineState?.lp_commit_required !== undefined;
+  const isMainnet = network.id === "mainnet";
   const isPartialNet = network.status === "partial" || !engineState;
-  const showFaucet = network.faucetEnabled !== false && network.id !== "mainnet";
+  const showFaucet = network.faucetEnabled !== false && !isMainnet;
   const gnowebBase = network.gnowebUrl.trim().replace(/\/+$/, "");
   const stripGnoDomain = (pkg: string) => pkg.replace(/^gno\.land/, "");
   const safeFaucetUrl = showFaucet ? safeHttpUrl(network.faucetUrl) : "";
@@ -319,7 +320,9 @@ export function HomeView({
       name: "ausdc",
       path: network.ausdcRealm,
       addr: "",
-      role: "GRC20 6-decimal settlement asset with permissionless testnet faucet",
+      role: showFaucet
+        ? "GRC20 6-decimal settlement asset with permissionless testnet faucet"
+        : "GRC20 6-decimal settlement collateral asset on Gno.land",
     },
   ];
 
@@ -358,7 +361,7 @@ export function HomeView({
     <div className="home-page">
       {/* 1. Edge-to-Edge Live Market Ticker Marquee */}
       {markets.length > 0 && (
-        <div className="hv2-marquee" aria-label="Live Onyx Perpetual Markets">
+        <div className="hv2-marquee" aria-label={`Live ${network.label} Perpetual Markets`}>
           <div className="hv2-marquee-track">
             <div className="hv2-marquee-group">
               {markets.map((m) => renderMarqueeItem(m, "a"))}
@@ -516,7 +519,7 @@ export function HomeView({
 
               <div className="hv2-stage-list">
                 {stageMarkets.length === 0 ? (
-                  <div className="empty-cell">Loading live Onyx v3 markets...</div>
+                  <div className="empty-cell">Loading live {network.chainId} markets...</div>
                 ) : (
                   stageMarkets.map((m) => {
                     const tk = deriveMarketTick(m, ticksByFeed);
@@ -723,7 +726,7 @@ export function HomeView({
         </div>
 
         {/* 4. Multi-Market Suite (USD + Ratio Perps) */}
-        <section className="home-section hv2-markets-section" aria-label="Bootstrapped Onyx Markets">
+        <section className="home-section hv2-markets-section" aria-label={`Bootstrapped ${network.label} Markets`}>
           <div className="home-section-head">
             <div>
               <span className="stat-label">{mh.marketsEyebrow}</span>
@@ -1349,7 +1352,7 @@ export function HomeView({
                   <tr>
                     <th>{mh.compCap}</th>
                     <th className="home-compare-col" style={{ color: "var(--brand-tint)" }}>
-                      AstroPerp Engine v3 (Onyx)
+                      AstroPerp Engine v3.1 ({network.chainId})
                     </th>
                     <th>{mh.compLegacy}</th>
                     <th>{mh.compCex}</th>
@@ -1436,7 +1439,7 @@ export function HomeView({
               </div>
 
               <div className="home-chip-strip mono">
-                <span>p/astroperp_v3/&#123;fp, ledger, types, math&#125;</span>
+                <span>p/astroperp/&#123;fp, ledger, types, math&#125;</span>
                 <span>offchain/&#123;keeper, indexer, solvency, rfq-quoter&#125;</span>
                 <span>@astroperp/sdk</span>
               </div>
@@ -1447,7 +1450,7 @@ export function HomeView({
             <div className="pane-bar">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Terminal size={14} color="var(--brand-tint)" />
-                <strong>{mh.realmsTitle} ({network.chainId})</strong>
+                <strong>{isMainnet ? "Verified Mainnet Realms" : mh.realmsTitle} ({network.chainId})</strong>
               </div>
               {isPartialNet ? (
                 <span className="badge-soft badge-warn">
@@ -1540,7 +1543,7 @@ export function HomeView({
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <span className="badge-soft" style={{ color: "var(--warn)", borderColor: "rgba(245, 158, 11, 0.35)", background: "rgba(245, 158, 11, 0.1)" }}>
-                  {mh.solvBadgePreAudit}
+                  {isMainnet ? "Mainnet · Internal Review (Pre-Audit)" : mh.solvBadgePreAudit}
                 </span>
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => onNavigate("solvency")}>
                   <span>{mh.solvInspectBtn}</span>
@@ -1681,10 +1684,10 @@ export function HomeView({
         </section>
 
         {/* 11. Onboarding CTA Banner */}
-        <section className="home-cta-banner" aria-label="Testnet Quickstart">
+        <section className="home-cta-banner" aria-label={isMainnet ? "Mainnet Quickstart" : "Quickstart"}>
           <div className="home-cta-banner-copy">
-            <span className="stat-label">{mh.ctaEyebrow}</span>
-            <h2>{mh.ctaTitle}</h2>
+            <span className="stat-label">{isMainnet ? "Mainnet Onboarding" : mh.ctaEyebrow}</span>
+            <h2>{isMainnet ? "Start Trading on Gno.land Mainnet" : mh.ctaTitle}</h2>
             <div className="home-onboard-steps mono">
               <span className={account ? "pos-long" : ""}>
                 {account ? <Check size={12} /> : <Lock size={12} />} {mh.ctaStep1}
@@ -1695,7 +1698,7 @@ export function HomeView({
               </span>
               <span>→</span>
               <span className={ausdcBalance > 0 ? "pos-long" : ""}>
-                {ausdcBalance > 0 ? <Check size={12} /> : null} {mh.ctaStep3}
+                {ausdcBalance > 0 ? <Check size={12} /> : null} {isMainnet ? "03 Hold aUSDC & Trade" : mh.ctaStep3}
               </span>
             </div>
           </div>
@@ -1707,7 +1710,7 @@ export function HomeView({
             </RippleButton>
             <RippleButton variant="secondary" className="home-cta" onClick={onOpenOnboarding}>
               <Coins size={14} />
-              <span>{mh.ctaSetup}</span>
+              <span>{isMainnet ? "Wallet Setup Guide" : mh.ctaSetup}</span>
             </RippleButton>
             {account ? (
               showFaucet ? (
@@ -1736,7 +1739,10 @@ export function HomeView({
                 {mh.footerTagline}
               </p>
               <span className="mono text-muted" style={{ fontSize: 11 }}>
-                {network.chainId} · {mh.footerDisclaimer}
+                {network.chainId} ·{" "}
+                {isMainnet
+                  ? "Non-custodial Gno.land Mainnet realms · Internal security review completed · External audit pending"
+                  : mh.footerDisclaimer}
               </span>
             </div>
 

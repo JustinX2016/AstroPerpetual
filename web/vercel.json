@@ -27,11 +27,11 @@
     },
     {
       "source": "/api/bolt/:path*",
-      "destination": "https://astro-oracle-six.vercel.app/api/bolt/:path*"
+      "destination": "https://astroteam.site/api/bolt/:path*"
     },
     {
       "source": "/api/pull/:path*",
-      "destination": "https://astro-oracle-six.vercel.app/api/pull/:path*"
+      "destination": "https://astroteam.site/api/pull/:path*"
     },
     {
       "source": "/((?!api/).*)",

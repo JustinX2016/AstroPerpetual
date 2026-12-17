@@ -134,7 +134,7 @@ export function LeaderboardView({
                     Unclaimed Leaderboard Seat
                   </div>
                   <div className="text-muted" style={{ fontSize: 11 }}>
-                    Commit a trade on Onyx v3 via Adena to claim rank {meta.rank}.
+                    Commit a trade on {network?.chainId ?? "gnoland-1"} via Adena to claim rank {meta.rank}.
                   </div>
                 </div>
               )}

@@ -33,8 +33,8 @@ export const ONYX_PERP_PRESET: AstroPerpConfig = {
   ausdcRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/ausdc",
   adapterRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/oracle_adapter",
   oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
-  boltUrl: "https://astro-oracle-six.vercel.app/api/bolt",
-  aggregatorUrl: "https://astro-oracle-six.vercel.app/api/pull",
+  boltUrl: "https://astroteam.site/api/bolt",
+  aggregatorUrl: "https://astroteam.site/api/pull",
   porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
 };
 
@@ -47,9 +47,9 @@ export const MAINNET_PERP_PRESET: AstroPerpConfig = {
   ausdcRealm: "gno.land/r/nym-astro000/astroperp_v2/ausdc",
   adapterRealm: "gno.land/r/nym-astro000/astroperp_v2/oracle_adapter",
   oracleRealm: "gno.land/r/nym-astro000/astrooracle/oracle_v2",
-  boltUrl: "https://astro-oracle-six.vercel.app/api/bolt",
-  aggregatorUrl: "https://astro-oracle-six.vercel.app/api/pull",
-  porRealm: "gno.land/r/nym-astro000/astrooracle/por",
+  boltUrl: "https://astroteam.site/api/bolt",
+  aggregatorUrl: "https://astroteam.site/api/pull",
+  porRealm: "gno.land/r/nym-astro000/astrooracle/por_v2",
 };
 
 export function unwrapGnoStringResult(raw: string): string {

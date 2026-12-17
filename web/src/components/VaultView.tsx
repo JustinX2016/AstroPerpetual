@@ -281,7 +281,7 @@ export function VaultView({
 
   async function depositLP() {
     if (!account || !vault?.self_address) return onError("Connect Adena Wallet first.");
-    if (seniorDisabledV1) return onError("Switch to Onyx v3 to mint sALP.");
+    if (seniorDisabledV1) return onError("Switch to Mainnet or Onyx v3 to mint sALP.");
     if (depositAmt6 <= 0n) return onError("Invalid deposit amount.");
     setBusy(true);
     try {
@@ -343,7 +343,7 @@ export function VaultView({
 
   async function withdrawLP() {
     if (!account) return onError("Connect Adena Wallet first.");
-    if (seniorDisabledV1) return onError("Switch to Onyx v3 to redeem sALP.");
+    if (seniorDisabledV1) return onError("Switch to Mainnet or Onyx v3 to redeem sALP.");
     if (withdrawShares6 <= 0n) return onError(`Invalid ${activeShareSymbol} shares.`);
     if (withdrawBlockedByClaims) {
       return onError("LP redemptions are paused while unpaid trader profit claims are pending.");
@@ -897,7 +897,7 @@ export function VaultView({
                 </div>
               )}
               {seniorDisabledV1 && (
-                <div className="ft-hint is-warn">Switch to Onyx v3 to mint sALP</div>
+                <div className="ft-hint is-warn">Switch to Mainnet or Onyx v3 to mint sALP</div>
               )}
             </div>
             <button
@@ -907,7 +907,7 @@ export function VaultView({
               onClick={depositLP}
             >
               {seniorDisabledV1
-                ? "Onyx v3 required"
+                ? "Engine v3+ required"
                 : isV3Queue
                   ? `Queue Deposit → ${activeShareSymbol}`
                   : `${mv.approveMintBtnPrefix} ${activeShareSymbol}`}
@@ -967,7 +967,7 @@ export function VaultView({
                 </div>
               )}
               {seniorDisabledV1 && (
-                <div className="ft-hint is-warn">Switch to Onyx v3 to redeem sALP</div>
+                <div className="ft-hint is-warn">Switch to Mainnet or Onyx v3 to redeem sALP</div>
               )}
             </div>
             <button
@@ -977,7 +977,7 @@ export function VaultView({
               onClick={withdrawLP}
             >
               {seniorDisabledV1
-                ? "Onyx v3 required"
+                ? "Engine v3+ required"
                 : isV3Queue
                   ? `Queue Redeem (${activeShareSymbol})`
                   : `${mv.redeemBtnPrefix} ${activeShareSymbol}`}

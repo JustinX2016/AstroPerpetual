@@ -35,7 +35,7 @@ export const vi: Messages = {
     },
   },
   titles: {
-    home: "AstroPerp v3 — Sàn Perpetual Futures trên Gno.land Onyx",
+    home: "AstroPerp v3.1 — Sàn Perpetual Futures trên Gno.land",
     trade: "Giao dịch | AstroPerp",
     markets: "Khám phá thị trường · 7 cặp Perp | AstroPerp",
     vault: "LP Vault Hai Tầng ALP/sALP | AstroPerp",
@@ -491,7 +491,7 @@ export const vi: Messages = {
     heroTitleAccent: "Phí Mở Lệnh.",
     heroTitleSub: "Perpetuals tất định trên Gno.land.",
     heroDesc:
-      "Khớp lô CoW Batch Auctions, Perp USD & Ratio tổng hợp (ETH-BTC, GNOT-ATOM, BTC-GNOT), giao dịch PnL-Share phí mở $0, thưởng maker ngược skew và Soft Partial Liquidation — bảo chứng bởi LP Vault hai tầng Senior/Junior trên Onyx.",
+      "Khớp lô CoW Batch Auctions, Perp USD & Ratio tổng hợp (ETH-BTC, GNOT-ATOM, BTC-GNOT), giao dịch PnL-Share phí mở $0, thưởng maker ngược skew và Soft Partial Liquidation — bảo chứng bởi LP Vault hai tầng Senior/Junior trên Gno.land.",
     pill1: "Tự lưu ký · Không KYC",
     pill2: "Mở $0 · Chia 15% Lãi",
     pill3: "GNOT gốc · Không Wrap",
@@ -666,7 +666,7 @@ export const vi: Messages = {
     ],
     topoTitle: "Kiến trúc Tổng thể Đầu-Cuối",
     topoCtaDocs: "Đọc Tài liệu Kiến trúc",
-    realmsTitle: "Các Realm Onyx Đã Xác Thực",
+    realmsTitle: "Các Realm Giao thức Đã Xác Thực",
     realmsDiag: "Mở Chẩn đoán",
     realmsSetup: "Hướng dẫn Faucet",
     solvEyebrow: "Kiểm chứng Thanh khoản · ASTRO_POR_V1",
@@ -745,7 +745,7 @@ export const vi: Messages = {
       },
     ],
     ctaEyebrow: "Bắt đầu trên Testnet",
-    ctaTitle: "Giao dịch trên Onyx chỉ trong 3 bước",
+    ctaTitle: "Bắt đầu Giao dịch chỉ trong 3 bước",
     ctaStep1: "01 Kết nối Adena",
     ctaStep2: "02 Nạp GNOT Gas",
     ctaStep3: "03 Nhận +10k aUSDC & Giao dịch",
@@ -801,7 +801,7 @@ export const vi: Messages = {
       actOnboardLabel: "Mở Hướng dẫn & Nhận Faucet Testnet",
       actOnboardHint: "Cài Adena, lấy GNOT & nhận +10k aUSDC",
       actConnectLabel: "Kết nối ví Adena",
-      actConnectHint: "Cấp quyền ký giao dịch trên Onyx",
+      actConnectHint: "Cấp quyền ký giao dịch cho ví Adena",
       actCopyRealmLabel: "Sao chép đường dẫn Realm Engine v3",
       pages: {
         home: { label: "Tổng quan", hint: "Trang chủ & kiến trúc Engine v3" },
@@ -896,14 +896,14 @@ export const vi: Messages = {
     },
     rewards: {
       eyebrow: "Ưu đãi On-Chain Minh bạch",
-      title: "Hoàn phí, Khớp lô CoW & Checklist Onyx",
+      title: "Hoàn phí, Khớp lô CoW & Checklist",
       desc: "Hoàn phí aUSDC thực chất, giảm giá CoW batch và thưởng maker ngược skew được trả thẳng on-chain — không dùng điểm thưởng mập mờ.",
       viewLeaderboard: "Xem Bảng xếp hạng",
       poolLabel: "Quỹ Skew Loss Rebate",
       waiversPaidLabel: "Tổng miễn giảm & thưởng đã trả",
       cowVolLabel: "Khối lượng khớp lô CoW",
       cowSavedLabel: "Phí đã tiết kiệm qua CoW",
-      checklistTitle: "Checklist 6 Bước Trải nghiệm On-Chain Onyx",
+      checklistTitle: "Checklist 6 Bước Trải nghiệm On-Chain",
       completedSuffix: "đã hoàn thành",
       quests: [
         {
@@ -962,7 +962,7 @@ export const vi: Messages = {
       poolLabel: "Quỹ Skew Rebate trực tiếp",
       searchPlaceholder: "Lọc theo địa chỉ g1...",
       emptyTitle: "Chưa có giao dịch Engine v3 nào được ghi nhận",
-      emptyDesc: "Các trader hoạt động trên Onyx testnet sẽ tự động hiển thị tại đây sau khi lệnh được settle.",
+      emptyDesc: "Các trader hoạt động trên mạng sẽ tự động hiển thị tại đây sau khi lệnh được settle.",
       tradeNow: "Mở Terminal Giao dịch",
     },
     status: {

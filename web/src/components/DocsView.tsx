@@ -202,7 +202,7 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
               <div className="card-panel-body" style={{ gap: 14 }}>
                 <p className="text-secondary" style={{ margin: 0, lineHeight: 1.65 }}>
                   AstroPerp v3 is a non-custodial perpetual futures engine written in pure Gno running deterministically
-                  on Gno.land Onyx (<span className="mono">{network.chainId}</span>). All price execution verifies M-of-N
+                  on {network.label} (<span className="mono">{network.chainId}</span>). All price execution verifies M-of-N
                   Ed25519 quorum signatures from <strong>AstroOracle v2</strong> on-chain without custodian risk or
                   orderbook spoofing, pairing CoW batch auctions, 2-phase LP queues, and Ed25519 RFQ settlement.
                 </p>
@@ -242,7 +242,7 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
                       {network.vaultRealm}
                     </span>
                     <span className="kpi-sub">
-                      {engineState ? `${markets.length} markets · Block #${engineState.block_height}` : "Live on Onyx"}
+                      {engineState ? `${markets.length} markets · Block #${engineState.block_height}` : `Live on ${network.chainId}`}
                     </span>
                   </div>
                 </div>
@@ -263,7 +263,7 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12 }}>
                     <ShieldAlert size={14} color="var(--warn)" />
                     <span>
-                      <strong>Security Disclosure:</strong> Internal Go fuzzing &amp; Onyx integration verified; external audit pending.
+                      <strong>Security Disclosure:</strong> Internal Go fuzzing &amp; Gno.land integration verified; external audit pending.
                     </span>
                   </span>
                   <div style={{ display: "inline-flex", gap: 6 }}>

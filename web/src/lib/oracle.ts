@@ -413,7 +413,7 @@ export async function probeEndpoints(net: NetworkConfig): Promise<EndpointProbeR
   const targets: Array<{ label: string; url: string; kind: "oracle" | "rpc" }> = [
     { label: "Bolt HTTP /v1/ticks", url: `${boltBase}/v1/ticks`, kind: "oracle" },
     { label: "Pull Aggregator /v1/prices", url: `${aggBase}/v1/prices`, kind: "oracle" },
-    { label: "Primary RPC /status", url: `${stripTrailingSlashes(net.proxyRpcPath || net.rpcUrl)}/status`, kind: "rpc" },
+    { label: "Primary RPC (status)", url: `${stripTrailingSlashes(net.proxyRpcPath || net.rpcUrl)}`, kind: "rpc" },
   ];
 
   for (const fb of net.fallbackRpcUrls ?? []) {
@@ -427,7 +427,7 @@ export async function probeEndpoints(net: NetworkConfig): Promise<EndpointProbeR
     }
     targets.push({
       label: `Fallback (${host})`,
-      url: `${cleanFb}/status`,
+      url: cleanFb,
       kind: "rpc",
     });
   }
@@ -436,7 +436,15 @@ export async function probeEndpoints(net: NetworkConfig): Promise<EndpointProbeR
     targets.map(async (t): Promise<EndpointProbeResult> => {
       const t0 = performance.now();
       try {
-        const res = await fetch(t.url, { signal: AbortSignal.timeout(4500) });
+        const res =
+          t.kind === "rpc"
+            ? await fetch(t.url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ jsonrpc: "2.0", id: "probe", method: "status", params: {} }),
+                signal: AbortSignal.timeout(4500),
+              })
+            : await fetch(t.url, { signal: AbortSignal.timeout(4500) });
         const ms = Math.round(performance.now() - t0);
         if (!res.ok) {
           return { label: t.label, url: t.url, ok: false, status: res.status, ms, detail: `HTTP ${res.status}` };

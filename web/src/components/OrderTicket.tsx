@@ -1420,7 +1420,7 @@ export function OrderTicket({
           <div className="ft-v1-note">
             {isV2Engine
               ? `Commit–reveal: Step 1 escrows margin + ${(minExecFeeUgnot / 1e6).toFixed(2)} GNOT bounty (CoW batched if matched). Click Arm TP/SL in Positions once filled.`
-              : "Onyx v1 commit-reveal: Step 1 commits market entry. Once filled (~1 block), click Arm TP/SL in Positions to attach targets in 1 tx."}
+              : "Legacy v1 commit-reveal: Step 1 commits market entry. Once filled (~1 block), click Arm TP/SL in Positions to attach targets in 1 tx."}
           </div>
 
           {!account ? (
