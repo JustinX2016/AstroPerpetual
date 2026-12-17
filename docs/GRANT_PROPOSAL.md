@@ -1,38 +1,63 @@
-# Gno.land Ecosystem Grant Proposal — AstroPerp
+# Gno.land Ecosystem & Hackathon Overview — AstroPerp v3.1
 
 ## Project Summary
-**AstroPerp** brings a production-grade, oracle-backed Perpetual Futures protocol to **Gno.land** (`onyx-1` testnet and upcoming mainnet), powered by **AstroOracle v2**. It enables leveraged long/short trading (`BTC-USD`, `ETH-USD`, `ATOM-USD`, `GNOT-USD`) with isolated margin, dual collateral (`aUSDC` + native `ugnot`), and a capital-efficient single-asset `ALP` liquidity vault.
+**AstroPerp** is a deterministic, oracle-backed Perpetual Futures protocol built natively for **Gno.land** — live on **Gno.land Mainnet (`gnoland-1`)** settled in **Astro aUSD Beta (`aUSDb`)** and native **`ugnot`**, and live 24/7 on **Onyx Testnet (`onyx-1`)** — powered by **AstroOracle v2**.
 
-## Why Gno.land Needs AstroPerp
-1. **Flagship Consumer for AstroOracle v2:** Demonstrates real-time Bolt/Pull Ed25519 batch verification in high-throughput DeFi execution (`ExecuteOrderBatch`, `LiquidateBatch`).
-2. **Native GNOT Utility:** Traders can post native `ugnot` (85% collateral factor) directly as margin without wrapping, while an automated `BuyTreasuryUgnot` path lets the vault rebalance collateral composition.
-3. **Zero-Bloat Deterministic Architecture:** Built with clean separation between pure stateless libraries (`p/astroperp/{fp,ledger,types,math}`) and audited realm entrypoints (`r/astroperp/{ausdc,oracle_adapter,lp_vault,engine}`), achieving $O(1)$ aggregate unrealized PnL tracking for vault NAV calculations.
+The live application is accessible at [https://perp.astroteam.site](https://perp.astroteam.site), paired directly with the Astro aUSD CDP minting portal at [https://stable.astroteam.site](https://stable.astroteam.site).
 
-## Delivered Stack (Tracks A + B + C)
-- **Track A (On-Chain Core):**
-  - 192-bit fixed-point library (`fp`), AVL-backed storage cleanup (`ledger`), skew impact & funding/borrowing math (`math`).
-  - Full `engine`, `lp_vault`, `oracle_adapter`, and `ausdc` realms passing unit & multi-actor E2E filetests.
-- **Track B (Infrastructure, SDK & UI):**
-  - Pure Go 1.25 stdlib `astro-keeper`, `astro-indexer`, and Prometheus monitoring stack with zero external Go modules.
-  - Zero-dependency TypeScript SDK (`sdk/ts`) and full React trading terminal (`web`) with Adena wallet signing and TradingView Lightweight Charts.
-- **Track C (Advanced Risk & PoR):**
-  - Dual-collateral `ugnot` margin, `oracle_adapter` GnoSwap `TWAPReader` + ring-buffer cross-checks, and `astro-solvency` stateless Proof-of-Reserves daemon.
+---
+
+## Why AstroPerp Matters for Gno.land
+1. **Production Mainnet Consumer for AstroOracle v2 & Astro aUSD (`aUSDb`):** Combines low-latency Bolt/Pull Ed25519 threshold-signed price verification (`oracle_v2`) with Gno.land's decentralized stablecoin (`astrousd_beta/ausd`) inside an end-to-end DeFi derivatives stack.
+2. **Native GNOT Utility with Isolated Risk:** Traders can post native `ugnot` (`85%` collateral factor) directly as margin without wrapping, bounded by per-market (`25%`), global (`20%`), and treasury (`250,000 GNOT`) OI caps plus discounted `BuyTreasuryUgnot` vault rebalancing.
+3. **Capital-Efficient Market Microstructure:** Combines 2-phase commit-reveal execution, CoW frequent batch netting with anti-wash guards, Signed Ed25519 RFQ (`ASTROPERP_RFQ_V1`), `$0`-upfront `PNL_SHARE` fees, counter-skew incentives + Skew Loss Rebate Pool, Soft Partial Liquidations (`25%` trims at `1.5x MMR`), and a Two-Tranche `sALP`/`ALP` liquidity vault with $O(1)$ aggregate unrealized PnL tracking.
+4. **Zero-Bloat Deterministic Full Stack:** Pure stateless Gno math (`192`-bit fixed-point), zero-dependency Go 1.25 off-chain automation (`CGO_ENABLED=0`), zero-dependency TypeScript SDK (`@astroperp/sdk`), and a multi-language React trading terminal (`EN` / `VI` / `ZH` / `TR`).
+
+---
+
+## Delivered Stack (Tracks A + B + C & Engine v3.1)
+- **Track A & Engine v3.1 (On-Chain Core):**
+  - `gno/p/astroperp/`: `fp` (192-bit `MulDiv`), `ledger` (AVL-backed shares), `types`, and `math` (piecewise skew impact, funding/borrowing, ratio pricing, CoW batch clearing, soft partial liquidation, two-tranche splits).
+  - `gno/r/astroperp/`: `engine`, `lp_vault`, `oracle_adapter`, and `ausdc` (plus Mainnet `grc20/v0` `CallerTeller` integration with `astrousd_beta/ausd`).
+  - Verified across unit tests and **12/12** multi-actor GnoVM `engine` E2E filetests.
+- **Track B (Off-Chain Infrastructure, SDK & UI):**
+  - Pure Go 1.25 stdlib `astro-keeper`, `astro-indexer` (REST + SSE), `astro-rfq-quoter`, `astro-solvency`, Prometheus/Caddy deployment configs, and `pkg/mathfuzz` parity fuzzers (`>2.3M` runs).
+  - Zero-runtime-dependency `@astroperp/sdk` and React 19 + Vite 6 + Lightweight Charts v5 web terminal.
+- **Track C (Risk Isolation, Governance & Proof of Solvency):**
+  - Dual collateral (`aUSDb`/`aUSDC` + `ugnot`), 2-phase LP commit-reveal queue, Unpaid Profit Claim Queue, Vault parameter timelocks, two-step admin handover, Guardian pause, ring-buffer / GnoSwap TWAP hooks, and stateless `ASTRO_POR_V1` solvency exports.
+
+---
 
 ## Milestones
-1. **Milestone 1 (Complete):** Local implementation, math parity fuzzing, E2E GnoVM filetests, Onyx staging pipeline (`deploy-onyx.ps1`), TypeScript SDK, and trading terminal build.
-2. **Milestone 2 (Onyx Testnet Deployed — Hosting & Campaign Remaining):** All 8 packages and realms deployed `[ACTIVE]` on `onyx-1`, bootstrapped across 4 perpetual markets (`BTC-USD` 25x, `ETH-USD` 20x, `ATOM-USD` 10x, `GNOT-USD` 5x) and 5 oracle feeds; Docker packaging, RPC failover, and trading UX upgraded. Remaining: 24/7 VPS hosting of keeper/indexer stack, public frontend deployment, and public testnet trading campaign.
-3. **Milestone 3 (External Audit & Mainnet Readiness):** Third-party formal review of `p/astroperp/fp`, `r/astroperp/engine`, and `r/astroperp/lp_vault`, followed by Gno.land mainnet genesis/launch deployment.
 
-## Live Onyx Testnet (`onyx-1`) Deployment
-- **Namespace:** `g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x`
-- **Active Packages & Realms:**
-  - `gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/fp` (deploy height `#1773658`, enabled `#1773666`)
-  - `gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/types` (deploy height `#1773664`, enabled `#1773675`)
-  - `gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/math` (deploy height `#1773667`, enabled `#1773680`)
-  - `gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/ledger` (deploy height `#1773902`)
-  - `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/ausdc` (deploy height `#1773916`) — https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/ausdc
-  - `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/oracle_adapter` (deploy height `#1773930`) — https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/oracle_adapter
-  - `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/lp_vault` (deploy height `#1773941`, `SelfAddress`: `g1qrjuater7484gm0jnl9pvfumfn56m2atg2nr94`) — https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/lp_vault
-  - `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/engine` (deploy height `#1773954`, `SelfAddress`: `g1x2vllrnxf7qrqgcej6yma2wzj8gtjunxuvdch0`) — https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp/engine
-- **Verified Bootstrap State:** `100,000 aUSDC` LP pool (`100000000000`), `10,000 aUSDC` insurance fund (`10000000000`), 4 perpetual markets, 5 AstroOracle feeds (`max_age_sec=120`), and `lp_vault.CheckInvariants() == nil`.
-- **Observed Price Feed Performance:** AstroOracle Bolt SSE `/api/bolt/v1/stream` (`P50` 183–193ms, `P95` 214–246ms in browser), `/api/bolt/v1/ticks` (`p50=232.2ms`, `p95=256.4ms`), and `/api/pull/v1/prices` (`p50=228.0ms`, `p95=237.6ms`).
+1. **Milestone 1 — Core Protocol & Verification (Completed):**
+   - Built 192-bit Gno math, `engine`/`lp_vault`/`oracle_adapter`/`ausdc` realms, pure Go off-chain services, math fuzzing, `@astroperp/sdk`, and React terminal.
+   - Completed full-stack internal security audit (`72` findings documented in [SECURITY_AUDIT_2026-12-11.md](SECURITY_AUDIT_2026-12-11.md)) and P0–P3 hardening (`v3.1`).
+2. **Milestone 2 — Onyx Testnet & Gno.land Mainnet Launch (Completed):**
+   - Deployed `astroperp_v3` across `onyx-1` with 24/7 VPS hosting of `astro-indexer`, `astro-keeper`, `astro-rfq-quoter`, `astro-solvency`, and public HTTPS terminal at `https://perp.astroteam.site`.
+   - Deployed & enabled `astroperp_v3/lp_vault` (`#2345382`) and `astroperp_v3/engine` (`#2345384`) on **Gno.land Mainnet (`gnoland-1`)**, wired directly to live **Astro aUSD Beta (`aUSDb`)** (`astrousd_beta/ausd`) and **AstroOracle v2**, and bootstrapped all **7 markets** (`BTC-USD`, `ETH-USD`, `ATOM-USD`, `GNOT-USD`, `ETH-BTC`, `GNOT-ATOM`, `BTC-GNOT`) with `lp_vault.CheckInvariants() == nil`.
+3. **Milestone 3 — Institutional Hardening & Ecosystem Growth (In Progress):**
+   - Rotate realm ownership to cold/multisig governance and activate Mainnet Vault Timelock delay (`SetTimelockDelay`).
+   - Enable GnoSwap CLMM `TWAPReader` cross-checks as Mainnet DEX liquidity deepens and onboard external RFQ makers.
+   - Complete an independent third-party smart contract audit prior to scaling TVL and OI caps.
+
+---
+
+## Verified Live Deployments
+
+### Gno.land Mainnet (`gnoland-1`)
+- **Pure Packages (`astroperp_v2`, reused by `v3`):** `gno.land/p/nym-astro000/astroperp_v2/{fp,ledger,types,math}`
+- **Oracle Adapter (`astroperp_v2`, reused by `v3`):** `gno.land/r/nym-astro000/astroperp_v2/oracle_adapter`
+- **LP Vault (`astroperp_v3`):** `gno.land/r/nym-astro000/astroperp_v3/lp_vault` (`SelfAddress`: `g1z25hdsy09eu2r8kljrtqdlrmq0xld8nf3gdjj8`, deploy height `#2345382`)
+- **Engine (`astroperp_v3`):** `gno.land/r/nym-astro000/astroperp_v3/engine` (`SelfAddress`: `g15zlyas2e0q6rxfpvgxm48kj337j5c2l0f0hwfj`, deploy height `#2345384`)
+- **Settlement Token (Astro aUSD Beta `aUSDb`):** `gno.land/r/nym-astro000/astrousd_beta/ausd` (`g1lrrm0mpnc7q0s8vzmr0qere6j65c5u5nr00mcq`)
+- **Oracle & PoR:** `gno.land/r/nym-astro000/astrooracle/{oracle_v2,por_v2}`
+
+### Onyx Testnet (`onyx-1`)
+- **Realms (`astroperp_v3`):** `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astroperp_v3/{engine,lp_vault,ausdc,oracle_adapter}`
+- **Oracle & PoR:** `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/{oracle_v2,por}`
+
+### Observed AstroOracle v2 Latency Benchmarks (Testnet Baseline)
+- **Bolt SSE Stream (`/api/bolt/v1/stream`):** `P50` `183–193ms`, `P95` `214–246ms` in browser
+- **Bolt Snapshot Ticks (`/api/bolt/v1/ticks`):** `P50` `232.2ms`, `P95` `256.4ms`
+- **Pull Aggregator (`/api/pull/v1/prices`):** `P50` `228.0ms`, `P95` `237.6ms`

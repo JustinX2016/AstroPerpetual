@@ -1,7 +1,7 @@
 {
   "name": "@astroperp/sdk",
   "version": "0.1.0",
-  "description": "Zero-dependency TypeScript SDK for AstroPerp Perpetual Futures on Gno.land (Onyx)",
+  "description": "Zero-dependency TypeScript SDK for AstroPerp Perpetual Futures on Gno.land (Mainnet & Onyx)",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

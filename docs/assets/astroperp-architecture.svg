@@ -146,14 +146,14 @@
   <!-- ================= LAYER 2A: GNO.LAND ON-CHAIN ================= -->
   <rect x="48" y="318" width="912" height="454" rx="16" fill="url(#layer2aBg)" stroke="#22d3ee" stroke-opacity="0.45" stroke-width="1.5" />
   <text x="72" y="342" fill="#22d3ee" class="mono" font-size="11.5" font-weight="700" letter-spacing="1.2">LAYER 2A · GNO.LAND ON-CHAIN REALMS &amp; PACKAGES</text>
-  <text x="936" y="342" text-anchor="end" fill="#67e8f9" class="mono" font-size="11.5">gno.land/{p,r}/nym-astro000/astroperp/*</text>
+  <text x="936" y="342" text-anchor="end" fill="#67e8f9" class="mono" font-size="11.5">gno.land/{p,r}/nym-astro000/astroperp_v{2,3}/*</text>
 
   <!-- Sub-block 1: Engine Realm -->
   <rect x="72" y="358" width="864" height="186" rx="12" fill="#0e1829" stroke="#22d3ee" stroke-opacity="0.42" stroke-width="1.3" />
   <text x="90" y="384" fill="#ffffff" class="mono" font-size="15.5" font-weight="700">r/astroperp/engine</text>
   <text x="278" y="384" fill="#94a3b8" class="sans" font-size="12.5">Core Perpetuals Clearinghouse &amp; Risk Engine</text>
   <rect x="762" y="368" width="156" height="22" rx="6" fill="#10b981" fill-opacity="0.18" stroke="#10b981" stroke-opacity="0.55" />
-  <text x="840" y="383" text-anchor="middle" fill="#34d399" class="mono" font-size="11" font-weight="700">11/11 Filetests PASS</text>
+  <text x="840" y="383" text-anchor="middle" fill="#34d399" class="mono" font-size="11" font-weight="700">12/12 Filetests PASS</text>
 
   <!-- Engine 2x3 feature grid -->
   <!-- Row 1 -->
@@ -176,7 +176,7 @@
 
   <rect x="371" y="472" width="266" height="58" rx="9" fill="#132036" stroke="#f59e0b" stroke-opacity="0.38" />
   <text x="385" y="494" fill="#f8fafc" class="sans" font-size="13" font-weight="700">Soft Partial Liquidation</text>
-  <text x="385" y="514" fill="#fcd34d" class="mono" font-size="11">25% trim @ 1.5x MMR · aUSDC/ugnot</text>
+  <text x="385" y="514" fill="#fcd34d" class="mono" font-size="11">25% trim @ 1.5x MMR · aUSDb/ugnot</text>
 
   <rect x="652" y="472" width="266" height="58" rx="9" fill="#132036" stroke="#3b82f6" stroke-opacity="0.38" />
   <text x="666" y="494" fill="#f8fafc" class="sans" font-size="13" font-weight="700">Signed RFQ &amp; Skew Rebate</text>
@@ -190,9 +190,9 @@
   <text x="88" y="644" fill="#67e8f9" class="mono" font-size="10.5">2-Phase Withdrawal Queue · Rebalance</text>
 
   <rect x="366" y="558" width="276" height="110" rx="11" fill="#0e1829" stroke="#10b981" stroke-opacity="0.36" />
-  <text x="382" y="582" fill="#6ee7b7" class="mono" font-size="13.5" font-weight="700">r/astroperp/ausdc</text>
+  <text x="382" y="582" fill="#6ee7b7" class="mono" font-size="13.5" font-weight="700">astrousd_beta/ausd · ausdc</text>
   <text x="382" y="605" fill="#e2e8f0" class="sans" font-size="12" font-weight="600">Dual Collateral &amp; Token Realm</text>
-  <text x="382" y="625" fill="#9fb2d4" class="sans" font-size="11.5">aUSDC Margin (faucet=false mainnet)</text>
+  <text x="382" y="625" fill="#9fb2d4" class="sans" font-size="11.5">aUSDb Mainnet · aUSDC Onyx</text>
   <text x="382" y="644" fill="#6ee7b7" class="mono" font-size="10.5">Native ugnot 85% CF + Treasury Swap</text>
 
   <rect x="660" y="558" width="276" height="110" rx="11" fill="#0e1829" stroke="#f59e0b" stroke-opacity="0.36" />
@@ -287,8 +287,8 @@
   <!-- Card 3B: Gno.land L1 -->
   <rect x="960" y="866" width="568" height="86" rx="12" fill="#15120e" stroke="#3b82f6" stroke-opacity="0.4" />
   <text x="980" y="891" fill="#ffffff" class="sans" font-size="15.5" font-weight="700">Gno.land Layer 1 (GnoVM + Tendermint2)</text>
-  <text x="980" y="914" fill="#93c5fd" class="mono" font-size="11.5">Mainnet: gnoland-1 · 8 Pkgs Parked (#2224673–#2224687)</text>
-  <text x="980" y="936" fill="#6ee7b7" class="mono" font-size="11.5">Testnet: onyx-1 · astroperp_v3 Live 24/7 · Nginx TLS</text>
+  <text x="980" y="914" fill="#93c5fd" class="mono" font-size="11.5">Mainnet: gnoland-1 · astroperp_v3 + aUSDb Live</text>
+  <text x="980" y="936" fill="#6ee7b7" class="mono" font-size="11.5">Testnet: onyx-1 · astroperp_v3 + aUSDC Live 24/7</text>
 
   <!-- ================= FOOTER ================= -->
   <text x="48" y="996" fill="#64748b" class="mono" font-size="12">https://github.com/JustinX2016/AstroPerpetual  ·  https://perp.astroteam.site</text>
