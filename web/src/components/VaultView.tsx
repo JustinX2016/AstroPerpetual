@@ -69,6 +69,7 @@ export function VaultView({
   const stableSym = quoteTokenSymbol(network);
   const safeMintUrl = safeHttpUrl(network.mintStableUrl);
   const [selectedTranche, setSelectedTranche] = useState<VaultTranche>("JUNIOR");
+  const [deskTab, setDeskTab] = useState<"deposit" | "withdraw" | "rebalance">("deposit");
   const [depositAmt, setDepositAmt] = useState("1000");
   const [withdrawShares, setWithdrawShares] = useState("500");
   const [rebalanceAusdc, setRebalanceAusdc] = useState("10");
@@ -852,180 +853,247 @@ export function VaultView({
         </div>
       </div>
 
-      <div className="grid-3">
+      <div className="vault-desk-grid">
         <div className="card-panel">
-          <div className="pane-bar">
-            <strong style={{ fontSize: 12 }}>{formatStableLabel(mv.depositTitlePrefix, stableSym)} → {activeShareSymbol}</strong>
+          <div className="pane-bar" style={{ gap: 10 }}>
+            <div className="u-tabs" role="tablist" aria-label="Vault actions">
+              {(
+                [
+                  { id: "deposit", label: "Deposit" },
+                  { id: "withdraw", label: "Withdraw" },
+                  { id: "rebalance", label: "Treasury Swap" },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={deskTab === t.id}
+                  className={`u-tab ${deskTab === t.id ? "active" : ""}`}
+                  onClick={() => setDeskTab(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
             <span className="mono text-muted" style={{ fontSize: 11 }}>
-              {selectedTranche} · Fee {lpFeeBps / 100}%{isV3Queue ? ` · +${(minExecFeeUgnot / 1e6).toFixed(2)} GNOT` : ""}
+              {deskTab === "rebalance"
+                ? `${(vault?.rebalance_discount_bps ?? 50) / 100}% Discount`
+                : `${selectedTranche} (${activeShareSymbol}) · Fee ${lpFeeBps / 100}%`}
             </span>
           </div>
-          <div className="card-panel-body">
-            <div className="field-group">
-              <div className="field-label">
-                <span>Amount</span>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                  {safeMintUrl && (
-                    <a
-                      href={safeMintUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ fontSize: 10.5, color: "var(--cyan)", textDecoration: "none" }}
-                    >
-                      Mint {stableSym} ↗
-                    </a>
+
+          {deskTab === "deposit" && (
+            <div className="card-panel-body">
+              <div className="field-group">
+                <div className="field-label">
+                  <span>{formatStableLabel(mv.depositTitlePrefix, stableSym)} → {activeShareSymbol}</span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    {safeMintUrl && (
+                      <a
+                        href={safeMintUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ fontSize: 10.5, color: "var(--cyan)", textDecoration: "none" }}
+                      >
+                        {m.nav.mintPrefix} {stableSym} ↗
+                      </a>
+                    )}
+                    {account && (
+                      <span
+                        className="mono"
+                        style={{ cursor: "pointer" }}
+                        onClick={() => setDepositAmt(formatFixedFloor(toSafeBigInt(ausdcBalance), 6, 6))}
+                      >
+                        Wallet: {formatToken6(ausdcBalance)} {stableSym}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <div className="input-box">
+                  <input value={depositAmt} onChange={(e) => setDepositAmt(e.target.value)} />
+                  <span className="input-suffix">{stableSym}</span>
+                </div>
+                <div className="ft-hint">
+                  Est. mint: <span className="mono">{formatToken6(estMintShares6)} {activeShareSymbol}</span>
+                  {isV3Queue && (
+                    <>
+                      {" · "}2-phase queue ({engineState?.lp_min_delay_blocks ?? 1} blk, ≤{engineState?.lp_max_tick_offset_sec ?? 6}s tick)
+                    </>
                   )}
-                  {account && (
+                </div>
+                {depositInsufficientBal && (
+                  <div className="ft-hint is-warn">
+                    Insufficient {stableSym} balance (wallet has {formatToken6(ausdcBalance)} {stableSym}).
+                  </div>
+                )}
+                {depositPaused && (
+                  <div className="ft-hint is-warn">
+                    Vault or engine is currently paused / close-only for deposits.
+                  </div>
+                )}
+                {depositCushionBreach && (
+                  <div className="ft-hint is-warn">
+                    Requires at least {minJuniorPct.toFixed(0)}% Junior cushion before adding more Senior liquidity.
+                  </div>
+                )}
+                {seniorDisabledV1 && (
+                  <div className="ft-hint is-warn">Switch to Mainnet or Onyx v3 to mint sALP</div>
+                )}
+              </div>
+              <button
+                className="btn btn-primary"
+                style={{ height: 38, width: "100%" }}
+                disabled={busy || seniorDisabledV1 || depositPaused || depositInsufficientBal || depositCushionBreach || depositAmt6 <= 0n}
+                onClick={depositLP}
+              >
+                {seniorDisabledV1
+                  ? "Engine v3+ required"
+                  : isV3Queue
+                    ? `Queue Deposit → ${activeShareSymbol}`
+                    : `${mv.approveMintBtnPrefix} ${activeShareSymbol}`}
+              </button>
+            </div>
+          )}
+
+          {deskTab === "withdraw" && (
+            <div className="card-panel-body">
+              <div className="field-group">
+                <div className="field-label">
+                  <span>{mv.withdrawTitlePrefix} ({activeShareSymbol})</span>
+                  {vault && (
                     <span
                       className="mono"
                       style={{ cursor: "pointer" }}
-                      onClick={() => setDepositAmt(formatFixedFloor(toSafeBigInt(ausdcBalance), 6, 6))}
+                      onClick={() => setWithdrawShares(formatFixedFloor(toSafeBigInt(userActiveBalance), 6, 6))}
                     >
-                      Wallet: {formatToken6(ausdcBalance)} {stableSym}
+                      Max: {formatToken6(userActiveBalance)} {activeShareSymbol}
                     </span>
                   )}
-                </span>
-              </div>
-              <div className="input-box">
-                <input value={depositAmt} onChange={(e) => setDepositAmt(e.target.value)} />
-                <span className="input-suffix">{stableSym}</span>
-              </div>
-              <div className="ft-hint">
-                Est. mint: <span className="mono">{formatToken6(estMintShares6)} {activeShareSymbol}</span>
-                {isV3Queue && (
-                  <>
-                    {" · "}2-phase queue ({engineState?.lp_min_delay_blocks ?? 1} blk, ≤{engineState?.lp_max_tick_offset_sec ?? 6}s tick)
-                  </>
+                </div>
+                <div className="input-box">
+                  <input value={withdrawShares} onChange={(e) => setWithdrawShares(e.target.value)} />
+                  <span className="input-suffix">{activeShareSymbol}</span>
+                </div>
+                <div className="ft-hint">
+                  Est. payout: <span className="mono">{formatToken6(estNetWithdrawAusdc6)} {stableSym}</span>
+                  {cooldownRemain > 0
+                    ? ` · Lock ${Math.floor(cooldownRemain / 60)}m ${String(cooldownRemain % 60).padStart(2, "0")}s`
+                    : ` · Cooldown ${Math.round(activeCooldownSec / 60)}m`}
+                  {isV3Queue && ` · +${(minExecFeeUgnot / 1e6).toFixed(2)} GNOT bounty`}
+                </div>
+                {account && withdrawShares6 > toSafeBigInt(userActiveBalance) && (
+                  <div className="ft-hint is-warn">
+                    Requested shares exceed wallet balance ({formatToken6(userActiveBalance)} {activeShareSymbol}).
+                  </div>
+                )}
+                {cooldownRemain > 0 && (
+                  <div className="ft-hint is-warn">
+                    Withdraw cooldown active — unlocks in {Math.floor(cooldownRemain / 60)}m {String(cooldownRemain % 60).padStart(2, "0")}s.
+                  </div>
+                )}
+                {withdrawBlockedByClaims && (
+                  <div className="ft-hint is-warn">
+                    LP withdrawals are paused while {formatToken6(totalUnpaidClaims6)} {stableSym} unpaid profit claims remain open.
+                  </div>
+                )}
+                {withdrawCushionBreach && (
+                  <div className="ft-hint is-warn">
+                    Withdrawal would drop Junior cushion below {minJuniorPct.toFixed(0)}% minimum while Senior is active.
+                  </div>
+                )}
+                {seniorDisabledV1 && (
+                  <div className="ft-hint is-warn">Switch to Mainnet or Onyx v3 to redeem sALP</div>
                 )}
               </div>
-              {depositInsufficientBal && (
-                <div className="ft-hint is-warn">
-                  Insufficient {stableSym} balance (wallet has {formatToken6(ausdcBalance)} {stableSym}).
-                </div>
-              )}
-              {depositPaused && (
-                <div className="ft-hint is-warn">
-                  Vault or engine is currently paused / close-only for deposits.
-                </div>
-              )}
-              {depositCushionBreach && (
-                <div className="ft-hint is-warn">
-                  Requires at least {minJuniorPct.toFixed(0)}% Junior cushion before adding more Senior liquidity.
-                </div>
-              )}
-              {seniorDisabledV1 && (
-                <div className="ft-hint is-warn">Switch to Mainnet or Onyx v3 to mint sALP</div>
-              )}
+              <button
+                className="btn"
+                style={{ height: 38, width: "100%" }}
+                disabled={busy || seniorDisabledV1 || Boolean(vault?.paused || engineState?.paused) || cooldownRemain > 0 || (Boolean(account) && withdrawShares6 > toSafeBigInt(userActiveBalance)) || withdrawCushionBreach || withdrawBlockedByClaims || withdrawShares6 <= 0n}
+                onClick={withdrawLP}
+              >
+                {seniorDisabledV1
+                  ? "Engine v3+ required"
+                  : isV3Queue
+                    ? `Queue Redeem (${activeShareSymbol})`
+                    : `${mv.redeemBtnPrefix} ${activeShareSymbol}`}
+              </button>
             </div>
-            <button
-              className="btn btn-primary"
-              style={{ height: 36, width: "100%" }}
-              disabled={busy || seniorDisabledV1 || depositPaused || depositInsufficientBal || depositCushionBreach || depositAmt6 <= 0n}
-              onClick={depositLP}
-            >
-              {seniorDisabledV1
-                ? "Engine v3+ required"
-                : isV3Queue
-                  ? `Queue Deposit → ${activeShareSymbol}`
-                  : `${mv.approveMintBtnPrefix} ${activeShareSymbol}`}
-            </button>
-          </div>
+          )}
+
+          {deskTab === "rebalance" && (
+            <div className="card-panel-body">
+              <div className="field-group">
+                <div className="field-label">
+                  <span>Spend {stableSym}</span>
+                  <span className="mono">
+                    Treasury: {vault ? formatToken6(vault.treasury_ugnot) : "0"} GNOT
+                  </span>
+                </div>
+                <div className="input-box">
+                  <input value={rebalanceAusdc} onChange={(e) => setRebalanceAusdc(e.target.value)} />
+                  <span className="input-suffix">{stableSym}</span>
+                </div>
+                <div className="ft-hint">
+                  Refills unpaid claims → ugnot PnL reserve → LP pool at {(vault?.rebalance_discount_bps ?? 50) / 100}% discount.
+                </div>
+              </div>
+              <button className="btn" style={{ height: 38, width: "100%" }} disabled={busy} onClick={buyTreasuryUgnot}>
+                {formatStableLabel(mv.swapGnotBtn, stableSym)}
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="card-panel">
           <div className="pane-bar">
-            <strong style={{ fontSize: 12 }}>{mv.withdrawTitlePrefix} ({activeShareSymbol})</strong>
-            <span className="mono" style={{ fontSize: 11, color: cooldownRemain > 0 ? "var(--warn)" : "var(--text-muted)" }}>
-              {cooldownRemain > 0
-                ? `Lock ${Math.floor(cooldownRemain / 60)}m ${String(cooldownRemain % 60).padStart(2, "0")}s`
-                : `Cooldown ${Math.round(activeCooldownSec / 60)}m`}
+            <strong style={{ fontSize: 12 }}>Tranche Cushion &amp; Claim Priority</strong>
+            <span className="badge-soft badge-long">
+              Junior {juniorRatioPct.toFixed(1)}% / Guard {minJuniorPct.toFixed(0)}%
             </span>
           </div>
-          <div className="card-panel-body">
-            <div className="field-group">
-              <div className="field-label">
-                <span>Shares</span>
-                {vault && (
-                  <span
-                    className="mono"
-                    style={{ cursor: "pointer" }}
-                    onClick={() => setWithdrawShares(formatFixedFloor(toSafeBigInt(userActiveBalance), 6, 6))}
-                  >
-                    Max: {formatToken6(userActiveBalance)} {activeShareSymbol}
-                  </span>
+          <div className="card-panel-body" style={{ gap: 10 }}>
+            <div className="v2-cushion-track">
+              <div className="v2-cushion-bar" role="img" aria-label="Junior ratio vs 20% threshold">
+                <div className="v2-cushion-junior" style={{ width: `${juniorRatioPct}%` }} />
+                <div className="v2-cushion-senior" style={{ width: `${seniorRatioPct}%` }} />
+                {minJuniorRatioBps > 0 && (
+                  <div
+                    className="v2-cushion-threshold"
+                    style={{ left: `${Math.min(98, Math.max(2, minJuniorPct))}%` }}
+                    title={`Minimum Junior Cushion Threshold: ${minJuniorPct}%`}
+                  />
                 )}
               </div>
-              <div className="input-box">
-                <input value={withdrawShares} onChange={(e) => setWithdrawShares(e.target.value)} />
-                <span className="input-suffix">{activeShareSymbol}</span>
-              </div>
-              <div className="ft-hint">
-                Est. payout: <span className="mono">{formatToken6(estNetWithdrawAusdc6)} {stableSym}</span>
-                {isV3Queue && ` · +${(minExecFeeUgnot / 1e6).toFixed(2)} GNOT bounty`}
-              </div>
-              {account && withdrawShares6 > toSafeBigInt(userActiveBalance) && (
-                <div className="ft-hint is-warn">
-                  Requested shares exceed wallet balance ({formatToken6(userActiveBalance)} {activeShareSymbol}).
-                </div>
-              )}
-              {cooldownRemain > 0 && (
-                <div className="ft-hint is-warn">
-                  Withdraw cooldown active — unlocks in {Math.floor(cooldownRemain / 60)}m {String(cooldownRemain % 60).padStart(2, "0")}s.
-                </div>
-              )}
-              {withdrawBlockedByClaims && (
-                <div className="ft-hint is-warn">
-                  LP withdrawals are paused while {formatToken6(totalUnpaidClaims6)} {stableSym} unpaid profit claims remain open.
-                </div>
-              )}
-              {withdrawCushionBreach && (
-                <div className="ft-hint is-warn">
-                  Withdrawal would drop Junior cushion below {minJuniorPct.toFixed(0)}% minimum while Senior is active.
-                </div>
-              )}
-              {seniorDisabledV1 && (
-                <div className="ft-hint is-warn">Switch to Mainnet or Onyx v3 to redeem sALP</div>
-              )}
             </div>
-            <button
-              className="btn"
-              style={{ height: 36, width: "100%" }}
-              disabled={busy || seniorDisabledV1 || Boolean(vault?.paused || engineState?.paused) || cooldownRemain > 0 || (Boolean(account) && withdrawShares6 > toSafeBigInt(userActiveBalance)) || withdrawCushionBreach || withdrawBlockedByClaims || withdrawShares6 <= 0n}
-              onClick={withdrawLP}
-            >
-              {seniorDisabledV1
-                ? "Engine v3+ required"
-                : isV3Queue
-                  ? `Queue Redeem (${activeShareSymbol})`
-                  : `${mv.redeemBtnPrefix} ${activeShareSymbol}`}
-            </button>
-          </div>
-        </div>
-
-        <div className="card-panel">
-          <div className="pane-bar">
-            <strong style={{ fontSize: 12 }}>{mv.rebalanceTitle}</strong>
-            <span className="badge-soft badge-long">{(vault?.rebalance_discount_bps ?? 50) / 100}% Discount</span>
-          </div>
-          <div className="card-panel-body">
-            <div className="field-group">
-              <div className="field-label">
-                <span>Spend {stableSym}</span>
-                <span className="mono">
-                  Treasury: {vault ? formatToken6(vault.treasury_ugnot) : "0"} GNOT
-                </span>
-              </div>
-              <div className="input-box">
-                <input value={rebalanceAusdc} onChange={(e) => setRebalanceAusdc(e.target.value)} />
-                <span className="input-suffix">{stableSym}</span>
-              </div>
-              <div className="ft-hint">
-                Refills unpaid claims → ugnot PnL reserve → LP pool.
-              </div>
+            <div className="summary-row" style={{ fontSize: 11.5 }}>
+              <span>Senior Fee / PnL Weight</span>
+              <strong className="mono">{(seniorFeeWeightBps / 10_000).toFixed(1)}x Fee / {(seniorGainWeightBps / 10_000).toFixed(1)}x PnL</strong>
             </div>
-            <button className="btn" style={{ height: 36, width: "100%" }} disabled={busy} onClick={buyTreasuryUgnot}>
-              {formatStableLabel(mv.swapGnotBtn, stableSym)}
-            </button>
+            <div className="summary-row" style={{ fontSize: 11.5 }}>
+              <span>Active Cooldown</span>
+              <strong className="mono">
+                {cooldownRemain > 0
+                  ? `${Math.floor(cooldownRemain / 60)}m ${String(cooldownRemain % 60).padStart(2, "0")}s remaining`
+                  : `${Math.round(activeCooldownSec / 60)}m standard lock`}
+              </strong>
+            </div>
+            <div className="summary-row" style={{ fontSize: 11.5 }}>
+              <span>Unpaid Profit Claims</span>
+              <strong className="mono">
+                {formatToken6(totalUnpaidClaims6)} {stableSym} total
+              </strong>
+            </div>
+            {userUnpaidClaimAusdc > 0 && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={busy}
+                onClick={claimUnpaidProfit}
+              >
+                Claim {formatToken6(userUnpaidClaimAusdc)} {stableSym}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -1090,7 +1158,12 @@ export function VaultView({
                         </td>
                         <td className="mono text-secondary">{formatToken6(req.min_out)}</td>
                         <td className="mono" style={{ color: expired ? "var(--short)" : ready ? "var(--long)" : "var(--warn)" }}>
-                          {expired ? "Expired" : ready ? `Ready (${remSec}s)` : `Wait blk #${minHeight}`}
+                          <div>{expired ? "Expired" : ready ? `Ready (${remSec}s)` : `Wait blk #${minHeight}`}</div>
+                          <div className="lp-stepper" style={{ marginTop: 3 }}>
+                            <span className="lp-step-dot is-done">Commit</span>
+                            <span className={`lp-step-dot ${ready ? "is-done" : "is-active"}`}>Delay</span>
+                            <span className={`lp-step-dot ${ready && !expired ? "is-active" : ""}`}>Settle</span>
+                          </div>
                         </td>
                         <td style={{ textAlign: "right" }}>
                           {expired ? (

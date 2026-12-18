@@ -1,11 +1,12 @@
 import { MotionConfig } from "motion/react";
-import { AlertTriangle, X } from "lucide-react";
+import { Activity, AlertTriangle, BarChart3, Layers, Menu, Vault, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Header, type AppTab } from "./components/Header";
 import type { LegalTab } from "./components/LegalModal";
 import { MarketBar } from "./components/MarketBar";
 import { MarketDepthPanel } from "./components/MarketDepthPanel";
 import { OrderTicket, type FlashChartPreview } from "./components/OrderTicket";
+import { OrderTracker } from "./components/OrderTracker";
 import type { PnlCardData } from "./components/PnlShareModal";
 import { PortfolioTabs } from "./components/PortfolioTabs";
 import { PriceChart } from "./components/PriceChart";
@@ -44,8 +45,21 @@ import {
   fetchLeaderboardWithStatus,
 } from "./lib/indexer";
 import { useI18n } from "./lib/i18n";
+import {
+  fetchAllMarkets24hStats,
+  loadFavoriteMarkets,
+  toggleFavoriteMarket,
+  type Market24hStats,
+} from "./lib/marketStats";
 import { deriveMarketTick, deriveMarketTickHistory, formatMarketPrice, formatMarketPriceNum, isRatioMarket } from "./lib/perpMath";
 import { subscribeBoltStream } from "./lib/oracle";
+import {
+  applyUiPrefsToDocument,
+  clampChartHeightPx,
+  loadUiPrefs,
+  saveUiPrefs,
+  type UiPrefs,
+} from "./lib/uiPrefs";
 import type {
   BoltTickFrame,
   CandleBar,
@@ -219,6 +233,11 @@ export function App() {
   });
   const [suggestedNotionalUsd, setSuggestedNotionalUsd] = useState<{ usd: number; nonce: number } | null>(null);
   const [suggestedPrice, setSuggestedPrice] = useState<{ price: number; nonce: number } | null>(null);
+  const [externalSide, setExternalSide] = useState<{ side: "LONG" | "SHORT"; nonce: number } | null>(null);
+  const [stats24h, setStats24h] = useState<Record<string, Market24hStats>>({});
+  const [favorites, setFavorites] = useState<string[]>(() => loadFavoriteMarkets());
+  const [uiPrefs, setUiPrefs] = useState<UiPrefs>(() => loadUiPrefs());
+  const [resizingChart, setResizingChart] = useState(false);
   const [flashPresetsVersion, setFlashPresetsVersion] = useState(0);
   const [flashPreview, setFlashPreview] = useState<FlashChartPreview | null>(null);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -234,6 +253,54 @@ export function App() {
   const hydratedFeedsRef = useRef<Set<string>>(new Set());
   const lastSavedTicksMsRef = useRef(0);
   const toastIdRef = useRef(1);
+  const terminalMainRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    applyUiPrefsToDocument(uiPrefs);
+    saveUiPrefs(uiPrefs);
+  }, [uiPrefs]);
+
+  useEffect(() => {
+    if (!markets.length) return;
+    let cancelled = false;
+    const run = () => {
+      void fetchAllMarkets24hStats(markets)
+        .then((res) => {
+          if (!cancelled && Object.keys(res).length > 0) {
+            setStats24h(res);
+          }
+        })
+        .catch(() => {});
+    };
+    run();
+    const id = setInterval(run, 45_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [markets]);
+
+  const handleToggleFavorite = useCallback((marketId: string) => {
+    setFavorites(toggleFavoriteMarket(marketId));
+  }, []);
+
+  const handleStartChartResize = useCallback((startY: number) => {
+    const chartEl = terminalMainRef.current?.querySelector(".chart-pane") as HTMLElement | null;
+    const startHeight = chartEl ? chartEl.getBoundingClientRect().height : 460;
+    setResizingChart(true);
+
+    const onMove = (ev: PointerEvent) => {
+      const next = clampChartHeightPx(startHeight + (ev.clientY - startY));
+      setUiPrefs((prev) => ({ ...prev, chartHeightPx: next }));
+    };
+    const onUp = () => {
+      setResizingChart(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }, []);
 
   const pushToast = useCallback((kind: "ok" | "error", text: string) => {
     const id = toastIdRef.current++;
@@ -689,6 +756,10 @@ export function App() {
         ugnotBalance={ugnotBal}
         telemetry={oracleTelemetry}
         busy={busy}
+        density={uiPrefs.density}
+        palette={uiPrefs.palette}
+        onChangeDensity={(density) => setUiPrefs((p) => ({ ...p, density }))}
+        onChangePalette={(palette) => setUiPrefs((p) => ({ ...p, palette }))}
         onConnect={handleConnect}
         onClaimFaucet={handleFaucet}
         onOpenOnboarding={() => setOnboardingOpen(true)}
@@ -742,6 +813,7 @@ export function App() {
               vaultState={vaultState}
               solvency={solvency}
               oracleTelemetry={oracleTelemetry}
+              stats24h={stats24h}
               onLaunchTrade={handleLaunchTrade}
               onNavigate={selectTab}
               onConnect={handleConnect}
@@ -760,6 +832,9 @@ export function App() {
                 ticksByFeed={ticksByFeed}
                 priceDirByFeed={priceDirByFeed}
                 tickHistoryByFeed={tickHistoryByFeed}
+                stats24h={stats24h}
+                favorites={favorites}
+                onToggleFavorite={handleToggleFavorite}
               />
 
               <div className="mobile-trade-tabs" role="tablist" aria-label="Mobile terminal panes">
@@ -783,8 +858,11 @@ export function App() {
                 ))}
               </div>
 
-              <main className="terminal-grid" data-mobile-pane={mobileTradePane}>
-                <div className="terminal-main">
+              <main
+                className={`terminal-grid ${uiPrefs.depthCollapsed ? "is-depth-collapsed" : ""}`}
+                data-mobile-pane={mobileTradePane}
+              >
+                <div className="terminal-main" ref={terminalMainRef}>
                   <PriceChart
                     marketID={selectedMarketId}
                     market={activeMarket}
@@ -798,6 +876,11 @@ export function App() {
                     recentTrades={recentTrades}
                     account={account}
                     flashPreview={flashPreview}
+                    depthCollapsed={uiPrefs.depthCollapsed}
+                    paneHeightPx={uiPrefs.chartHeightPx}
+                    onToggleDepth={() =>
+                      setUiPrefs((p) => ({ ...p, depthCollapsed: !p.depthCollapsed }))
+                    }
                     onResolutionChange={(res) => {
                       setCandleResolution(res);
                       setCandles([]);
@@ -806,6 +889,18 @@ export function App() {
                       setSuggestedPrice({ price, nonce: Date.now() });
                       pushToast("ok", `Limit trigger price set to ${formatMarketPriceNum(price, activeMarket)}`);
                     }}
+                  />
+
+                  <div
+                    className={`terminal-v-resizer ${resizingChart ? "is-dragging" : ""}`}
+                    role="separator"
+                    aria-orientation="horizontal"
+                    title="Drag to resize chart height (double-click to reset)"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      handleStartChartResize(e.clientY);
+                    }}
+                    onDoubleClick={() => setUiPrefs((p) => ({ ...p, chartHeightPx: 0 }))}
                   />
 
                   <PortfolioTabs
@@ -837,15 +932,18 @@ export function App() {
                   />
                 </div>
 
-                <MarketDepthPanel
-                  market={activeMarket}
-                  tick={activeTick}
-                  tickHistory={activeTickHistory}
-                  recentTrades={recentTrades}
-                  onPickNotional={(usd) =>
-                    setSuggestedNotionalUsd((prev) => ({ usd, nonce: (prev?.nonce ?? 0) + 1 }))
-                  }
-                />
+                {!uiPrefs.depthCollapsed && (
+                  <MarketDepthPanel
+                    market={activeMarket}
+                    tick={activeTick}
+                    tickHistory={activeTickHistory}
+                    recentTrades={recentTrades}
+                    onPickNotional={(usd) =>
+                      setSuggestedNotionalUsd((prev) => ({ usd, nonce: (prev?.nonce ?? 0) + 1 }))
+                    }
+                    onCollapse={() => setUiPrefs((p) => ({ ...p, depthCollapsed: true }))}
+                  />
+                )}
 
                 <OrderTicket
                   network={selectedNet}
@@ -862,6 +960,7 @@ export function App() {
                   minExecFeeUgnot={engineState?.min_exec_fee_ugnot ?? 1_200_000}
                   suggestedNotionalUsd={suggestedNotionalUsd}
                   suggestedPrice={suggestedPrice}
+                  externalSide={externalSide}
                   onConnect={handleConnect}
                   onFlashPresetSaved={() => setFlashPresetsVersion((v) => v + 1)}
                   onFlashPreviewChange={setFlashPreview}
@@ -872,6 +971,31 @@ export function App() {
                   onError={(err) => pushToast("error", err)}
                 />
               </main>
+
+              {mobileTradePane !== "trade" && (
+                <div className="mobile-quick-trade" role="region" aria-label="Quick mobile order launch">
+                  <button
+                    type="button"
+                    className="mobile-qt-btn is-long"
+                    onClick={() => {
+                      setExternalSide({ side: "LONG", nonce: Date.now() });
+                      setMobileTradePane("trade");
+                    }}
+                  >
+                    {m.dapp.trade.quickLong}
+                  </button>
+                  <button
+                    type="button"
+                    className="mobile-qt-btn is-short"
+                    onClick={() => {
+                      setExternalSide({ side: "SHORT", nonce: Date.now() });
+                      setMobileTradePane("trade");
+                    }}
+                  >
+                    {m.dapp.trade.quickShort}
+                  </button>
+                </div>
+              )}
 
               <TerminalStatusBar
                 network={selectedNet}
@@ -892,6 +1016,9 @@ export function App() {
               engineState={engineState}
               ticksByFeed={ticksByFeed}
               tickHistoryByFeed={tickHistoryByFeed}
+              stats24h={stats24h}
+              favorites={favorites}
+              onToggleFavorite={handleToggleFavorite}
               onLaunchTrade={handleLaunchTrade}
             />
           )}
@@ -1042,6 +1169,47 @@ export function App() {
 
         <PnlShareModal card={shareCard} onClose={() => setShareCard(null)} />
       </Suspense>
+
+      {(tab === "trade" || tab === "vault") && (
+        <OrderTracker
+          account={account}
+          pendingOrders={pendingOrders}
+          lpRequests={lpRequests}
+          blockHeight={engineState?.block_height ?? 0}
+          blockTime={engineState?.block_time ?? Math.floor(Date.now() / 1000)}
+          onInspectOrders={() => selectTab("trade")}
+          onInspectVault={() => selectTab("vault")}
+        />
+      )}
+
+      <nav className="mobile-bottom-nav" aria-label="Mobile quick tabs">
+        {(
+          [
+            { id: "trade", label: m.nav.trade, icon: <Activity size={16} /> },
+            { id: "markets", label: m.nav.markets, icon: <BarChart3 size={16} /> },
+            { id: "vault", label: m.nav.vault, icon: <Vault size={16} /> },
+            { id: "portfolio", label: m.nav.portfolio, icon: <Layers size={16} /> },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`mobile-bnav-btn ${tab === item.id ? "is-active" : ""}`}
+            onClick={() => selectTab(item.id)}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </button>
+        ))}
+        <button
+          type="button"
+          className={`mobile-bnav-btn ${["guide", "rewards", "leaderboard", "docs", "status", "solvency"].includes(tab) ? "is-active" : ""}`}
+          onClick={() => selectTab("guide")}
+        >
+          <Menu size={16} />
+          <span>{m.nav.more}</span>
+        </button>
+      </nav>
 
       {toasts.length > 0 && (
         <div className="toast-stack" aria-live="polite">

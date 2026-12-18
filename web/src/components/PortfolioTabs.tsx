@@ -91,7 +91,7 @@ export function PortfolioTabs({
   ugnotBalance,
   flashPresetsVersion,
   onFlashPresetsChanged,
-  onConnect,
+  onConnect: _onConnect,
   onOpenOnboarding,
   onSharePnl,
   onActionDone,
@@ -191,14 +191,15 @@ export function PortfolioTabs({
     };
   }
 
-  async function closeFraction(pos: PositionInfo, pct: 50 | 100) {
+  async function closeFraction(pos: PositionInfo, pct: 25 | 50 | 100) {
     const mkt = mktByID.get(pos.market_id);
     const tk = deriveMarketTick(mkt, ticksByFeed);
     if (!mkt || !tk) {
       onError("Missing live oracle tick for close.");
       return;
     }
-    const closeUsd = pct === 100 ? pos.size_usd : Math.floor(pos.size_usd / 2);
+    const closeUsd =
+      pct === 100 ? pos.size_usd : Math.floor((pos.size_usd * pct) / 100);
     if (closeUsd <= 0) return;
     const mark8 = toSafeBigInt(Math.round(tk.mark_price));
     if (mark8 <= 0n) {
@@ -618,29 +619,27 @@ export function PortfolioTabs({
               {visiblePositions.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="empty-cell">
-                    <div className="dapp-empty">
-                      <span className="dapp-empty-icon">
-                        <Layers size={15} />
-                      </span>
-                      <strong>{account ? mt.emptyOpenTitle : mt.emptyConnectTitle}</strong>
-                      <span className="text-muted">
-                        {account ? mt.emptyOpenDesc : formatStableLabel(mt.emptyConnectDesc, stableSym)}
-                      </span>
-                      {!account && (onConnect || onOpenOnboarding) && (
-                        <div style={{ display: "inline-flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-                          {onConnect && (
-                            <button type="button" className="btn btn-primary btn-sm" onClick={onConnect}>
-                              {mt.connectToTrade}
-                            </button>
-                          )}
-                          {onOpenOnboarding && (
-                            <button type="button" className="btn btn-sm" onClick={onOpenOnboarding}>
-                              {mt.setupGuideBtn}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                    {!account ? (
+                      <div className="dapp-empty-compact">
+                        <Layers size={14} color="var(--text-muted)" />
+                        <span>
+                          <strong>{mt.emptyConnectTitle}</strong> — {formatStableLabel(mt.emptyConnectDesc, stableSym)}
+                        </span>
+                        {onOpenOnboarding && (
+                          <button type="button" className="btn btn-sm" onClick={onOpenOnboarding}>
+                            {mt.setupGuideBtn}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="dapp-empty">
+                        <span className="dapp-empty-icon">
+                          <Layers size={15} />
+                        </span>
+                        <strong>{mt.emptyOpenTitle}</strong>
+                        <span className="text-muted">{mt.emptyOpenDesc}</span>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -724,12 +723,31 @@ export function PortfolioTabs({
                       <td className="mono">{formatMarketPrice(p.entry_price, mkt)}</td>
                       <td className="mono">{mark ? formatMarketPrice(mark, mkt) : "—"}</td>
                       <td className="mono" style={{ color: liq > 0 ? "var(--warn)" : "var(--text-muted)" }}>
-                        <div>{liq > 0 ? formatMarketPriceNum(liq, mkt) : "—"}</div>
-                        {softLiq > 0 && (
-                          <div className={`v2-soft-hint ${inSoftZone ? "v2-soft-warn" : ""}`}>
-                            Soft {formatMarketPriceNum(softLiq, mkt)}
-                          </div>
-                        )}
+                        <div className="pos-health-wrap">
+                          <span>{liq > 0 ? formatMarketPriceNum(liq, mkt) : "—"}</span>
+                          {liq > 0 && markUsd > 0 && (() => {
+                            const distToLiqPct =
+                              p.side === "LONG"
+                                ? ((markUsd - liq) / markUsd) * 100
+                                : ((liq - markUsd) / markUsd) * 100;
+                            const fillPct = Math.max(6, Math.min(100, distToLiqPct * 4));
+                            const healthClass =
+                              distToLiqPct <= 4 ? "is-danger" : inSoftZone ? "is-warn" : "is-safe";
+                            return (
+                              <div
+                                className="pos-health-track"
+                                title={`Distance to Est. Liq: ${distToLiqPct.toFixed(2)}%`}
+                              >
+                                <div className={`pos-health-fill ${healthClass}`} style={{ width: `${fillPct}%` }} />
+                              </div>
+                            );
+                          })()}
+                          {softLiq > 0 && (
+                            <div className={`v2-soft-hint ${inSoftZone ? "v2-soft-warn" : ""}`}>
+                              Soft {formatMarketPriceNum(softLiq, mkt)}
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td className={`mono ${upnl >= 0 ? "pos-long" : "pos-short"}`}>
                         {upnl >= 0 ? "+" : ""}
@@ -806,6 +824,13 @@ export function PortfolioTabs({
                             onClick={() => openTpslModal(p)}
                           >
                             TP/SL
+                          </button>
+                          <button
+                            className="btn-ghost"
+                            disabled={busyKey !== "" || !account}
+                            onClick={() => closeFraction(p, 25)}
+                          >
+                            25%
                           </button>
                           <button
                             className="btn-ghost"

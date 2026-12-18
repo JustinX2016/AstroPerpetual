@@ -69,6 +69,7 @@ interface OrderTicketProps {
   minExecFeeUgnot: number;
   suggestedNotionalUsd?: { usd: number; nonce: number } | null;
   suggestedPrice?: { price: number; nonce: number } | null;
+  externalSide?: { side: Side; nonce: number } | null;
   onConnect: () => void;
   onSubmitted: (msg: string) => void;
   onError: (err: string) => void;
@@ -97,6 +98,7 @@ export function OrderTicket({
   minExecFeeUgnot,
   suggestedNotionalUsd,
   suggestedPrice,
+  externalSide,
   onConnect,
   onSubmitted,
   onError,
@@ -122,6 +124,7 @@ export function OrderTicket({
   const [triggerInput, setTriggerInput] = useState("");
   const [slippageBps, setSlippageBps] = useState("100");
   const [showSlippage, setShowSlippage] = useState(false);
+  const [showCli, setShowCli] = useState(false);
   const [copiedCli, setCopiedCli] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rfqSizeUsdInput, setRfqSizeUsdInput] = useState("500");
@@ -134,6 +137,7 @@ export function OrderTicket({
   const [nowSecState, setNowSecState] = useState(() => Math.floor(Date.now() / 1000));
   const lastAppliedNonceRef = useRef(0);
   const lastPriceNonceRef = useRef(0);
+  const lastSideNonceRef = useRef(0);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reduced = useReducedMotion();
 
@@ -235,6 +239,12 @@ export function OrderTicket({
             : 2;
     setTriggerInput(suggestedPrice.price.toFixed(digits));
   }, [suggestedPrice, ticketMode, orderType, market]);
+
+  useEffect(() => {
+    if (!externalSide || externalSide.nonce === lastSideNonceRef.current) return;
+    lastSideNonceRef.current = externalSide.nonce;
+    setSide(externalSide.side);
+  }, [externalSide]);
 
   const availTokenDisplay = collateralDenom === "ausdc" ? ausdcBalance : ugnotBalance;
 
@@ -1160,21 +1170,34 @@ export function OrderTicket({
           </button>
         </div>
 
-        <button
-          className="btn-ghost"
-          onClick={() => setShowSlippage((v) => !v)}
-          title="Max slippage settings"
-        >
-          <Settings2 size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
-          <span className="mono">
-            {(() => {
-              const parsed = parseDecimalToBigInt(slippageBps, 0);
-              const val = parsed !== null && parsed > 0n ? Number(parsed < 10n ? 10n : parsed > 2000n ? 2000n : parsed) : 100;
-              return (val / 100).toFixed(2);
-            })()}
-            %
-          </span>
-        </button>
+        <div className="ticket-head-tools">
+          {cliFallback && (
+            <button
+              type="button"
+              className={`ticket-icon-pill ${showCli ? "active" : ""}`}
+              onClick={() => setShowCli((v) => !v)}
+              title="Toggle gnokey CLI command"
+              aria-label="Toggle gnokey CLI command"
+            >
+              <Terminal size={12} />
+            </button>
+          )}
+          <button
+            className="btn-ghost"
+            onClick={() => setShowSlippage((v) => !v)}
+            title="Max slippage settings"
+          >
+            <Settings2 size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
+            <span className="mono">
+              {(() => {
+                const parsed = parseDecimalToBigInt(slippageBps, 0);
+                const val = parsed !== null && parsed > 0n ? Number(parsed < 10n ? 10n : parsed > 2000n ? 2000n : parsed) : 100;
+                return (val / 100).toFixed(2);
+              })()}
+              %
+            </span>
+          </button>
+        </div>
       </div>
 
       {showSlippage && (
@@ -2003,58 +2026,31 @@ export function OrderTicket({
         </>
       )}
 
-      {cliFallback && (
-        <details>
-          <summary
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              fontSize: 11,
-              color: "var(--text-muted)",
-              cursor: "pointer",
-            }}
-          >
-            <span>
-              <Terminal size={11} style={{ marginRight: 5, verticalAlign: -1 }} />
-              gnokey CLI Command
-            </span>
-          </summary>
-          <div className="cli-box">
-            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 4 }}>
-              <button
-                className="btn-ghost"
-                style={{ height: 22 }}
-                onClick={async () => {
-                  const ok = await copyToClipboard(cliFallback);
-                  if (!ok) return;
-                  setCopiedCli(true);
-                  if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-                  copyTimerRef.current = setTimeout(() => setCopiedCli(false), 1800);
-                }}
-              >
-                {copiedCli ? <Check size={11} /> : <Copy size={11} />}
-                <span style={{ marginLeft: 4 }}>{copiedCli ? "Copied" : "Copy"}</span>
-              </button>
-            </div>
-            {cliFallback}
+      {showCli && cliFallback && (
+        <div className="cli-box">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+            <span className="mono text-muted" style={{ fontSize: 10 }}>gnokey CLI</span>
+            <button
+              className="btn-ghost"
+              style={{ height: 22 }}
+              onClick={async () => {
+                const ok = await copyToClipboard(cliFallback);
+                if (!ok) return;
+                setCopiedCli(true);
+                if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+                copyTimerRef.current = setTimeout(() => setCopiedCli(false), 1800);
+              }}
+            >
+              {copiedCli ? <Check size={11} /> : <Copy size={11} />}
+              <span style={{ marginLeft: 4 }}>{copiedCli ? "Copied" : "Copy"}</span>
+            </button>
           </div>
-        </details>
+          {cliFallback}
+        </div>
       )}
 
-      <div className="margin-footer">
-        <div className="stat-label" style={{ marginBottom: 2 }}>
-          Margin Account
-        </div>
-        <div className="summary-row">
-          <span>{stableSym} Wallet</span>
-          <strong>{account ? `${formatToken6(ausdcBalance)} ${stableSym}` : "—"}</strong>
-        </div>
-        <div className="summary-row">
-          <span>GNOT Wallet</span>
-          <strong>{account ? `${formatToken6(ugnotBalance)} GNOT` : "—"}</strong>
-        </div>
-        <div className="summary-row">
+      <div className="margin-footer-compact">
+        <div className="summary-row" style={{ fontSize: 11 }}>
           <span>LP Vault Liquidity</span>
           <strong>{vault ? formatCompactUsd8(availPoolAusdc * 100) : "—"}</strong>
         </div>
@@ -2066,7 +2062,7 @@ export function OrderTicket({
           const maxNetPct = (vault.max_utilization_bps ?? 8000) / 100;
           const totalUtil = computeVaultUtilization(allMarketsForUtil, availPoolAusdc, vault.max_utilization_bps ?? 8000);
           return (
-          <div style={{ marginTop: 4 }}>
+          <div style={{ marginTop: 2 }}>
             <div className="gauge-track" style={{ height: 4 }}>
               <div
                 className="gauge-fill"

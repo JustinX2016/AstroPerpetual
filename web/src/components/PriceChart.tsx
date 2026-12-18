@@ -27,12 +27,16 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  MousePointer2,
+  PanelRightClose,
+  PanelRightOpen,
   RotateCcw,
   Ruler,
   Target,
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "../lib/i18n";
 import {
   computeBollingerBands,
   computeEMA,
@@ -82,6 +86,9 @@ interface PriceChartProps {
   recentTrades?: TradeRecordInfo[];
   account?: string;
   flashPreview?: FlashChartPreview | null;
+  depthCollapsed?: boolean;
+  paneHeightPx?: number;
+  onToggleDepth?: () => void;
   onResolutionChange?: (resolution: string) => void;
   onSelectPrice?: (price: number) => void;
 }
@@ -303,9 +310,14 @@ export function PriceChart({
   recentTrades,
   account,
   flashPreview,
+  depthCollapsed = false,
+  paneHeightPx = 0,
+  onToggleDepth,
   onResolutionChange,
   onSelectPrice,
 }: PriceChartProps) {
+  const { m } = useI18n();
+  const mt = m.dapp.trade;
   const [prefs, setPrefs] = useState<ChartPrefs>(() => loadChartPrefs());
   const { style, bucketSec, scaleMode, indicators, overlays } = prefs;
 
@@ -646,7 +658,7 @@ export function PriceChart({
       },
       rightPriceScale: {
         borderColor: "rgba(255, 255, 255, 0.08)",
-        scaleMargins: { top: 0.14, bottom: 0.22 },
+        scaleMargins: { top: 0.14, bottom: indicators.rsi ? 0.24 : 0.20 },
       },
       timeScale: {
         borderColor: "rgba(255, 255, 255, 0.08)",
@@ -1628,9 +1640,10 @@ export function PriceChart({
     <section
       ref={paneRef}
       className={`pane chart-pane ${isFullscreen ? "is-fullscreen" : ""}`}
+      style={!isFullscreen && paneHeightPx > 0 ? { height: paneHeightPx, flex: "none" } : undefined}
       aria-label="Interactive Perpetuals Price Chart"
     >
-      <div ref={toolbarRef} className="pane-bar chart-toolbar">
+      <div ref={toolbarRef} className="pane-bar chart-toolbar is-single-row">
         <div className="chart-toolbar-group">
           <div className="chip-group" role="group" aria-label="Chart timeframe">
             {BUCKET_OPTIONS.map(([sec, lbl]) => (
@@ -1654,7 +1667,7 @@ export function PriceChart({
             <button
               type="button"
               className={`chart-tool-btn ${openMenu === "style" ? "active" : ""}`}
-              onClick={() => setOpenMenu((m) => (m === "style" ? null : "style"))}
+              onClick={() => setOpenMenu((menu) => (menu === "style" ? null : "style"))}
               title="Chart style"
             >
               <BarChart2 size={12} />
@@ -1686,11 +1699,11 @@ export function PriceChart({
             <button
               type="button"
               className={`chart-tool-btn ${openMenu === "indicators" || activeIndicatorCount > 0 ? "has-count" : ""} ${openMenu === "indicators" ? "active" : ""}`}
-              onClick={() => setOpenMenu((m) => (m === "indicators" ? null : "indicators"))}
-              title="Technical indicators"
+              onClick={() => setOpenMenu((menu) => (menu === "indicators" ? null : "indicators"))}
+              title={mt.chartIndicators}
             >
               <Activity size={12} />
-              <span>Indicators</span>
+              <span>{mt.chartIndicators}</span>
               {activeIndicatorCount > 0 && <span className="chart-count-pill">{activeIndicatorCount}</span>}
             </button>
             {openMenu === "indicators" && (
@@ -1728,11 +1741,11 @@ export function PriceChart({
             <button
               type="button"
               className={`chart-tool-btn ${openMenu === "overlays" ? "active" : ""}`}
-              onClick={() => setOpenMenu((m) => (m === "overlays" ? null : "overlays"))}
-              title="Chart trading overlays"
+              onClick={() => setOpenMenu((menu) => (menu === "overlays" ? null : "overlays"))}
+              title={mt.chartOverlays}
             >
               <Layers size={12} />
-              <span>Overlays</span>
+              <span>{mt.chartOverlays}</span>
             </button>
             {openMenu === "overlays" && (
               <div className="chart-popover" role="menu">
@@ -1760,55 +1773,6 @@ export function PriceChart({
         </div>
 
         <div className="chart-toolbar-group chart-toolbar-right">
-          {/* Interactive Drawing & Order Tools */}
-          <div className="chip-group" role="group" aria-label="Chart drawing tools">
-            <button
-              type="button"
-              className={`chip-btn ${activeTool === "hline" ? "active" : ""}`}
-              onClick={() => setActiveTool((t) => (t === "hline" ? "cursor" : "hline"))}
-              title="Draw Horizontal Price Level (click chart)"
-            >
-              <Minus size={11} style={{ marginRight: 3, verticalAlign: -1 }} />
-              H-Line
-            </button>
-            {hLines.length > 0 && (
-              <button
-                type="button"
-                className="chip-btn"
-                onClick={() => setHLines([])}
-                title={`Clear ${hLines.length} drawn price level(s)`}
-              >
-                <Trash2 size={10} style={{ marginRight: 2, verticalAlign: -1 }} />
-                {hLines.length}
-              </button>
-            )}
-            <button
-              type="button"
-              className={`chip-btn ${activeTool === "measure" ? "active" : ""}`}
-              onClick={() => {
-                setMeasureAnchor(null);
-                setMeasureCurrent(null);
-                setMeasureLocked(false);
-                setActiveTool((t) => (t === "measure" ? "cursor" : "measure"));
-              }}
-              title="Measure price % and time span (click two points)"
-            >
-              <Ruler size={11} style={{ marginRight: 3, verticalAlign: -1 }} />
-              Measure
-            </button>
-            {onSelectPrice && (
-              <button
-                type="button"
-                className={`chip-btn ${activeTool === "limit" ? "active" : ""}`}
-                onClick={() => setActiveTool((t) => (t === "limit" ? "cursor" : "limit"))}
-                title="Click chart to populate Limit Trigger Price (or Shift+Click anytime)"
-              >
-                <Target size={11} style={{ marginRight: 3, verticalAlign: -1 }} />
-                + Limit
-              </button>
-            )}
-          </div>
-
           {/* Scale Controls */}
           <div className="chip-group" role="group" aria-label="Price scale mode">
             <button
@@ -1848,6 +1812,17 @@ export function PriceChart({
           >
             {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
           </button>
+          {onToggleDepth && (
+            <button
+              type="button"
+              className={`chart-icon-btn ${!depthCollapsed ? "active" : ""}`}
+              onClick={onToggleDepth}
+              title={depthCollapsed ? mt.showDepth : mt.hideDepth}
+              aria-label={depthCollapsed ? mt.showDepth : mt.hideDepth}
+            >
+              {depthCollapsed ? <PanelRightOpen size={12} /> : <PanelRightClose size={12} />}
+            </button>
+          )}
 
           <span className="chart-countdown" title="Time remaining in active candle">
             <span className="chart-live-dot" />
@@ -1856,8 +1831,62 @@ export function PriceChart({
         </div>
       </div>
 
-      {/* Interactive Chart Canvas + Non-Blocking Legends */}
-      <div className="chart-body">
+      {/* TradingView-Style Left Tool Rail + Interactive Canvas */}
+      <div className="chart-stage">
+        <div className="chart-left-rail" role="toolbar" aria-label="Chart drawing and order tools">
+          <button
+            type="button"
+            className={`chart-rail-btn ${activeTool === "cursor" ? "active" : ""}`}
+            onClick={() => setActiveTool("cursor")}
+            title="Crosshair Cursor"
+          >
+            <MousePointer2 size={13} />
+          </button>
+          <button
+            type="button"
+            className={`chart-rail-btn ${activeTool === "hline" ? "active" : ""}`}
+            onClick={() => setActiveTool((t) => (t === "hline" ? "cursor" : "hline"))}
+            title="Draw Horizontal Price Level (click chart)"
+          >
+            <Minus size={14} />
+          </button>
+          <button
+            type="button"
+            className={`chart-rail-btn ${activeTool === "measure" ? "active" : ""}`}
+            onClick={() => {
+              setMeasureAnchor(null);
+              setMeasureCurrent(null);
+              setMeasureLocked(false);
+              setActiveTool((t) => (t === "measure" ? "cursor" : "measure"));
+            }}
+            title="Measure price % and time span (click two points)"
+          >
+            <Ruler size={13} />
+          </button>
+          {onSelectPrice && (
+            <button
+              type="button"
+              className={`chart-rail-btn ${activeTool === "limit" ? "active" : ""}`}
+              onClick={() => setActiveTool((t) => (t === "limit" ? "cursor" : "limit"))}
+              title="Click chart to fill Limit Trigger Price (or Shift+Click anytime)"
+            >
+              <Target size={13} />
+            </button>
+          )}
+          {hLines.length > 0 && (
+            <button
+              type="button"
+              className="chart-rail-btn"
+              onClick={() => setHLines([])}
+              title={`Clear ${hLines.length} drawn price level(s)`}
+            >
+              <Trash2 size={12} />
+              <span className="chart-rail-badge">{hLines.length}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="chart-body">
         <div ref={defaultOverlayRef} className="chart-ohlc-overlay chart-legend-stack">
           <div className="chart-legend-row">
             <span className="chart-legend-symbol">
@@ -2002,6 +2031,7 @@ export function PriceChart({
         )}
 
         <div ref={containerRef} className={cursorClass} />
+      </div>
       </div>
     </section>
   );

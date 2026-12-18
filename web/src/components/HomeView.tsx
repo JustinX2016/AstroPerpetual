@@ -24,6 +24,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
 import { useI18n } from "../lib/i18n";
+import type { Market24hStats } from "../lib/marketStats";
 import {
   computeEffectiveTrancheShareBps,
   deriveMarketTick,
@@ -80,6 +81,7 @@ interface HomeViewProps {
   vaultState?: VaultState;
   solvency?: SolvencySnapshot;
   oracleTelemetry: OracleTelemetry;
+  stats24h?: Record<string, Market24hStats>;
   onLaunchTrade: (marketId?: string) => void;
   onNavigate: (tab: AppTab) => void;
   onConnect: () => void;
@@ -113,6 +115,7 @@ export function HomeView({
   vaultState,
   solvency,
   oracleTelemetry,
+  stats24h = {},
   onLaunchTrade,
   onNavigate,
   onConnect,
@@ -528,13 +531,19 @@ export function HomeView({
                 ) : (
                   stageMarkets.map((m) => {
                     const tk = deriveMarketTick(m, ticksByFeed);
+                    const s24 = stats24h[m.market_id];
                     const hist = filterContinuousTicks(deriveMarketTickHistory(m, tickHistoryByFeed));
                     const ratio = isRatioMarket(m);
                     const dir = priceDirByFeed[m.feed_id];
-                    const deltaPct =
-                      tk && hist.length >= 2 && hist[0].price > 0
+                    const deltaPct = s24
+                      ? s24.change24hPct
+                      : tk && hist.length >= 2 && hist[0].price > 0
                         ? ((tk.mark_price / 1e8 - hist[0].price) / hist[0].price) * 100
                         : null;
+                    const stageSpark =
+                      s24 && s24.sparkline.length > 1
+                        ? s24.sparkline
+                        : hist.slice(-20).map((p) => p.price);
                     const flashClass =
                       dir?.dir === "up"
                         ? "pos-long flash-long"
@@ -565,7 +574,7 @@ export function HomeView({
                         </div>
 
                         <MiniSparkline
-                          values={hist.slice(-20).map((p) => p.price)}
+                          values={stageSpark}
                           positive={deltaPct === null || deltaPct >= 0}
                           width={58}
                           height={20}
@@ -773,12 +782,18 @@ export function HomeView({
                   ) : (
                     tableMarkets.map((m) => {
                       const tk = deriveMarketTick(m, ticksByFeed);
+                      const s24 = stats24h[m.market_id];
                       const hist = filterContinuousTicks(deriveMarketTickHistory(m, tickHistoryByFeed));
                       const ratio = isRatioMarket(m);
-                      const deltaPct =
-                        tk && hist.length >= 2 && hist[0].price > 0
+                      const deltaPct = s24
+                        ? s24.change24hPct
+                        : tk && hist.length >= 2 && hist[0].price > 0
                           ? ((tk.mark_price / 1e8 - hist[0].price) / hist[0].price) * 100
                           : null;
+                      const tableSpark =
+                        s24 && s24.sparkline.length > 1
+                          ? s24.sparkline
+                          : hist.slice(-24).map((p) => p.price);
                       const hourlyFund = computeHourlyFundingPct(m);
                       return (
                         <tr key={m.market_id}>
@@ -798,7 +813,7 @@ export function HomeView({
                           </td>
                           <td>
                             <MiniSparkline
-                              values={hist.slice(-24).map((p) => p.price)}
+                              values={tableSpark}
                               positive={deltaPct === null || deltaPct >= 0}
                               width={82}
                               height={22}
@@ -1455,7 +1470,7 @@ export function HomeView({
             <div className="pane-bar">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Terminal size={14} color="var(--brand-tint)" />
-                <strong>{isMainnet ? "Verified Mainnet Realms" : mh.realmsTitle} ({network.chainId})</strong>
+                <strong>{isMainnet ? mh.mainnetRealmsTitle : mh.realmsTitle} ({network.chainId})</strong>
               </div>
               {isPartialNet ? (
                 <span className="badge-soft badge-warn">
@@ -1548,7 +1563,7 @@ export function HomeView({
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <span className="badge-soft" style={{ color: "var(--warn)", borderColor: "rgba(245, 158, 11, 0.35)", background: "rgba(245, 158, 11, 0.1)" }}>
-                  {isMainnet ? "Mainnet · Internal Review (Pre-Audit)" : mh.solvBadgePreAudit}
+                  {isMainnet ? mh.mainnetPreAudit : mh.solvBadgePreAudit}
                 </span>
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => onNavigate("solvency")}>
                   <span>{mh.solvInspectBtn}</span>
@@ -1689,10 +1704,10 @@ export function HomeView({
         </section>
 
         {/* 11. Onboarding CTA Banner */}
-        <section className="home-cta-banner" aria-label={isMainnet ? "Mainnet Quickstart" : "Quickstart"}>
+        <section className="home-cta-banner" aria-label={isMainnet ? mh.mainnetOnboarding : "Quickstart"}>
           <div className="home-cta-banner-copy">
-            <span className="stat-label">{isMainnet ? "Mainnet Onboarding" : mh.ctaEyebrow}</span>
-            <h2>{isMainnet ? "Start Trading on Gno.land Mainnet" : mh.ctaTitle}</h2>
+            <span className="stat-label">{isMainnet ? mh.mainnetOnboarding : mh.ctaEyebrow}</span>
+            <h2>{isMainnet ? mh.mainnetCtaTitle : mh.ctaTitle}</h2>
             <div className="home-onboard-steps mono">
               <span className={account ? "pos-long" : ""}>
                 {account ? <Check size={12} /> : <Lock size={12} />} {mh.ctaStep1}
@@ -1703,7 +1718,7 @@ export function HomeView({
               </span>
               <span>→</span>
               <span className={ausdcBalance > 0 ? "pos-long" : ""}>
-                {ausdcBalance > 0 ? <Check size={12} /> : null} {isMainnet ? `03 Hold ${stableSym} & Trade` : mh.ctaStep3}
+                {ausdcBalance > 0 ? <Check size={12} /> : null} {isMainnet ? `${mh.mainnetStep3Prefix} ${stableSym}` : mh.ctaStep3}
               </span>
             </div>
           </div>
@@ -1715,7 +1730,7 @@ export function HomeView({
             </RippleButton>
             <RippleButton variant="secondary" className="home-cta" onClick={onOpenOnboarding}>
               <Coins size={14} />
-              <span>{isMainnet ? "Wallet Setup Guide" : mh.ctaSetup}</span>
+              <span>{isMainnet ? mh.walletSetupGuide : mh.ctaSetup}</span>
             </RippleButton>
             {safeMintUrl ? (
               <a
@@ -1725,7 +1740,7 @@ export function HomeView({
                 rel="noopener noreferrer"
                 style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}
               >
-                <span>Mint {stableSym}</span>
+                <span>{m.nav.mintPrefix} {stableSym}</span>
                 <ExternalLink size={12} />
               </a>
             ) : account ? (

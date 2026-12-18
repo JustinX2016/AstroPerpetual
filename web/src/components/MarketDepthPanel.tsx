@@ -1,3 +1,4 @@
+import { PanelRightClose } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { useI18n } from "../lib/i18n";
@@ -16,6 +17,7 @@ interface MarketDepthPanelProps {
   tickHistory: TickPoint[];
   recentTrades: TradeRecordInfo[];
   onPickNotional?: (notionalUsd: number) => void;
+  onCollapse?: () => void;
 }
 
 const LADDER_TIERS_USD = [500, 2_500, 10_000, 25_000, 50_000, 100_000];
@@ -26,6 +28,7 @@ export function MarketDepthPanel({
   tickHistory,
   recentTrades,
   onPickNotional,
+  onCollapse,
 }: MarketDepthPanelProps) {
   const { m } = useI18n();
   const mt = m.dapp.trade;
@@ -112,24 +115,38 @@ export function MarketDepthPanel({
           </button>
         </div>
 
-        {paneTab === "tape" && (
-          <div className="chip-group">
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          {paneTab === "tape" && (
+            <div className="chip-group">
+              <button
+                className={`chip-btn ${tapeMode === "ticks" ? "active" : ""}`}
+                style={{ padding: "2px 6px" }}
+                onClick={() => setTapeMode("ticks")}
+              >
+                Ticks
+              </button>
+              <button
+                className={`chip-btn ${tapeMode === "trades" ? "active" : ""}`}
+                style={{ padding: "2px 6px" }}
+                onClick={() => setTapeMode("trades")}
+              >
+                Trades
+              </button>
+            </div>
+          )}
+          {onCollapse && (
             <button
-              className={`chip-btn ${tapeMode === "ticks" ? "active" : ""}`}
-              style={{ padding: "2px 6px" }}
-              onClick={() => setTapeMode("ticks")}
+              type="button"
+              className="chart-icon-btn"
+              style={{ width: 22, height: 22 }}
+              onClick={onCollapse}
+              title={mt.hideDepth}
+              aria-label={mt.hideDepth}
             >
-              Ticks
+              <PanelRightClose size={12} />
             </button>
-            <button
-              className={`chip-btn ${tapeMode === "trades" ? "active" : ""}`}
-              style={{ padding: "2px 6px" }}
-              onClick={() => setTapeMode("trades")}
-            >
-              Trades
-            </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {paneTab === "depth" && (

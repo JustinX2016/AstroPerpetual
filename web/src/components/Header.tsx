@@ -14,6 +14,7 @@ import {
   Menu,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Trophy,
   Vault,
   Wallet,
@@ -23,6 +24,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
 import { LOCALE_OPTIONS } from "../lib/locales/types";
 import { quoteTokenSymbol } from "../lib/perpMath";
+import type { UiDensity, UiPalette } from "../lib/uiPrefs";
 import { safeHttpUrl } from "../lib/url";
 import type { NetworkConfig, OracleTelemetry } from "../types/perp";
 import { AnimatedTabs, type AnimatedTabItem } from "./animate-ui";
@@ -52,6 +54,10 @@ interface HeaderProps {
   ugnotBalance: number;
   telemetry: OracleTelemetry;
   busy: boolean;
+  density?: UiDensity;
+  palette?: UiPalette;
+  onChangeDensity?: (d: UiDensity) => void;
+  onChangePalette?: (p: UiPalette) => void;
   onConnect: () => void;
   onClaimFaucet: () => void;
   onOpenOnboarding: () => void;
@@ -69,6 +75,10 @@ export function Header({
   ugnotBalance,
   telemetry,
   busy,
+  density = "comfortable",
+  palette = "classic",
+  onChangeDensity,
+  onChangePalette,
   onConnect,
   onClaimFaucet,
   onOpenOnboarding,
@@ -77,12 +87,14 @@ export function Header({
   const { locale, setLocale, m } = useI18n();
   const [moreOpen, setMoreOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
+  const [displayOpen, setDisplayOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const langRef = useRef<HTMLDivElement>(null);
+  const displayRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!moreOpen && !langOpen && !mobileOpen) return;
+    if (!moreOpen && !langOpen && !displayOpen && !mobileOpen) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (moreOpen && moreRef.current && !moreRef.current.contains(target)) {
@@ -91,11 +103,15 @@ export function Header({
       if (langOpen && langRef.current && !langRef.current.contains(target)) {
         setLangOpen(false);
       }
+      if (displayOpen && displayRef.current && !displayRef.current.contains(target)) {
+        setDisplayOpen(false);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setMoreOpen(false);
         setLangOpen(false);
+        setDisplayOpen(false);
         setMobileOpen(false);
       }
     };
@@ -105,7 +121,7 @@ export function Header({
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [moreOpen, langOpen, mobileOpen]);
+  }, [moreOpen, langOpen, displayOpen, mobileOpen]);
 
   const navItems: AnimatedTabItem<AppTab>[] = [
     { id: "home", label: m.nav.overview, icon: <Compass size={13} /> },
@@ -175,7 +191,7 @@ export function Header({
           <AstroLogo size={17} />
           <span>AstroPerp</span>
           <span className={`brand-tag ${selectedNetwork.id.startsWith("mainnet") || selectedNetwork.id === "onyx" || selectedNetwork.id === "onyx-v2" ? "is-v2" : ""}`}>
-            {selectedNetwork.id.startsWith("mainnet") ? (stableSym !== "aUSDC" ? `MAINNET · ${stableSym}` : "MAINNET") : selectedNetwork.id === "onyx" ? "v3" : selectedNetwork.id === "onyx-v2" ? "v2" : selectedNetwork.id === "onyx-v1" ? "v1" : "DEV"}
+            {selectedNetwork.id === "onyx-v2" ? "v2" : selectedNetwork.id === "onyx-v1" ? "v1" : selectedNetwork.id === "local" ? "DEV" : "v3.1"}
           </span>
         </button>
 
@@ -290,33 +306,95 @@ export function Header({
           <kbd className="mono">{m.nav.searchHint}</kbd>
         </button>
 
-        <button
-          className="telemetry-pill"
-          onClick={() => onSelectTab("status")}
-          title={m.nav.telemetryTitle}
-        >
-          <span className={`live-dot ${dotClass}`} />
-          <span>{streamLabel}</span>
-          <span style={{ color: "var(--text-muted)" }}>·</span>
-          <span style={{ color: "var(--text-primary)" }}>{latencyLabel}</span>
-        </button>
+        {(onChangeDensity || onChangePalette) && (
+          <div className="display-pop-wrap" ref={displayRef}>
+            <button
+              type="button"
+              className={`lang-nav-btn ${displayOpen ? "is-active" : ""}`}
+              aria-expanded={displayOpen}
+              aria-label={m.nav.displaySettings}
+              title={m.nav.displaySettings}
+              onClick={() => {
+                setMoreOpen(false);
+                setLangOpen(false);
+                setDisplayOpen((v) => !v);
+              }}
+            >
+              <SlidersHorizontal size={13} />
+            </button>
+            {displayOpen && (
+              <div className="display-popover" role="dialog" aria-label={m.nav.displaySettings}>
+                {onChangeDensity && (
+                  <div className="display-pop-group">
+                    <span className="display-pop-label">{m.nav.densityLabel}</span>
+                    <div className="display-pop-row">
+                      <button
+                        type="button"
+                        className={`display-pop-opt ${density === "comfortable" ? "active" : ""}`}
+                        onClick={() => onChangeDensity("comfortable")}
+                      >
+                        {m.nav.densityComfort}
+                      </button>
+                      <button
+                        type="button"
+                        className={`display-pop-opt ${density === "compact" ? "active" : ""}`}
+                        onClick={() => onChangeDensity("compact")}
+                      >
+                        {m.nav.densityCompact}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {onChangePalette && (
+                  <div className="display-pop-group">
+                    <span className="display-pop-label">{m.nav.paletteLabel}</span>
+                    <div className="display-pop-row">
+                      <button
+                        type="button"
+                        className={`display-pop-opt ${palette === "classic" ? "active" : ""}`}
+                        onClick={() => onChangePalette("classic")}
+                      >
+                        {m.nav.paletteClassic}
+                      </button>
+                      <button
+                        type="button"
+                        className={`display-pop-opt ${palette === "colorblind" ? "active" : ""}`}
+                        onClick={() => onChangePalette("colorblind")}
+                      >
+                        {m.nav.paletteColorblind}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
-        <select
-          aria-label={m.nav.selectNetwork}
-          className="select-compact"
-          value={selectedNetwork.id}
-          onChange={(e) => onSelectNetwork(e.target.value)}
-        >
-          {networks.map((n) => (
-            <option key={n.id} value={n.id}>
-              {shortNetLabel(n)}
-            </option>
-          ))}
-        </select>
+        <div className="net-select-wrap">
+          <span
+            className={`live-dot net-status-dot ${dotClass}`}
+            title={`${streamLabel} · ${latencyLabel}`}
+            onClick={() => onSelectTab("status")}
+            style={{ cursor: "pointer" }}
+          />
+          <select
+            aria-label={m.nav.selectNetwork}
+            className="select-compact"
+            value={selectedNetwork.id}
+            onChange={(e) => onSelectNetwork(e.target.value)}
+          >
+            {networks.map((n) => (
+              <option key={n.id} value={n.id}>
+                {shortNetLabel(n)}
+              </option>
+            ))}
+          </select>
+        </div>
 
         {selectedNetwork.faucetEnabled !== false && !selectedNetwork.id.startsWith("mainnet") ? (
           <button
-            className="btn"
+            className="btn topbar-mint-btn"
             disabled={busy}
             onClick={() => {
               if (account && ugnotBalance >= 100_000) {
@@ -332,15 +410,15 @@ export function Header({
           </button>
         ) : safeMintUrl ? (
           <a
-            className="btn"
+            className="btn topbar-mint-btn"
             href={safeMintUrl}
             target="_blank"
             rel="noopener noreferrer"
             style={{ textDecoration: "none" }}
-            title={`Mint ${stableSym} via Astro aUSD CDP`}
+            title={`${m.nav.mintPrefix} ${stableSym} via Astro aUSD CDP`}
           >
             <Coins size={13} />
-            <span>Mint {stableSym}</span>
+            <span>{m.nav.mintPrefix} {stableSym}</span>
           </a>
         ) : null}
 
@@ -385,6 +463,36 @@ export function Header({
               </button>
             );
           })}
+          {selectedNetwork.faucetEnabled !== false && !selectedNetwork.id.startsWith("mainnet") ? (
+            <button
+              type="button"
+              className="mobile-nav-item"
+              disabled={busy}
+              onClick={() => {
+                setMobileOpen(false);
+                if (account && ugnotBalance >= 100_000) {
+                  onClaimFaucet();
+                } else {
+                  onOpenOnboarding();
+                }
+              }}
+            >
+              <Coins size={14} />
+              <span>{m.nav.faucetBtn}</span>
+            </button>
+          ) : safeMintUrl ? (
+            <a
+              className="mobile-nav-item"
+              href={safeMintUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ textDecoration: "none" }}
+              onClick={() => setMobileOpen(false)}
+            >
+              <Coins size={14} />
+              <span>{m.nav.mintPrefix} {stableSym}</span>
+            </a>
+          ) : null}
         </nav>
       )}
     </header>

@@ -58,6 +58,14 @@ export interface Messages {
     connectAdena: string;
     telemetryTitle: string;
     langLabel: string;
+    mintPrefix: string;
+    displaySettings: string;
+    densityLabel: string;
+    densityComfort: string;
+    densityCompact: string;
+    paletteLabel: string;
+    paletteClassic: string;
+    paletteColorblind: string;
     moreItems: {
       guide: { label: string; desc: string };
       rewards: { label: string; desc: string };
@@ -247,6 +255,12 @@ export interface Messages {
     ctaLaunch: string;
     ctaSetup: string;
     ctaConnect: string;
+    mainnetRealmsTitle: string;
+    mainnetPreAudit: string;
+    mainnetOnboarding: string;
+    mainnetCtaTitle: string;
+    mainnetStep3Prefix: string;
+    walletSetupGuide: string;
     footerTagline: string;
     footerDisclaimer: string;
     footerColProduct: string;
@@ -350,6 +364,7 @@ export interface Messages {
       specsBtn: string;
       tradeBtn: string;
       balancedText: string;
+      favoritesTab: string;
     };
     portfolio: {
       connectTitle: string;
@@ -479,6 +494,15 @@ export interface Messages {
       paused: string;
       closeOnly: string;
       engineV2Cow: string;
+      change24h: string;
+      highLow24h: string;
+      specsBtn: string;
+      showDepth: string;
+      hideDepth: string;
+      chartIndicators: string;
+      chartOverlays: string;
+      quickLong: string;
+      quickShort: string;
     };
   };
 }

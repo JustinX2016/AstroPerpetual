@@ -1,12 +1,14 @@
-import { ArrowDownUp, ArrowRight, ChevronDown, Search, Sparkles } from "lucide-react";
+import { ArrowDownUp, ArrowRight, ChevronDown, Search, Sparkles, Star } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import { useI18n } from "../lib/i18n";
+import type { Market24hStats } from "../lib/marketStats";
 import {
   deriveMarketTick,
   deriveMarketTickHistory,
   filterContinuousTicks,
   formatCompactUsd8,
   formatMarketPrice,
+  formatMarketPriceNum,
   isRatioMarket,
 } from "../lib/perpMath";
 import type { BoltTickFrame, EngineState, MarketInfo, TickPoint } from "../types/perp";
@@ -19,10 +21,13 @@ interface MarketsViewProps {
   engineState?: EngineState;
   ticksByFeed: Record<string, BoltTickFrame>;
   tickHistoryByFeed: Record<string, TickPoint[]>;
+  stats24h?: Record<string, Market24hStats>;
+  favorites?: string[];
+  onToggleFavorite?: (marketId: string) => void;
   onLaunchTrade: (marketId: string) => void;
 }
 
-type KindFilter = "all" | "usd" | "ratio";
+type KindFilter = "all" | "usd" | "ratio" | "favorites";
 type SortCol = "market" | "price" | "change" | "oi" | "funding" | "lev";
 
 function calcHourlyFundingPct(mkt: MarketInfo): number {
@@ -38,6 +43,9 @@ export function MarketsView({
   engineState,
   ticksByFeed,
   tickHistoryByFeed,
+  stats24h = {},
+  favorites = [],
+  onToggleFavorite,
   onLaunchTrade,
 }: MarketsViewProps) {
   const { m } = useI18n();
@@ -77,26 +85,35 @@ export function MarketsView({
       .slice(0, 3);
   }, [markets]);
 
+  const favSet = useMemo(() => new Set(favorites), [favorites]);
+
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = markets
       .filter((m) => {
         if (filter === "usd" && isRatioMarket(m)) return false;
         if (filter === "ratio" && !isRatioMarket(m)) return false;
+        if (filter === "favorites" && !favSet.has(m.market_id)) return false;
         if (q && !`${m.market_id} ${m.feed_id} ${m.quote_feed_id ?? ""}`.toLowerCase().includes(q)) return false;
         return true;
       })
       .map((m) => {
         const tk = deriveMarketTick(m, ticksByFeed);
+        const s24 = stats24h[m.market_id];
         const rawHist = deriveMarketTickHistory(m, tickHistoryByFeed);
         const hist = filterContinuousTicks(rawHist);
         const firstP = hist[0]?.price ?? 0;
         const lastP = hist[hist.length - 1]?.price ?? 0;
-        const changePct = firstP > 0 && lastP > 0 ? ((lastP - firstP) / firstP) * 100 : 0;
+        const changePct = s24
+          ? s24.change24hPct
+          : firstP > 0 && lastP > 0
+            ? ((lastP - firstP) / firstP) * 100
+            : 0;
+        const sparkValues = s24 && s24.sparkline.length > 1 ? s24.sparkline : hist.map((pt) => pt.price);
         const funding1h = calcHourlyFundingPct(m);
         const totalOi = m.long_size_usd + m.short_size_usd;
         const lev = m.max_leverage_bps / 10_000;
-        return { m, tk, hist, changePct, funding1h, totalOi, lev };
+        return { m, tk, s24, sparkValues, changePct, funding1h, totalOi, lev };
       });
 
     list.sort((a, b) => {
@@ -125,7 +142,7 @@ export function MarketsView({
     });
 
     return list;
-  }, [markets, filter, query, ticksByFeed, tickHistoryByFeed, sortBy, sortDesc]);
+  }, [markets, filter, query, ticksByFeed, tickHistoryByFeed, stats24h, favSet, sortBy, sortDesc]);
 
   function toggleSort(col: SortCol) {
     if (sortBy === col) setSortDesc((v) => !v);
@@ -139,6 +156,7 @@ export function MarketsView({
     { id: "all", label: `${m.home.stageAll} (${markets.length})` },
     { id: "usd", label: `${m.home.stageUsd} (${stats.usdCount})` },
     { id: "ratio", label: `${m.home.stageRatio} (${stats.ratioCount})` },
+    { id: "favorites", label: `★ ${mk.favoritesTab} (${favorites.length})` },
   ];
 
   return (
@@ -265,7 +283,11 @@ export function MarketsView({
                     {mk.thMark} <ArrowDownUp size={10} />
                   </button>
                 </th>
-                <th>{mk.thTrend}</th>
+                <th>
+                  <button type="button" className="th-sort" onClick={() => toggleSort("change")}>
+                    {mk.thTrend} <ArrowDownUp size={10} />
+                  </button>
+                </th>
                 <th>
                   <button type="button" className="th-sort" onClick={() => toggleSort("oi")}>
                     {mk.thOi} <ArrowDownUp size={10} />
@@ -293,9 +315,10 @@ export function MarketsView({
                   </td>
                 </tr>
               ) : (
-                rows.map(({ m, tk, hist, changePct, funding1h, totalOi, lev }) => {
+                rows.map(({ m, tk, s24, sparkValues, changePct, funding1h, totalOi, lev }) => {
                   const ratio = isRatioMarket(m);
                   const isExp = expandedId === m.market_id;
+                  const isFav = favSet.has(m.market_id);
                   const longPct = totalOi > 0 ? Math.round((m.long_size_usd / totalOi) * 100) : 50;
                   const favSide =
                     m.long_size_usd === m.short_size_usd
@@ -310,6 +333,16 @@ export function MarketsView({
                       <tr>
                         <td>
                           <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                            {onToggleFavorite && (
+                              <button
+                                type="button"
+                                className={`fav-star-btn ${isFav ? "is-fav" : ""}`}
+                                title={isFav ? "Remove favorite" : "Favorite market"}
+                                onClick={() => onToggleFavorite(m.market_id)}
+                              >
+                                <Star size={13} fill={isFav ? "currentColor" : "none"} />
+                              </button>
+                            )}
                             <AssetBadge symbol={m.market_id} size={22} />
                             <div>
                               <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
@@ -323,11 +356,16 @@ export function MarketsView({
                           </div>
                         </td>
                         <td className="mono" style={{ fontWeight: 600 }}>
-                          {tk && tk.mark_price > 0 ? formatMarketPrice(tk.mark_price, m, ratio) : "—"}
+                          <div>{tk && tk.mark_price > 0 ? formatMarketPrice(tk.mark_price, m, ratio) : "—"}</div>
+                          {s24 && (
+                            <div className="text-muted" style={{ fontSize: 10, fontWeight: 400 }}>
+                              H {formatMarketPriceNum(s24.high24h, m)} · L {formatMarketPriceNum(s24.low24h, m)}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <MiniSparkline values={hist.map((pt) => pt.price)} positive={changePct >= 0} height={24} />
+                            <MiniSparkline values={sparkValues} positive={changePct >= 0} height={24} />
                             <span className={`mono ${changePct >= 0 ? "pos-long" : "pos-short"}`} style={{ fontSize: 11 }}>
                               {changePct >= 0 ? "+" : ""}
                               {changePct.toFixed(2)}%
