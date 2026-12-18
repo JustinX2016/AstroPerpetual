@@ -68,6 +68,7 @@ interface OrderTicketProps {
   gnotTick?: BoltTickFrame;
   minExecFeeUgnot: number;
   suggestedNotionalUsd?: { usd: number; nonce: number } | null;
+  suggestedPrice?: { price: number; nonce: number } | null;
   onConnect: () => void;
   onSubmitted: (msg: string) => void;
   onError: (err: string) => void;
@@ -95,6 +96,7 @@ export function OrderTicket({
   gnotTick,
   minExecFeeUgnot,
   suggestedNotionalUsd,
+  suggestedPrice,
   onConnect,
   onSubmitted,
   onError,
@@ -131,6 +133,7 @@ export function OrderTicket({
   const [rfqPasteRaw, setRfqPasteRaw] = useState("");
   const [nowSecState, setNowSecState] = useState(() => Math.floor(Date.now() / 1000));
   const lastAppliedNonceRef = useRef(0);
+  const lastPriceNonceRef = useRef(0);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reduced = useReducedMotion();
 
@@ -210,6 +213,28 @@ export function OrderTicket({
       }
     }
   }, [suggestedNotionalUsd, effectiveLev, collateralDenom, gnotPrice8, ugnotFactorBps, reduceOnly, ticketMode]);
+
+  useEffect(() => {
+    if (!suggestedPrice || suggestedPrice.price <= 0) return;
+    if (suggestedPrice.nonce === lastPriceNonceRef.current) return;
+    lastPriceNonceRef.current = suggestedPrice.nonce;
+    if (ticketMode !== "pro") {
+      setTicketMode("pro");
+    }
+    if (orderType === "MARKET") {
+      setOrderType("LIMIT");
+    }
+    const ratioMarket = isRatioMarket(market);
+    const digits =
+      ratioMarket && suggestedPrice.price < 0.01
+        ? 6
+        : suggestedPrice.price < 1
+          ? 5
+          : suggestedPrice.price < 20
+            ? 4
+            : 2;
+    setTriggerInput(suggestedPrice.price.toFixed(digits));
+  }, [suggestedPrice, ticketMode, orderType, market]);
 
   const availTokenDisplay = collateralDenom === "ausdc" ? ausdcBalance : ugnotBalance;
 

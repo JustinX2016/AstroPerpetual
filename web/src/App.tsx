@@ -44,7 +44,7 @@ import {
   fetchLeaderboardWithStatus,
 } from "./lib/indexer";
 import { useI18n } from "./lib/i18n";
-import { deriveMarketTick, deriveMarketTickHistory, formatMarketPrice, isRatioMarket } from "./lib/perpMath";
+import { deriveMarketTick, deriveMarketTickHistory, formatMarketPrice, formatMarketPriceNum, isRatioMarket } from "./lib/perpMath";
 import { subscribeBoltStream } from "./lib/oracle";
 import type {
   BoltTickFrame,
@@ -206,7 +206,7 @@ export function App() {
     loadCachedTickHistory(FALLBACK_NETWORK.id)
   );
   const [candles, setCandles] = useState<CandleBar[]>([]);
-  const [candleResolution, setCandleResolution] = useState("1m");
+  const [candleResolution, setCandleResolution] = useState("15m");
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [indexerConnected, setIndexerConnected] = useState(false);
 
@@ -218,6 +218,7 @@ export function App() {
     lastError: null,
   });
   const [suggestedNotionalUsd, setSuggestedNotionalUsd] = useState<{ usd: number; nonce: number } | null>(null);
+  const [suggestedPrice, setSuggestedPrice] = useState<{ price: number; nonce: number } | null>(null);
   const [flashPresetsVersion, setFlashPresetsVersion] = useState(0);
   const [flashPreview, setFlashPreview] = useState<FlashChartPreview | null>(null);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -793,10 +794,17 @@ export function App() {
                     latestTick={activeTick}
                     gnotTick={ticksByFeed["GNOT/USD"]}
                     openPosition={activePos}
+                    pendingOrders={pendingOrders}
+                    recentTrades={recentTrades}
+                    account={account}
                     flashPreview={flashPreview}
                     onResolutionChange={(res) => {
                       setCandleResolution(res);
                       setCandles([]);
+                    }}
+                    onSelectPrice={(price) => {
+                      setSuggestedPrice({ price, nonce: Date.now() });
+                      pushToast("ok", `Limit trigger price set to ${formatMarketPriceNum(price, activeMarket)}`);
                     }}
                   />
 
@@ -853,6 +861,7 @@ export function App() {
                   gnotTick={ticksByFeed["GNOT/USD"]}
                   minExecFeeUgnot={engineState?.min_exec_fee_ugnot ?? 1_200_000}
                   suggestedNotionalUsd={suggestedNotionalUsd}
+                  suggestedPrice={suggestedPrice}
                   onConnect={handleConnect}
                   onFlashPresetSaved={() => setFlashPresetsVersion((v) => v + 1)}
                   onFlashPreviewChange={setFlashPreview}

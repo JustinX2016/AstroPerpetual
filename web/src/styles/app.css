@@ -5432,3 +5432,307 @@ table.data-table.home-compare-table td:nth-child(2) {
     display: none;
   }
 }
+
+
+/* ================= Upgraded Pro TradingView Chart ================= */
+
+.chart-pane.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  width: 100vw;
+  height: 100vh;
+  min-height: 100vh;
+  border-radius: 0;
+  border: none;
+}
+
+.chart-toolbar {
+  height: auto;
+  min-height: 40px;
+  padding: 5px 10px;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  background: linear-gradient(180deg, rgba(16, 21, 34, 0.96), rgba(11, 14, 22, 0.92));
+}
+
+.chart-toolbar-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chart-toolbar-right {
+  margin-left: auto;
+}
+
+.chart-menu-wrap {
+  position: relative;
+}
+
+.chart-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.chart-tool-btn:hover {
+  color: var(--text-primary);
+  border-color: rgba(148, 163, 184, 0.35);
+}
+
+.chart-tool-btn.active {
+  color: var(--text-primary);
+  border-color: rgba(59, 130, 246, 0.55);
+  background: rgba(59, 130, 246, 0.16);
+}
+
+.chart-tool-btn.has-count {
+  color: #cbd5e1;
+}
+
+.chart-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.28);
+  color: #93c5fd;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.chart-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.chart-icon-btn:hover {
+  color: var(--text-primary);
+  border-color: rgba(148, 163, 184, 0.35);
+}
+
+.chart-popover {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  z-index: 45;
+  min-width: 196px;
+  padding: 5px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 20, 32, 0.98);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chart-popover-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chart-popover-item:hover {
+  background: rgba(59, 130, 246, 0.12);
+  color: var(--text-primary);
+}
+
+.chart-popover-item.selected {
+  background: rgba(59, 130, 246, 0.18);
+  color: #f8fafc;
+}
+
+.chart-popover-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.chart-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.chart-countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  color: #93c5fd;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.chart-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.8);
+}
+
+.chart-canvas.has-cross-tool {
+  cursor: crosshair;
+}
+
+.chart-legend-stack,
+.chart-legend-hover {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  max-width: calc(100% - 88px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(11, 14, 22, 0.68);
+  backdrop-filter: blur(4px);
+}
+
+.chart-legend-hover {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.chart-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.chart-legend-sub {
+  font-size: 10.5px;
+}
+
+.chart-legend-symbol {
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chart-legend-lbl {
+  color: var(--text-muted);
+}
+
+.chart-source-inline {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.chart-tool-banner {
+  position: absolute;
+  bottom: 34px;
+  left: 12px;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(59, 130, 246, 0.48);
+  color: #bfdbfe;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.chart-measure-card {
+  position: absolute;
+  top: 10px;
+  right: 76px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(15, 20, 32, 0.92);
+  border: 1px solid rgba(96, 165, 250, 0.42);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.chart-loading-pill {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 8;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(15, 20, 32, 0.9);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  color: #93c5fd;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+@media (max-width: 900px) {
+  .chart-toolbar-right {
+    margin-left: 0;
+  }
+  .chart-legend-stack,
+  .chart-legend-hover {
+    max-width: calc(100% - 62px);
+    font-size: 10px;
+  }
+}
