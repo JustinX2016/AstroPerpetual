@@ -1,6 +1,7 @@
 import { MotionConfig } from "motion/react";
 import { Activity, AlertTriangle, BarChart3, Layers, Menu, Vault, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { DocSectionId } from "./components/DocsView";
 import { Header, type AppTab } from "./components/Header";
 import type { LegalTab } from "./components/LegalModal";
 import { MarketBar } from "./components/MarketBar";
@@ -45,6 +46,7 @@ import {
   fetchLeaderboardWithStatus,
 } from "./lib/indexer";
 import { useI18n } from "./lib/i18n";
+import { LOCALE_OPTIONS } from "./lib/locales/types";
 import {
   fetchAllMarkets24hStats,
   loadFavoriteMarkets,
@@ -64,6 +66,7 @@ import type {
   BoltTickFrame,
   CandleBar,
   EngineState,
+  FeeMode,
   LeaderboardEntry,
   LPRequestInfo,
   MarketInfo,
@@ -75,6 +78,7 @@ import type {
   PositionInfo,
   PriceDirection,
   RpcTelemetry,
+  Side,
   SolvencySnapshot,
   TickPoint,
   TradeRecordInfo,
@@ -105,10 +109,16 @@ const VALID_TABS: AppTab[] = [
   "solvency",
 ];
 
-function readTabFromHash(): AppTab {
-  if (typeof window === "undefined") return "home";
-  const raw = window.location.hash.replace(/^#\/?/, "").toLowerCase() as AppTab;
-  return VALID_TABS.includes(raw) ? raw : "home";
+const VALID_DOC_SECTIONS: DocSectionId[] = ["overview", "mechanics", "specs", "ratio", "quickstart", "api"];
+
+function readTabAndSubFromHash(): { tab: AppTab; docSection?: DocSectionId } {
+  if (typeof window === "undefined") return { tab: "home" };
+  const cleaned = window.location.hash.replace(/^#\/?/, "").toLowerCase();
+  const [head, sub] = cleaned.split("/");
+  const tab = VALID_TABS.includes(head as AppTab) ? (head as AppTab) : "home";
+  const docSection =
+    tab === "docs" && sub && VALID_DOC_SECTIONS.includes(sub as DocSectionId) ? (sub as DocSectionId) : undefined;
+  return { tab, docSection };
 }
 
 function resolveIndexerUrl(raw: string): string {
@@ -191,14 +201,16 @@ interface ToastItem {
 }
 
 export function App() {
-  const { m } = useI18n();
+  const { m, locale, setLocale } = useI18n();
   const [networks, setNetworks] = useState<NetworkConfig[]>([FALLBACK_NETWORK]);
   const [selectedNet, setSelectedNet] = useState<NetworkConfig>(FALLBACK_NETWORK);
   const [configLoaded, setConfigLoaded] = useState(false);
   const [rpcRealmError, setRpcRealmError] = useState("");
-  const [tab, setTab] = useState<AppTab>(readTabFromHash);
+  const [tab, setTab] = useState<AppTab>(() => readTabAndSubFromHash().tab);
+  const [docsSection, setDocsSection] = useState<DocSectionId>(() => readTabAndSubFromHash().docSection ?? "overview");
   const [mobileTradePane, setMobileTradePane] = useState<"chart" | "book" | "trade">("chart");
   const [account, setAccount] = useState("");
+  const [watchAddress, setWatchAddress] = useState("");
   const [ausdcBal, setAusdcBal] = useState(0);
   const [ugnotBal, setUgnotBal] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -233,7 +245,8 @@ export function App() {
   });
   const [suggestedNotionalUsd, setSuggestedNotionalUsd] = useState<{ usd: number; nonce: number } | null>(null);
   const [suggestedPrice, setSuggestedPrice] = useState<{ price: number; nonce: number } | null>(null);
-  const [externalSide, setExternalSide] = useState<{ side: "LONG" | "SHORT"; nonce: number } | null>(null);
+  const [externalSide, setExternalSide] = useState<{ side: Side; nonce: number } | null>(null);
+  const [externalFeeMode, setExternalFeeMode] = useState<{ feeMode: FeeMode; nonce: number } | null>(null);
   const [stats24h, setStats24h] = useState<Record<string, Market24hStats>>({});
   const [favorites, setFavorites] = useState<string[]>(() => loadFavoriteMarkets());
   const [uiPrefs, setUiPrefs] = useState<UiPrefs>(() => loadUiPrefs());
@@ -264,6 +277,7 @@ export function App() {
     if (!markets.length) return;
     let cancelled = false;
     const run = () => {
+      if (document.hidden) return;
       void fetchAllMarkets24hStats(markets)
         .then((res) => {
           if (!cancelled && Object.keys(res).length > 0) {
@@ -312,10 +326,12 @@ export function App() {
     }
   }, []);
 
-  const selectTab = useCallback((next: AppTab) => {
+  const selectTab = useCallback((next: AppTab, subDoc?: DocSectionId) => {
     setTab(next);
+    if (subDoc) setDocsSection(subDoc);
     if (typeof window !== "undefined") {
-      const targetHash = next === "home" ? "#home" : `#${next}`;
+      const targetHash =
+        next === "home" ? "#home" : next === "docs" && subDoc ? `#docs/${subDoc}` : `#${next}`;
       if (window.location.hash !== targetHash) {
         window.history.replaceState(null, "", targetHash);
       }
@@ -324,7 +340,11 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const onHashChange = () => setTab(readTabFromHash());
+    const onHashChange = () => {
+      const parsed = readTabAndSubFromHash();
+      setTab(parsed.tab);
+      if (parsed.docSection) setDocsSection(parsed.docSection);
+    };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
@@ -376,9 +396,15 @@ export function App() {
   }, [selectedNet.id]);
 
   const handleLaunchTrade = useCallback(
-    (marketId?: string) => {
+    (marketId?: string, opts?: { side?: Side; feeMode?: FeeMode }) => {
       if (marketId && marketId !== selectedMarketId) {
         selectMarket(marketId);
+      }
+      if (opts?.side) {
+        setExternalSide({ side: opts.side, nonce: Date.now() });
+      }
+      if (opts?.feeMode) {
+        setExternalFeeMode({ feeMode: opts.feeMode, nonce: Date.now() + 1 });
       }
       selectTab("trade");
     },
@@ -479,10 +505,12 @@ export function App() {
   const effectiveIndexerUrl = resolveIndexerUrl(selectedNet.indexerUrl);
   const isLightTab = tab === "home" || tab === "docs" || tab === "guide";
 
-  // Loop 2: On-chain Gno RPC state (6000ms active / 15000ms light tabs, parallel Promise.allSettled, failover + stale-response guard)
+  const activePortfolioAddr = account || watchAddress;
+
+  // Loop 2: On-chain Gno RPC state (throttled via gnoRpc queue to prevent 429 bursts)
   const refreshRpcState = useCallback(async () => {
     if (!configLoaded || document.hidden) return;
-    const reqKey = `${selectedNet.id}:${account}`;
+    const reqKey = `${selectedNet.id}:${activePortfolioAddr}`;
     if (rpcInFlightKeyRef.current === reqKey) return;
     const reqId = ++reqIdRef.current;
     rpcInFlightKeyRef.current = reqKey;
@@ -497,7 +525,7 @@ export function App() {
         isLightTab
           ? Promise.resolve({ trades: [] as TradeRecordInfo[] })
           : qevalJSON<{ trades: TradeRecordInfo[] }>(selectedNet, `${selectedNet.engineRealm}.ExportRecentTradesJSON(32)`),
-        qevalJSON<VaultState>(selectedNet, `${selectedNet.vaultRealm}.ExportVaultJSON(${JSON.stringify(account)})`),
+        qevalJSON<VaultState>(selectedNet, `${selectedNet.vaultRealm}.ExportVaultJSON(${JSON.stringify(activePortfolioAddr)})`),
         qevalJSON<SolvencySnapshot>(selectedNet, `${selectedNet.engineRealm}.ExportSolvencyStatelessJSON("")`),
       ]);
       if (reqId !== reqIdRef.current) return;
@@ -540,17 +568,17 @@ export function App() {
         setRecentTrades((prev) => (!effectiveIndexerUrl || fetched.length >= prev.length ? fetched : prev));
       }
 
-      if (account) {
+      if (activePortfolioAddr) {
         const hasUnpaid = vRes.status === "fulfilled" && (vRes.value.total_unpaid_claims_ausdc ?? 0) > 0;
         const [posRes, aBalRes, gBalRes, claimRes] = await Promise.allSettled([
           qevalJSON<{ positions: PositionInfo[] }>(
             selectedNet,
-            `${selectedNet.engineRealm}.ExportPositionsJSON(${JSON.stringify(account)})`
+            `${selectedNet.engineRealm}.ExportPositionsJSON(${JSON.stringify(activePortfolioAddr)})`
           ),
-          qevalNumber(selectedNet, `${selectedNet.ausdcRealm}.BalanceOf(${JSON.stringify(account)})`),
-          queryNativeUgnotBalance(selectedNet, account),
+          qevalNumber(selectedNet, `${selectedNet.ausdcRealm}.BalanceOf(${JSON.stringify(activePortfolioAddr)})`),
+          queryNativeUgnotBalance(selectedNet, activePortfolioAddr),
           hasUnpaid
-            ? qevalNumber(selectedNet, `${selectedNet.vaultRealm}.UnpaidClaimOf(${JSON.stringify(account)})`)
+            ? qevalNumber(selectedNet, `${selectedNet.vaultRealm}.UnpaidClaimOf(${JSON.stringify(activePortfolioAddr)})`)
             : Promise.resolve(0),
         ]);
         if (reqId !== reqIdRef.current) return;
@@ -571,12 +599,12 @@ export function App() {
         rpcInFlightKeyRef.current = null;
       }
     }
-  }, [configLoaded, selectedNet, account, effectiveIndexerUrl, isLightTab]);
+  }, [configLoaded, selectedNet, activePortfolioAddr, effectiveIndexerUrl, isLightTab]);
 
   useEffect(() => {
     if (!configLoaded) return;
     void refreshRpcState();
-    const intervalMs = isLightTab ? 15_000 : 6_000;
+    const intervalMs = isLightTab ? 18_000 : (rpcTelemetry.rateLimitCount ?? 0) > 0 ? 14_000 : 8_000;
     const id = setInterval(() => void refreshRpcState(), intervalMs);
     const onVis = () => {
       if (!document.hidden) void refreshRpcState();
@@ -586,7 +614,7 @@ export function App() {
       clearInterval(id);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [configLoaded, isLightTab, refreshRpcState]);
+  }, [configLoaded, isLightTab, rpcTelemetry.rateLimitCount, refreshRpcState]);
 
   const activeMarket = markets.find((m) => m.market_id === selectedMarketId) ?? markets[0];
   const activeFeedId = activeMarket?.feed_id ?? selectedMarketId.replace("-", "/");
@@ -924,6 +952,11 @@ export function App() {
                     onConnect={handleConnect}
                     onOpenOnboarding={() => setOnboardingOpen(true)}
                     onSharePnl={setShareCard}
+                    onLaunchOppositeSide={(mktId, oppSide) => {
+                      selectMarket(mktId);
+                      setExternalSide({ side: oppSide, nonce: Date.now() });
+                      setMobileTradePane("trade");
+                    }}
                     onActionDone={(m) => {
                       pushToast("ok", m);
                       void refreshRpcState();
@@ -961,6 +994,7 @@ export function App() {
                   suggestedNotionalUsd={suggestedNotionalUsd}
                   suggestedPrice={suggestedPrice}
                   externalSide={externalSide}
+                  externalFeeMode={externalFeeMode}
                   onConnect={handleConnect}
                   onFlashPresetSaved={() => setFlashPresetsVersion((v) => v + 1)}
                   onFlashPreviewChange={setFlashPreview}
@@ -1028,6 +1062,7 @@ export function App() {
               network={selectedNet}
               account={account}
               ausdcBalance={ausdcBal}
+              ugnotBalance={ugnotBal}
               markets={markets}
               vault={vaultState}
               engineState={engineState}
@@ -1050,6 +1085,7 @@ export function App() {
             <PortfolioView
               network={selectedNet}
               account={account}
+              watchAddress={watchAddress}
               ausdcBalance={ausdcBal}
               ugnotBalance={ugnotBal}
               markets={markets}
@@ -1060,6 +1096,7 @@ export function App() {
               solvency={solvency}
               ticksByFeed={ticksByFeed}
               onConnect={handleConnect}
+              onSetWatchAddress={setWatchAddress}
               onOpenOnboarding={() => setOnboardingOpen(true)}
               onLaunchTrade={handleLaunchTrade}
               onNavigateVault={() => selectTab("vault")}
@@ -1069,6 +1106,13 @@ export function App() {
 
           {tab === "guide" && (
             <GuideView
+              network={selectedNet}
+              account={account}
+              ugnotBalance={ugnotBal}
+              ausdcBalance={ausdcBal}
+              hasPositions={positions.length > 0}
+              hasLp={(vaultState?.user_alp_balance ?? 0) > 0 || (vaultState?.user_salp_balance ?? 0) > 0}
+              hasTraded={recentTrades.some((t) => Boolean(account) && t.trader === account)}
               onLaunchTrade={handleLaunchTrade}
               onNavigate={selectTab}
               onOpenOnboarding={() => setOnboardingOpen(true)}
@@ -1096,11 +1140,16 @@ export function App() {
             <LeaderboardView
               entries={leaderboard}
               recentTrades={recentTrades}
+              account={account}
               network={selectedNet}
               indexerUrl={effectiveIndexerUrl}
               indexerConnected={indexerConnected}
               vaultState={vaultState}
               onLaunchTrade={() => handleLaunchTrade()}
+              onInspectWallet={(addr) => {
+                setWatchAddress(addr);
+                selectTab("portfolio");
+              }}
             />
           )}
 
@@ -1111,6 +1160,8 @@ export function App() {
               markets={markets}
               engineState={engineState}
               vaultState={vaultState}
+              initialSection={docsSection}
+              onSectionChange={(sec) => selectTab("docs", sec)}
               onLaunchTrade={handleLaunchTrade}
               onOpenOnboarding={() => setOnboardingOpen(true)}
               onOpenLegal={setLegalTab}
@@ -1160,11 +1211,27 @@ export function App() {
           ticksByFeed={ticksByFeed}
           account={account}
           engineRealm={selectedNet.engineRealm}
+          density={uiPrefs.density}
+          palette={uiPrefs.palette}
+          depthCollapsed={uiPrefs.depthCollapsed}
           onSelectMarket={(id) => handleLaunchTrade(id)}
           onNavigate={selectTab}
           onOpenOnboarding={() => setOnboardingOpen(true)}
           onConnect={handleConnect}
           onCopied={(msg) => pushToast("ok", msg)}
+          onToggleDensity={() =>
+            setUiPrefs((p) => ({ ...p, density: p.density === "compact" ? "comfortable" : "compact" }))
+          }
+          onTogglePalette={() =>
+            setUiPrefs((p) => ({ ...p, palette: p.palette === "colorblind" ? "classic" : "colorblind" }))
+          }
+          onToggleDepth={() => setUiPrefs((p) => ({ ...p, depthCollapsed: !p.depthCollapsed }))}
+          onCycleLocale={() => {
+            const idx = LOCALE_OPTIONS.findIndex((o) => o.code === locale);
+            const next = LOCALE_OPTIONS[(idx + 1) % LOCALE_OPTIONS.length];
+            setLocale(next.code);
+            pushToast("ok", `Language: ${next.nativeLabel}`);
+          }}
         />
 
         <PnlShareModal card={shareCard} onClose={() => setShareCard(null)} />

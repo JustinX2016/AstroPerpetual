@@ -70,6 +70,7 @@ interface OrderTicketProps {
   suggestedNotionalUsd?: { usd: number; nonce: number } | null;
   suggestedPrice?: { price: number; nonce: number } | null;
   externalSide?: { side: Side; nonce: number } | null;
+  externalFeeMode?: { feeMode: FeeMode; nonce: number } | null;
   onConnect: () => void;
   onSubmitted: (msg: string) => void;
   onError: (err: string) => void;
@@ -99,6 +100,7 @@ export function OrderTicket({
   suggestedNotionalUsd,
   suggestedPrice,
   externalSide,
+  externalFeeMode,
   onConnect,
   onSubmitted,
   onError,
@@ -138,6 +140,7 @@ export function OrderTicket({
   const lastAppliedNonceRef = useRef(0);
   const lastPriceNonceRef = useRef(0);
   const lastSideNonceRef = useRef(0);
+  const lastFeeModeNonceRef = useRef(0);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reduced = useReducedMotion();
 
@@ -245,6 +248,14 @@ export function OrderTicket({
     lastSideNonceRef.current = externalSide.nonce;
     setSide(externalSide.side);
   }, [externalSide]);
+
+  useEffect(() => {
+    if (!externalFeeMode || externalFeeMode.nonce === lastFeeModeNonceRef.current) return;
+    lastFeeModeNonceRef.current = externalFeeMode.nonce;
+    if (pnlShareEnabled || externalFeeMode.feeMode === "FLAT") {
+      setFeeMode(externalFeeMode.feeMode);
+    }
+  }, [externalFeeMode, pnlShareEnabled]);
 
   const availTokenDisplay = collateralDenom === "ausdc" ? ausdcBalance : ugnotBalance;
 
@@ -1728,7 +1739,7 @@ export function OrderTicket({
           {!reduceOnly ? (
             <div className="field-group">
               <div className="field-label">
-                <span>Collateral ({collateralDenom === "ugnot" ? `${Number(ugnotFactorBps) / 100}% Factor` : "100% USD"})</span>
+                <span>{mt.collateralLabel} ({collateralDenom === "ugnot" ? `${Number(ugnotFactorBps) / 100}% Factor` : "100% USD"})</span>
                 {account && (
                   <span className="mono" style={{ cursor: "pointer" }} onClick={() => applyPercent(100)}>
                     Avail: {formatToken6(availTokenDisplay)} {collateralDenom === "ausdc" ? stableSym : "GNOT"}
@@ -1780,6 +1791,21 @@ export function OrderTicket({
                   <a href={safeMintUrl} target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)" }}>
                     Mint {stableSym} ↗
                   </a>
+                </div>
+              )}
+
+              {collateralDenom === "ausdc" && (
+                <div className="dollar-preset-row">
+                  {["25", "100", "500", "1000"].map((amt) => (
+                    <button
+                      key={`usd-${amt}`}
+                      className={`pct-chip ${collateralInput === amt ? "active" : ""}`}
+                      type="button"
+                      onClick={() => setCollateralInput(amt)}
+                    >
+                      ${amt === "1000" ? "1k" : amt}
+                    </button>
+                  ))}
                 </div>
               )}
 
@@ -1901,15 +1927,15 @@ export function OrderTicket({
 
           <div className="summary-panel">
             <div className="summary-row">
-              <span>Order Notional</span>
+              <span>{mt.orderNotional}</span>
               <strong>{preview ? formatUsd8(preview.sizeDeltaUSD8) : "—"}</strong>
             </div>
             <div className="summary-row">
-              <span>Est. Execution</span>
+              <span>{mt.estExecution}</span>
               <strong>{preview && preview.execPrice > 0n ? formatMarketPrice(preview.execPrice, market, ratio) : "—"}</strong>
             </div>
             <div className="summary-row">
-              <span>Skew Impact</span>
+              <span>{mt.skewImpact}</span>
               <strong
                 style={{
                   color: preview?.skewEdge.favorable
@@ -1926,7 +1952,7 @@ export function OrderTicket({
             </div>
             {!reduceOnly && preview && preview.softLiqPrice > 0 && (
               <div className="summary-row">
-                <span>Est. Soft Liq.</span>
+                <span>{mt.estSoftLiq}</span>
                 <strong style={{ color: "var(--cobalt-soft)" }}>
                   {formatMarketPriceNum(preview.softLiqPrice, market)}
                 </strong>
@@ -1934,14 +1960,14 @@ export function OrderTicket({
             )}
             {!reduceOnly && (
               <div className="summary-row">
-                <span>Est. Liq. Price</span>
+                <span>{mt.estLiqPrice}</span>
                 <strong style={{ color: preview && preview.liqPrice > 0 ? "var(--warn)" : undefined }}>
                   {preview && preview.liqPrice > 0 ? formatMarketPriceNum(preview.liqPrice, market) : "—"}
                 </strong>
               </div>
             )}
             <div className="summary-row">
-              <span>Fee + Keeper Bounty</span>
+              <span>{mt.feeAndBounty}</span>
               <strong>
                 {effectiveFeeMode === "PNL_SHARE" ? (
                   <>
@@ -1984,6 +2010,30 @@ export function OrderTicket({
               </div>
             )}
           </div>
+
+          {preview && preview.sizeDeltaUSD8 > 0n && !reduceOnly && (() => {
+            const takerBps = toSafeBigInt(market?.taker_fee_bps ?? 6);
+            const cowDiscBps = toSafeBigInt(market?.cow_fee_discount_bps ?? 5000);
+            const flatFee8 = (preview.sizeDeltaUSD8 * takerBps) / 10_000n;
+            const cowFee8 = (flatFee8 * (10_000n - cowDiscBps)) / 10_000n;
+            const pnlPct = ((market?.pnl_share_bps ?? 1500) / 100).toFixed(0);
+            return (
+              <div className="fee-compare-strip" aria-label="Fee mode cost comparison">
+                <div className={`fee-compare-cell ${effectiveFeeMode === "FLAT" ? "is-active" : ""}`}>
+                  <span>{mt.feeCompareFlat}</span>
+                  <strong>{preview.feeWaivedUSD8 > 0n && effectiveFeeMode === "FLAT" ? "$0.00" : formatUsd8(flatFee8)}</strong>
+                </div>
+                <div className={`fee-compare-cell ${effectiveFeeMode === "FLAT" && (market?.cow_fee_discount_bps ?? 0) > 0 ? "" : ""}`}>
+                  <span>{mt.feeCompareCow}</span>
+                  <strong style={{ color: "var(--cobalt-soft)" }}>{formatUsd8(cowFee8)}</strong>
+                </div>
+                <div className={`fee-compare-cell ${effectiveFeeMode === "PNL_SHARE" ? "is-active" : ""}`}>
+                  <span>{mt.feeComparePnl}</span>
+                  <strong className="pos-long">$0 ({pnlPct}%)</strong>
+                </div>
+              </div>
+            );
+          })()}
 
           {ugnotCapReason && (
             <div className="ft-hint is-warn">{ugnotCapReason}</div>
@@ -2051,7 +2101,7 @@ export function OrderTicket({
 
       <div className="margin-footer-compact">
         <div className="summary-row" style={{ fontSize: 11 }}>
-          <span>LP Vault Liquidity</span>
+          <span>{mt.lpVaultLiquidity}</span>
           <strong>{vault ? formatCompactUsd8(availPoolAusdc * 100) : "—"}</strong>
         </div>
         {vault && (() => {

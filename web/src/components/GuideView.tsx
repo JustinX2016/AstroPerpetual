@@ -10,13 +10,22 @@ import {
   ShieldAlert,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "../lib/i18n";
+import { formatStableLabel, quoteTokenSymbol } from "../lib/perpMath";
+import type { FeeMode, NetworkConfig } from "../types/perp";
 import { SpotlightCard } from "./animate-ui";
 import type { AppTab } from "./Header";
 
 interface GuideViewProps {
-  onLaunchTrade: (marketId?: string) => void;
+  network?: NetworkConfig;
+  account?: string;
+  ugnotBalance?: number;
+  ausdcBalance?: number;
+  hasPositions?: boolean;
+  hasLp?: boolean;
+  hasTraded?: boolean;
+  onLaunchTrade: (marketId?: string, opts?: { feeMode?: FeeMode }) => void;
   onNavigate: (tab: AppTab) => void;
   onOpenOnboarding: () => void;
 }
@@ -36,19 +45,87 @@ function loadCompletedStepIds(): string[] {
   }
 }
 
-export function GuideView({ onLaunchTrade, onNavigate, onOpenOnboarding }: GuideViewProps) {
+export function GuideView({
+  network,
+  account = "",
+  ugnotBalance = 0,
+  ausdcBalance = 0,
+  hasPositions = false,
+  hasLp = false,
+  hasTraded = false,
+  onLaunchTrade,
+  onNavigate,
+  onOpenOnboarding,
+}: GuideViewProps) {
   const { m } = useI18n();
   const g = m.guide;
-  const steps = g.steps;
+  const stableSym = quoteTokenSymbol(network);
+  const isMainnet = Boolean(network?.id.startsWith("mainnet"));
+
+  const normalizeNetworkCopy = (txt: string) => {
+    const withStable = formatStableLabel(txt, stableSym);
+    if (!isMainnet) return withStable;
+    return withStable
+      .replace(/\bOnyx\s+Testnet\b/gi, network?.label ?? "Gno.land Mainnet")
+      .replace(/\bOnyx\s+testnet\b/gi, network?.label ?? "Gno.land Mainnet")
+      .replace(/\bonyx-1\b/gi, network?.chainId ?? "gnoland-1")
+      .replace(/\bOnyx\s+v3\b/gi, "Engine v3")
+      .replace(/\bOnyx\s+RPC\b/gi, "Gno.land RPC")
+      .replace(/\bOnyx\s+Faucet\b/gi, "Astro aUSD CDP");
+  };
+
+  const steps = useMemo(
+    () =>
+      g.steps.map((raw) => {
+        const mapped = {
+          ...raw,
+          title: normalizeNetworkCopy(raw.title),
+          shortTitle: normalizeNetworkCopy(raw.shortTitle),
+          badge: raw.id === "onboarding" && isMainnet ? m.modals.onboarding.mainnetEyebrow : normalizeNetworkCopy(raw.badge),
+          summary: normalizeNetworkCopy(raw.summary),
+          instructions: raw.instructions.map(normalizeNetworkCopy),
+          tip: normalizeNetworkCopy(raw.tip),
+          warning: raw.warning ? normalizeNetworkCopy(raw.warning) : undefined,
+          pins: raw.pins.map((p) => ({
+            ...p,
+            label: normalizeNetworkCopy(p.label),
+            detail: normalizeNetworkCopy(p.detail),
+          })),
+        };
+        if (isMainnet && raw.id === "onboarding") {
+          mapped.title = `${m.home.mainnetOnboarding} (${stableSym})`;
+          mapped.shortTitle = `Adena & ${stableSym}`;
+          mapped.summary = `${m.modals.onboarding.mainnetStep3Title} · ${m.modals.onboarding.mainnetStep4TitlePrefix} ${stableSym} (${m.modals.onboarding.mainnetStep4DescPrefix})`;
+        }
+        return mapped;
+      }),
+    [g.steps, stableSym, isMainnet, network?.label, network?.chainId, m.modals.onboarding, m.home.mainnetOnboarding]
+  );
+
+  const autoDoneSet = useMemo(() => {
+    const out = new Set<string>();
+    if (account && ugnotBalance >= 1_200_000 && (ausdcBalance > 0 || hasTraded)) {
+      out.add("onboarding");
+    }
+    if (hasPositions || hasTraded) {
+      out.add("trade");
+      out.add("portfolio");
+    }
+    if (hasLp) {
+      out.add("vault");
+    }
+    return out;
+  }, [account, ugnotBalance, ausdcBalance, hasPositions, hasTraded, hasLp]);
 
   const [activeIdx, setActiveIdx] = useState(0);
   const [activePin, setActivePin] = useState<number | null>(1);
   const [doneIds, setDoneIds] = useState<string[]>(loadCompletedStepIds);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
+  const isStepDone = (id: string) => doneIds.includes(id) || autoDoneSet.has(id);
   const step = steps[activeIdx] ?? steps[0];
-  const isDone = doneIds.includes(step.id);
-  const completedCount = steps.filter((s) => doneIds.includes(s.id)).length;
+  const isDone = isStepDone(step.id);
+  const completedCount = steps.filter((s) => isStepDone(s.id)).length;
   const progressPct = steps.length > 0 ? Math.round((completedCount / steps.length) * 100) : 0;
 
   useEffect(() => {
@@ -86,7 +163,7 @@ export function GuideView({ onLaunchTrade, onNavigate, onOpenOnboarding }: Guide
     if (step.actionKind === "onboarding") {
       onOpenOnboarding();
     } else if (step.actionKind === "trade") {
-      onLaunchTrade(step.actionTarget);
+      onLaunchTrade(step.actionTarget, step.id === "trade" ? { feeMode: "PNL_SHARE" } : undefined);
     } else if (step.actionKind === "tab" && step.actionTarget) {
       onNavigate(step.actionTarget as AppTab);
     }
@@ -157,7 +234,7 @@ export function GuideView({ onLaunchTrade, onNavigate, onOpenOnboarding }: Guide
         <aside className="guide-sidebar" aria-label={g.allStepsTitle}>
           {steps.map((s, idx) => {
             const cur = idx === activeIdx;
-            const done = doneIds.includes(s.id);
+            const done = isStepDone(s.id);
             return (
               <button
                 key={s.id}
@@ -360,7 +437,7 @@ export function GuideView({ onLaunchTrade, onNavigate, onOpenOnboarding }: Guide
         <div className="guide-overview-grid">
           {steps.map((s, idx) => {
             const cur = idx === activeIdx;
-            const done = doneIds.includes(s.id);
+            const done = isStepDone(s.id);
             return (
               <button
                 key={`thumb-${s.id}`}

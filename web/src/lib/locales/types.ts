@@ -276,6 +276,7 @@ export interface Messages {
   modals: {
     onboarding: {
       eyebrow: string;
+      mainnetEyebrow: string;
       titlePrefix: string;
       readySuffix: string;
       step1Title: string;
@@ -286,10 +287,15 @@ export interface Messages {
       step2TitlePrefix: string;
       step2ConnectBtn: string;
       step3Title: string;
+      mainnetStep3Title: string;
+      mainnetStep3Badge: string;
       step3Btn: string;
       step4Title: string;
+      mainnetStep4TitlePrefix: string;
+      mainnetStep4DescPrefix: string;
       step4Btn: string;
       footPill: string;
+      mainnetFootPill: string;
       launchBtn: string;
     };
     legal: {
@@ -311,6 +317,10 @@ export interface Messages {
       actConnectLabel: string;
       actConnectHint: string;
       actCopyRealmLabel: string;
+      actToggleDensityLabel: string;
+      actTogglePaletteLabel: string;
+      actToggleDepthLabel: string;
+      actCycleLocaleLabel: string;
       pages: Record<
         | "home"
         | "trade"
@@ -365,12 +375,21 @@ export interface Messages {
       tradeBtn: string;
       balancedText: string;
       favoritesTab: string;
+      rebateFilterTab: string;
     };
     portfolio: {
       connectTitle: string;
       connectDesc: string;
       connectBtn: string;
       setupBtn: string;
+      watchPlaceholder: string;
+      watchBtn: string;
+      watchClearBtn: string;
+      watchBanner: string;
+      winRateLabel: string;
+      feesVsSavedLabel: string;
+      avgPnlLabel: string;
+      allMarketsOpt: string;
       totalEquity: string;
       perpMarginUpnl: string;
       lpHoldings: string;
@@ -387,6 +406,22 @@ export interface Messages {
       noOrders: string;
       noTrades: string;
       manageBtn: string;
+      colMarket: string;
+      colSide: string;
+      colSize: string;
+      colCollateral: string;
+      colEntryMark: string;
+      colLiq: string;
+      colUpnl: string;
+      colActions: string;
+      emptyCard1Title: string;
+      emptyCard1Desc: string;
+      emptyCard2Title: string;
+      emptyCard2Desc: string;
+      emptyCard3Title: string;
+      emptyCard3Desc: string;
+      emptyCard4Title: string;
+      emptyCard4Desc: string;
     };
     vault: {
       eyebrow: string;
@@ -403,6 +438,10 @@ export interface Messages {
       approveMintBtnPrefix: string;
       redeemBtnPrefix: string;
       swapGnotBtn: string;
+      simTitle: string;
+      simScenarioLose: string;
+      simScenarioFlat: string;
+      simScenarioWin: string;
     };
     rewards: {
       eyebrow: string;
@@ -427,6 +466,21 @@ export interface Messages {
       doneBadge: string;
       pendingBadge: string;
       connectFirst: string;
+      myActivityTab: string;
+      allNetworkTab: string;
+      mySavingsLabel: string;
+      colMarket: string;
+      colSide: string;
+      colCowMatched: string;
+      colBlock: string;
+      colSize: string;
+      colRebate: string;
+      emptyCow: string;
+      emptyRebates: string;
+      mainnetQuest1Desc: string;
+      mainnetQuest2Title: string;
+      mainnetQuest2Desc: string;
+      mainnetQuest2Cta: string;
     };
     leaderboard: {
       tradersLabel: string;
@@ -437,6 +491,23 @@ export interface Messages {
       emptyTitle: string;
       emptyDesc: string;
       tradeNow: string;
+      sortPnl: string;
+      sortVol: string;
+      sortTrades: string;
+      yourRankLabel: string;
+      unrankedLabel: string;
+      podium1: string;
+      podium2: string;
+      podium3: string;
+      unclaimedSeat: string;
+      unclaimedHint: string;
+      colRank: string;
+      colTrader: string;
+      colTrades: string;
+      colVolume: string;
+      colShare: string;
+      colPnl: string;
+      inspectWallet: string;
     };
     status: {
       tabTelemetry: string;
@@ -455,11 +526,19 @@ export interface Messages {
       balanceSheetTitle: string;
       liqEventsTitle: string;
       signersTitle: string;
+      solvVerdictSolvent: string;
+      solvVerdictWatch: string;
+      solvFormulaLabel: string;
+      copyQevalBtn: string;
+      rpcRateLimitsLabel: string;
+      autoProbeNote: string;
     };
     docs: {
       tocTitle: string;
       openTerminal: string;
       openVisualGuide: string;
+      searchPlaceholder: string;
+      liveQueryTitle: string;
       sections: {
         overview: string;
         mechanics: string;
@@ -503,6 +582,33 @@ export interface Messages {
       chartOverlays: string;
       quickLong: string;
       quickShort: string;
+      colMarket: string;
+      colSideLev: string;
+      colSize: string;
+      colCollateral: string;
+      colEntry: string;
+      colMark: string;
+      colEstLiq: string;
+      colUpnlRoi: string;
+      colActions: string;
+      onlySuffix: string;
+      depthExecPrice: string;
+      depthNotional: string;
+      depthSkew: string;
+      depthClickHint: string;
+      collateralLabel: string;
+      orderNotional: string;
+      estExecution: string;
+      skewImpact: string;
+      estSoftLiq: string;
+      estLiqPrice: string;
+      feeAndBounty: string;
+      lpVaultLiquidity: string;
+      closeAllBtn: string;
+      reverseBtn: string;
+      feeCompareFlat: string;
+      feeCompareCow: string;
+      feeComparePnl: string;
     };
   };
 }

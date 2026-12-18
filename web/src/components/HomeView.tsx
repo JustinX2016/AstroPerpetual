@@ -82,7 +82,7 @@ interface HomeViewProps {
   solvency?: SolvencySnapshot;
   oracleTelemetry: OracleTelemetry;
   stats24h?: Record<string, Market24hStats>;
-  onLaunchTrade: (marketId?: string) => void;
+  onLaunchTrade: (marketId?: string, opts?: { side?: "LONG" | "SHORT"; feeMode?: FeeMode }) => void;
   onNavigate: (tab: AppTab) => void;
   onConnect: () => void;
   onClaimFaucet: () => void;
@@ -137,6 +137,7 @@ export function HomeView({
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [copiedPor, setCopiedPor] = useState<boolean>(false);
   const [activeStep, setActiveStep] = useState<number>(0);
+  const [archTab, setArchTab] = useState<"modules" | "vault" | "lifecycle">("modules");
   const [copiedRealm, setCopiedRealm] = useState<string>("");
   const realmCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const porCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -683,7 +684,7 @@ export function HomeView({
               {vaultState ? (
                 <CountingNumber number={Math.round(vaultState.lp_pool_ausdc / 1e6)} prefix="$" />
               ) : (
-                "—"
+                <span className="skel-line" style={{ width: 96, height: 22 }} />
               )}
             </span>
             <span className="kpi-sub">
@@ -774,11 +775,18 @@ export function HomeView({
                 </thead>
                 <tbody>
                   {tableMarkets.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="empty-cell">
-                        Fetching live market parameters from {network.engineRealm}...
-                      </td>
-                    </tr>
+                    [0, 1, 2].map((sk) => (
+                      <tr key={`skel-${sk}`}>
+                        <td><span className="skel-line" style={{ width: 96, height: 14 }} /></td>
+                        <td><span className="skel-line" style={{ width: 76, height: 18 }} /></td>
+                        <td><span className="skel-line" style={{ width: 70, height: 14 }} /></td>
+                        <td><span className="skel-line" style={{ width: 32, height: 14 }} /></td>
+                        <td><span className="skel-line" style={{ width: 110, height: 14 }} /></td>
+                        <td><span className="skel-line" style={{ width: 56, height: 14 }} /></td>
+                        <td><span className="skel-line" style={{ width: 84, height: 14 }} /></td>
+                        <td style={{ textAlign: "right" }}><span className="skel-line" style={{ width: 90, height: 24 }} /></td>
+                      </tr>
+                    ))
                   ) : (
                     tableMarkets.map((m) => {
                       const tk = deriveMarketTick(m, ticksByFeed);
@@ -850,10 +858,30 @@ export function HomeView({
                             {formatCompactUsd8(m.max_long_oi_usd)} / {formatCompactUsd8(m.max_short_oi_usd)}
                           </td>
                           <td style={{ textAlign: "right" }}>
-                            <button className="btn btn-sm" onClick={() => onLaunchTrade(m.market_id)}>
-                              <span>{mh.tradeBtn}</span>
-                              <ArrowRight size={11} />
-                            </button>
+                            <div style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+                              <button
+                                type="button"
+                                className="btn-ghost pos-long"
+                                style={{ padding: "0 7px", borderColor: "var(--long-line)", background: "var(--long-soft)" }}
+                                title={`Long ${m.market_id}`}
+                                onClick={() => onLaunchTrade(m.market_id, { side: "LONG" })}
+                              >
+                                L
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-ghost pos-short"
+                                style={{ padding: "0 7px", borderColor: "var(--short-line)", background: "var(--short-soft)" }}
+                                title={`Short ${m.market_id}`}
+                                onClick={() => onLaunchTrade(m.market_id, { side: "SHORT" })}
+                              >
+                                S
+                              </button>
+                              <button className="btn btn-sm" onClick={() => onLaunchTrade(m.market_id)}>
+                                <span>{mh.tradeBtn}</span>
+                                <ArrowRight size={11} />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1126,246 +1154,242 @@ export function HomeView({
           )}
         </section>
 
-        {/* 6. Asymmetric Engine v3 Bento Grid */}
-        <section className="home-section" aria-label="Engine v3 Core Differentiators">
+        {/* 6. Unified Engine v3 Architecture & Two-Tranche Showcase */}
+        <section className="home-section home-arch-tabs" aria-label="Engine v3 Core Architecture">
           <div className="home-section-head">
             <div>
               <span className="stat-label">{mh.bentoEyebrow}</span>
               <h2>{mh.bentoTitle}</h2>
             </div>
-            <span className="text-secondary" style={{ fontSize: 12 }}>{mh.bentoSub}</span>
+            <AnimatedTabs
+              items={[
+                { id: "modules", label: "Engine v3 Core" },
+                { id: "vault", label: mh.vaultTitle },
+                { id: "lifecycle", label: mh.pipeTitle },
+              ]}
+              value={archTab}
+              onChange={setArchTab}
+              layoutId="home-arch-tabs"
+              variant="segmented"
+              ariaLabel="Engine architecture views"
+            />
           </div>
 
-          <div className="hv2-bento-top">
-            <SpotlightCard className="home-bento-card hv2-bento-featured">
-              <div className="home-bento-head">
-                <span className="home-icon-box">
-                  <Zap size={15} />
-                </span>
-                <span className="mono home-bento-tag">-50% Anti-Wash Cap · Batch Netting</span>
-              </div>
-              <h3>{mh.bentoCowTitle}</h3>
-              <p>{mh.bentoCowDesc}</p>
-              <div className="hv2-micro-diagram mono">
-                <span className="pos-long">LONG Batch</span>
-                <span className="text-muted">⇄ CoW (-50% · $250K/h) ⇄</span>
-                <span className="pos-short">SHORT Batch</span>
-              </div>
-            </SpotlightCard>
-
-            <SpotlightCard className="home-bento-card hv2-bento-featured" delay={0.05} glowColor="rgba(16, 185, 129, 0.14)">
-              <div className="home-bento-head">
-                <span className="home-icon-box" style={{ borderColor: "rgba(16,185,129,0.4)", color: "#34d399" }}>
-                  <Percent size={15} />
-                </span>
-                <span className="mono home-bento-tag">$0 Open · 15% Win (Flat Floor) · 300s</span>
-              </div>
-              <h3>{mh.bentoPnlTitle}</h3>
-              <p>{mh.bentoPnlDesc}</p>
-              <div className="hv2-micro-diagram mono">
-                <span className="pos-long">$0.00 Entry</span>
-                <span className="text-muted">→ +PnL: 15% · -PnL ≥300s: $0</span>
-              </div>
-            </SpotlightCard>
-          </div>
-
-          <div className="hv2-bento-sub">
-            {coreModules.map((item, idx) => {
-              const Icon = item.icon;
-              return (
-                <SpotlightCard key={item.title} className="home-bento-card" delay={0.08 + idx * 0.04}>
+          {archTab === "modules" && (
+            <>
+              <div className="hv2-bento-top">
+                <SpotlightCard className="home-bento-card hv2-bento-featured">
                   <div className="home-bento-head">
                     <span className="home-icon-box">
-                      <Icon size={15} />
+                      <Zap size={15} />
                     </span>
-                    <span className="mono home-bento-tag">{item.tag}</span>
+                    <span className="mono home-bento-tag">-50% Anti-Wash Cap · Batch Netting</span>
                   </div>
-                  <h3>{item.title}</h3>
-                  <p>{item.body}</p>
+                  <h3>{mh.bentoCowTitle}</h3>
+                  <p>{mh.bentoCowDesc}</p>
+                  <div className="hv2-micro-diagram mono">
+                    <span className="pos-long">LONG Batch</span>
+                    <span className="text-muted">⇄ CoW (-50% · $250K/h) ⇄</span>
+                    <span className="pos-short">SHORT Batch</span>
+                  </div>
                 </SpotlightCard>
-              );
-            })}
-          </div>
 
-          <div className="hv2-bento-sub" style={{ marginTop: 10 }}>
-            <SpotlightCard className="home-bento-card" delay={0.18}>
-              <div className="home-bento-head">
-                <span className="home-icon-box"><Lock size={15} /></span>
-                <span className="mono home-bento-tag">≥1 blk · ≤6s Causal Tick · 45s Win</span>
-              </div>
-              <h3>2-Phase Commit–Reveal LP Queue</h3>
-              <p>Eliminates toxic LP front-running on deposits and redemptions via RequestLPDeposit / RequestLPWithdraw with post-commit oracle settlement.</p>
-            </SpotlightCard>
-
-            <SpotlightCard className="home-bento-card" delay={0.22}>
-              <div className="home-bento-head">
-                <span className="home-icon-box"><Terminal size={15} /></span>
-                <span className="mono home-bento-tag">Ed25519 · 0% Skew · 2 bp Taker</span>
-              </div>
-              <h3>Signed Off-Chain RFQ Execution</h3>
-              <p>Atomic FillRFQQuote settles ASTROPERP_RFQ_V1 maker quotes inside a ±1.00% oracle collar with zero net skew impact and solvency checks.</p>
-            </SpotlightCard>
-
-            <SpotlightCard className="home-bento-card" delay={0.26}>
-              <div className="home-bento-head">
-                <span className="home-icon-box"><ShieldCheck size={15} /></span>
-                <span className="mono home-bento-tag">5K/10K Target · 20% Global Cap</span>
-              </div>
-              <h3>Isolated ugnot Collateral Buffer</h3>
-              <p>Dedicated ugnotReserveAusdc absorbs GNOT-margined trader profits ahead of LP &amp; Insurance, guarded by per-market &amp; 250K GNOT treasury caps.</p>
-            </SpotlightCard>
-
-            <SpotlightCard className="home-bento-card" delay={0.3}>
-              <div className="home-bento-head">
-                <span className="home-icon-box"><Layers size={15} /></span>
-                <span className="mono home-bento-tag">55% LP · 25% Treas · 15% Ins · 5% Reb</span>
-              </div>
-              <h3>Recapitalization &amp; Claim Queue</h3>
-              <p>TVL-weighted Senior/Junior fee splits linearly throttle toward 100% Junior near cushion floor, with prioritized unpaid profit claim settlement.</p>
-            </SpotlightCard>
-          </div>
-        </section>
-
-        {/* 7. Two-Tranche ALP Vault Spotlight */}
-        <section className="home-section" aria-label="Two-Tranche Liquidity Vault">
-          <div className="home-section-head">
-            <div>
-              <span className="stat-label">{mh.vaultEyebrow}</span>
-              <h2>{mh.vaultTitle}</h2>
-            </div>
-            <button type="button" className="btn" onClick={() => onNavigate("vault")}>
-              <Vault size={13} />
-              <span>{mh.vaultExploreCta}</span>
-            </button>
-          </div>
-
-          <SpotlightCard className="hv2-vault-showcase">
-            <div className="v2-cushion-wrap">
-              <div className="field-label" style={{ marginBottom: 7 }}>
-                <span>
-                  {mh.vaultSplitTitle}: {vaultState ? `${formatToken6(vaultState.lp_pool_ausdc, 0)} ${stableSym}` : "—"} (
-                  {juniorPct.toFixed(1)}% / {seniorPct.toFixed(1)}%)
-                </span>
-                <span className="mono text-muted" style={{ fontSize: 11 }}>
-                  Min Junior: {minJuniorPct.toFixed(0)}%
-                </span>
-              </div>
-              <div className="v2-cushion-bar">
-                <div className="v2-cushion-junior" style={{ width: `${juniorPct}%` }} />
-                <div className="v2-cushion-senior" style={{ width: `${seniorPct}%` }} />
-                <div className="v2-cushion-marker" style={{ left: `${minJuniorPct}%` }} />
-              </div>
-            </div>
-
-            <div className="hv2-tranche-grid">
-              <div className="hv2-tranche-mini is-junior">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <strong>{mh.vaultJuniorTitle}</strong>
-                  <span className="v2-pill pnl">1.0x Weight · {juniorFeePct}% Eff.</span>
-                </div>
-                <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
-                  {formatToken6(juniorPoolAusdc, 2)} {stableSym}
-                </div>
-                <span className="text-secondary" style={{ fontSize: 12 }}>
-                  {mh.vaultJuniorDesc}
-                </span>
-              </div>
-
-              <div className="hv2-tranche-mini is-senior">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <strong>{mh.vaultSeniorTitle}</strong>
-                  <span className="v2-pill cow">{seniorFeeMult}x/{seniorGainMult}x · {seniorFeePct}% Eff.</span>
-                </div>
-                <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
-                  {formatToken6(seniorPoolAusdc, 2)} {stableSym}
-                </div>
-                <span className="text-secondary" style={{ fontSize: 12 }}>
-                  {mh.vaultSeniorDesc}
-                </span>
-              </div>
-            </div>
-          </SpotlightCard>
-        </section>
-
-        {/* 8. Interactive Trade Execution Lifecycle */}
-        <section className="home-section" aria-label="Commit-Reveal and CoW Execution Lifecycle">
-          <div className="home-section-head">
-            <div>
-              <span className="stat-label">{mh.pipeEyebrow}</span>
-              <h2>{mh.pipeTitle}</h2>
-            </div>
-          </div>
-
-          <div className="home-steps-wrap">
-            <div className="home-steps-grid" role="tablist" aria-label="Execution phases">
-              {mh.pipeSteps.map((st, idx) => {
-                const isActive = idx === activeStep;
-                return (
-                  <button
-                    key={st.num}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    className={`home-step-card ${isActive ? "active" : ""}`}
-                    onClick={() => setActiveStep(idx)}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId="commit-phase-bar"
-                        className="home-step-glider"
-                        transition={
-                          reduced ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34 }
-                        }
-                      />
-                    )}
-                    <div className="home-step-top">
-                      <span className="mono home-step-num">{st.num}</span>
-                      <span className="badge-soft badge-neutral">{st.protection}</span>
-                    </div>
-                    <strong>{st.title}</strong>
-                    <span className="text-secondary" style={{ fontSize: 12 }}>
-                      {st.subtitle}
+                <SpotlightCard className="home-bento-card hv2-bento-featured" delay={0.05} glowColor="rgba(16, 185, 129, 0.14)">
+                  <div className="home-bento-head">
+                    <span className="home-icon-box" style={{ borderColor: "rgba(16,185,129,0.4)", color: "#34d399" }}>
+                      <Percent size={15} />
                     </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="home-step-detail" role="tabpanel">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={currentStep.num}
-                  initial={reduced ? undefined : { opacity: 0, y: 4 }}
-                  animate={reduced ? undefined : { opacity: 1, y: 0 }}
-                  exit={reduced ? undefined : { opacity: 0, y: -4 }}
-                  transition={{ duration: 0.16, ease: "easeOut" }}
-                  style={{ display: "flex", flexDirection: "column", gap: 6 }}
-                >
-                  <div className="home-step-detail-meta">
-                    <span className="mono" style={{ color: "var(--brand-tint)", fontWeight: 600 }}>
-                      {currentStep.entrypoint}
-                    </span>
-                    <span className="badge-soft badge-long">{currentStep.boundPill}</span>
+                    <span className="mono home-bento-tag">$0 Open · 15% Win (Flat Floor) · 300s</span>
                   </div>
-                  <p className="text-secondary" style={{ margin: 0, fontSize: 13 }}>
-                    {currentStep.detail}
-                  </p>
-                </motion.div>
-              </AnimatePresence>
-            </div>
-          </div>
-        </section>
+                  <h3>{mh.bentoPnlTitle}</h3>
+                  <p>{mh.bentoPnlDesc}</p>
+                  <div className="hv2-micro-diagram mono">
+                    <span className="pos-long">$0.00 Entry</span>
+                    <span className="text-muted">→ +PnL: 15% · -PnL ≥300s: $0</span>
+                  </div>
+                </SpotlightCard>
+              </div>
 
-        {/* 9. Architecture Comparison Matrix */}
-        <section className="home-section" aria-label="Architecture Comparison">
-          <div className="home-section-head">
-            <div>
-              <span className="stat-label">{mh.compEyebrow}</span>
-              <h2>{mh.compTitle}</h2>
-            </div>
-          </div>
+              <div className="hv2-bento-sub">
+                {coreModules.map((item, idx) => {
+                  const Icon = item.icon;
+                  return (
+                    <SpotlightCard key={item.title} className="home-bento-card" delay={0.08 + idx * 0.04}>
+                      <div className="home-bento-head">
+                        <span className="home-icon-box">
+                          <Icon size={15} />
+                        </span>
+                        <span className="mono home-bento-tag">{item.tag}</span>
+                      </div>
+                      <h3>{item.title}</h3>
+                      <p>{item.body}</p>
+                    </SpotlightCard>
+                  );
+                })}
+              </div>
 
-          <div className="card-panel">
+              <div className="hv2-bento-sub" style={{ marginTop: 10 }}>
+                <SpotlightCard className="home-bento-card" delay={0.18}>
+                  <div className="home-bento-head">
+                    <span className="home-icon-box"><Lock size={15} /></span>
+                    <span className="mono home-bento-tag">≥1 blk · ≤6s Causal Tick · 45s Win</span>
+                  </div>
+                  <h3>2-Phase Commit–Reveal LP Queue</h3>
+                  <p>Eliminates toxic LP front-running on deposits and redemptions via RequestLPDeposit / RequestLPWithdraw with post-commit oracle settlement.</p>
+                </SpotlightCard>
+
+                <SpotlightCard className="home-bento-card" delay={0.22}>
+                  <div className="home-bento-head">
+                    <span className="home-icon-box"><Terminal size={15} /></span>
+                    <span className="mono home-bento-tag">Ed25519 · 0% Skew · 2 bp Taker</span>
+                  </div>
+                  <h3>Signed Off-Chain RFQ Execution</h3>
+                  <p>Atomic FillRFQQuote settles ASTROPERP_RFQ_V1 maker quotes inside a ±1.00% oracle collar with zero net skew impact and solvency checks.</p>
+                </SpotlightCard>
+
+                <SpotlightCard className="home-bento-card" delay={0.26}>
+                  <div className="home-bento-head">
+                    <span className="home-icon-box"><ShieldCheck size={15} /></span>
+                    <span className="mono home-bento-tag">5K/10K Target · 20% Global Cap</span>
+                  </div>
+                  <h3>Isolated ugnot Collateral Buffer</h3>
+                  <p>Dedicated ugnotReserveAusdc absorbs GNOT-margined trader profits ahead of LP &amp; Insurance, guarded by per-market &amp; 250K GNOT treasury caps.</p>
+                </SpotlightCard>
+
+                <SpotlightCard className="home-bento-card" delay={0.3}>
+                  <div className="home-bento-head">
+                    <span className="home-icon-box"><Layers size={15} /></span>
+                    <span className="mono home-bento-tag">55% LP · 25% Treas · 15% Ins · 5% Reb</span>
+                  </div>
+                  <h3>Recapitalization &amp; Claim Queue</h3>
+                  <p>TVL-weighted Senior/Junior fee splits linearly throttle toward 100% Junior near cushion floor, with prioritized unpaid profit claim settlement.</p>
+                </SpotlightCard>
+              </div>
+            </>
+          )}
+
+          {archTab === "vault" && (
+            <SpotlightCard className="hv2-vault-showcase">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+                <span className="stat-label">{mh.vaultEyebrow}</span>
+                <button type="button" className="btn btn-sm" onClick={() => onNavigate("vault")}>
+                  <Vault size={13} />
+                  <span>{mh.vaultExploreCta}</span>
+                </button>
+              </div>
+              <div className="v2-cushion-wrap">
+                <div className="field-label" style={{ marginBottom: 7 }}>
+                  <span>
+                    {mh.vaultSplitTitle}: {vaultState ? `${formatToken6(vaultState.lp_pool_ausdc, 0)} ${stableSym}` : "—"} (
+                    {juniorPct.toFixed(1)}% / {seniorPct.toFixed(1)}%)
+                  </span>
+                  <span className="mono text-muted" style={{ fontSize: 11 }}>
+                    Min Junior: {minJuniorPct.toFixed(0)}%
+                  </span>
+                </div>
+                <div className="v2-cushion-bar">
+                  <div className="v2-cushion-junior" style={{ width: `${juniorPct}%` }} />
+                  <div className="v2-cushion-senior" style={{ width: `${seniorPct}%` }} />
+                  <div className="v2-cushion-marker" style={{ left: `${minJuniorPct}%` }} />
+                </div>
+              </div>
+
+              <div className="hv2-tranche-grid">
+                <div className="hv2-tranche-mini is-junior">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <strong>{mh.vaultJuniorTitle}</strong>
+                    <span className="v2-pill pnl">1.0x Weight · {juniorFeePct}% Eff.</span>
+                  </div>
+                  <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
+                    {formatToken6(juniorPoolAusdc, 2)} {stableSym}
+                  </div>
+                  <span className="text-secondary" style={{ fontSize: 12 }}>
+                    {mh.vaultJuniorDesc}
+                  </span>
+                </div>
+
+                <div className="hv2-tranche-mini is-senior">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <strong>{mh.vaultSeniorTitle}</strong>
+                    <span className="v2-pill cow">{seniorFeeMult}x/{seniorGainMult}x · {seniorFeePct}% Eff.</span>
+                  </div>
+                  <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
+                    {formatToken6(seniorPoolAusdc, 2)} {stableSym}
+                  </div>
+                  <span className="text-secondary" style={{ fontSize: 12 }}>
+                    {mh.vaultSeniorDesc}
+                  </span>
+                </div>
+              </div>
+            </SpotlightCard>
+          )}
+
+          {archTab === "lifecycle" && (
+            <div className="home-steps-wrap">
+              <div className="home-steps-grid" role="tablist" aria-label="Execution phases">
+                {mh.pipeSteps.map((st, idx) => {
+                  const isActive = idx === activeStep;
+                  return (
+                    <button
+                      key={st.num}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      className={`home-step-card ${isActive ? "active" : ""}`}
+                      onClick={() => setActiveStep(idx)}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="commit-phase-bar"
+                          className="home-step-glider"
+                          transition={
+                            reduced ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34 }
+                          }
+                        />
+                      )}
+                      <div className="home-step-top">
+                        <span className="mono home-step-num">{st.num}</span>
+                        <span className="badge-soft badge-neutral">{st.protection}</span>
+                      </div>
+                      <strong>{st.title}</strong>
+                      <span className="text-secondary" style={{ fontSize: 12 }}>
+                        {st.subtitle}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="home-step-detail" role="tabpanel">
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={currentStep.num}
+                    initial={reduced ? undefined : { opacity: 0, y: 4 }}
+                    animate={reduced ? undefined : { opacity: 1, y: 0 }}
+                    exit={reduced ? undefined : { opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16, ease: "easeOut" }}
+                    style={{ display: "flex", flexDirection: "column", gap: 6 }}
+                  >
+                    <div className="home-step-detail-meta">
+                      <span className="mono" style={{ color: "var(--brand-tint)", fontWeight: 600 }}>
+                        {currentStep.entrypoint}
+                      </span>
+                      <span className="badge-soft badge-long">{currentStep.boundPill}</span>
+                    </div>
+                    <p className="text-secondary" style={{ margin: 0, fontSize: 13 }}>
+                      {currentStep.detail}
+                    </p>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            </div>
+          )}
+
+          <details className="home-compare-details">
+            <summary>
+              <span>{mh.compTitle} ({mh.compEyebrow})</span>
+              <ChevronDown size={14} />
+            </summary>
             <div className="table-wrap">
               <table className="data-table home-compare-table">
                 <thead>
@@ -1395,7 +1419,7 @@ export function HomeView({
                 </tbody>
               </table>
             </div>
-          </div>
+          </details>
         </section>
 
         {/* 10. Modular Stack & Verified Onyx Realms */}

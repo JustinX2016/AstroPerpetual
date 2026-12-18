@@ -31,11 +31,18 @@ interface CommandPaletteProps {
   ticksByFeed: Record<string, BoltTickFrame>;
   account: string;
   engineRealm: string;
+  density?: "comfortable" | "compact";
+  palette?: "classic" | "colorblind";
+  depthCollapsed?: boolean;
   onSelectMarket: (marketId: string) => void;
   onNavigate: (tab: AppTab) => void;
   onOpenOnboarding: () => void;
   onConnect: () => void;
   onCopied: (msg: string) => void;
+  onToggleDensity?: () => void;
+  onTogglePalette?: () => void;
+  onToggleDepth?: () => void;
+  onCycleLocale?: () => void;
 }
 
 interface PaletteItem {
@@ -55,11 +62,18 @@ export function CommandPalette({
   ticksByFeed,
   account,
   engineRealm,
+  density,
+  palette,
+  depthCollapsed,
   onSelectMarket,
   onNavigate,
   onOpenOnboarding,
   onConnect,
   onCopied,
+  onToggleDensity,
+  onTogglePalette,
+  onToggleDepth,
+  onCycleLocale,
 }: CommandPaletteProps) {
   const { m } = useI18n();
   const mc = m.modals.cmd;
@@ -168,6 +182,66 @@ export function CommandPalette({
           onClose();
         },
       },
+      ...(onToggleDensity
+        ? [
+            {
+              id: "act-density",
+              group: "Quick Actions" as const,
+              label: mc.actToggleDensityLabel,
+              hint: density === "compact" ? "Compact -> Comfortable" : "Comfortable -> Compact",
+              icon: <Layers size={14} />,
+              run: () => {
+                onToggleDensity();
+                onClose();
+              },
+            },
+          ]
+        : []),
+      ...(onTogglePalette
+        ? [
+            {
+              id: "act-palette",
+              group: "Quick Actions" as const,
+              label: mc.actTogglePaletteLabel,
+              hint: palette === "colorblind" ? "Blue/Orange -> Emerald/Rose" : "Emerald/Rose -> Blue/Orange",
+              icon: <Activity size={14} />,
+              run: () => {
+                onTogglePalette();
+                onClose();
+              },
+            },
+          ]
+        : []),
+      ...(onToggleDepth
+        ? [
+            {
+              id: "act-depth",
+              group: "Quick Actions" as const,
+              label: mc.actToggleDepthLabel,
+              hint: depthCollapsed ? "Collapsed -> Visible" : "Visible -> Collapsed",
+              icon: <BarChart3 size={14} />,
+              run: () => {
+                onToggleDepth();
+                onClose();
+              },
+            },
+          ]
+        : []),
+      ...(onCycleLocale
+        ? [
+            {
+              id: "act-locale",
+              group: "Quick Actions" as const,
+              label: mc.actCycleLocaleLabel,
+              hint: "EN -> VI -> ZH -> TR",
+              icon: <Compass size={14} />,
+              run: () => {
+                onCycleLocale();
+                onClose();
+              },
+            },
+          ]
+        : []),
     ];
 
     for (const a of actions) {
@@ -176,7 +250,27 @@ export function CommandPalette({
     }
 
     return out;
-  }, [markets, ticksByFeed, query, account, engineRealm, mc, onSelectMarket, onNavigate, onOpenOnboarding, onConnect, onCopied, onClose]);
+  }, [
+    markets,
+    ticksByFeed,
+    query,
+    account,
+    engineRealm,
+    mc,
+    density,
+    palette,
+    depthCollapsed,
+    onSelectMarket,
+    onNavigate,
+    onOpenOnboarding,
+    onConnect,
+    onCopied,
+    onToggleDensity,
+    onTogglePalette,
+    onToggleDepth,
+    onCycleLocale,
+    onClose,
+  ]);
 
   useEffect(() => {
     setActiveIndex((idx) => (items.length === 0 ? 0 : Math.min(idx, items.length - 1)));

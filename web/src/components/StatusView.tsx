@@ -12,7 +12,7 @@ import {
   Scissors,
   ShieldCheck,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
 import { useI18n } from "../lib/i18n";
 import { probeEndpoints } from "../lib/oracle";
@@ -31,6 +31,9 @@ import type {
   VaultState,
 } from "../types/perp";
 import { AnimatedTabs, type AnimatedTabItem } from "./animate-ui";
+
+const PROBE_CACHE_TTL_MS = 30_000;
+const probeCacheByNet = new Map<string, { ts: number; results: EndpointProbeResult[] }>();
 
 interface StatusViewProps {
   network: NetworkConfig;
@@ -64,18 +67,45 @@ export function StatusView({
   const mt = m.dapp.trade;
   const stableSym = quoteTokenSymbol(network);
   const [section, setSection] = useState<"telemetry" | "solvency">(initialSection);
-  const [probes, setProbes] = useState<EndpointProbeResult[]>([]);
+  const [probes, setProbes] = useState<EndpointProbeResult[]>(() => {
+    const cached = probeCacheByNet.get(network.id);
+    return cached && Date.now() - cached.ts < PROBE_CACHE_TTL_MS ? cached.results : [];
+  });
   const [probing, setProbing] = useState(false);
   const [copiedPath, setCopiedPath] = useState("");
   const [clientDigest, setClientDigest] = useState<string>("");
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const probeReqRef = useRef(0);
 
+  const runLiveProbe = useCallback(async () => {
+    const reqId = ++probeReqRef.current;
+    setProbing(true);
+    try {
+      const results = await probeEndpoints(network);
+      if (reqId !== probeReqRef.current) return;
+      probeCacheByNet.set(network.id, { ts: Date.now(), results });
+      setProbes(results);
+    } finally {
+      if (reqId === probeReqRef.current) {
+        setProbing(false);
+      }
+    }
+  }, [network]);
+
   useEffect(() => {
     probeReqRef.current += 1;
-    setProbes([]);
+    const cached = probeCacheByNet.get(network.id);
+    setProbes(cached && Date.now() - cached.ts < PROBE_CACHE_TTL_MS ? cached.results : []);
     setProbing(false);
   }, [network.id]);
+
+  useEffect(() => {
+    if (section !== "telemetry") return;
+    const cached = probeCacheByNet.get(network.id);
+    if (!cached || Date.now() - cached.ts >= PROBE_CACHE_TTL_MS) {
+      void runLiveProbe();
+    }
+  }, [section, network.id, runLiveProbe]);
 
   useEffect(() => {
     return () => {
@@ -126,18 +156,8 @@ export function StatusView({
     onSectionChange?.(next);
   }
 
-  async function handleProbe() {
-    const reqId = ++probeReqRef.current;
-    setProbing(true);
-    try {
-      const results = await probeEndpoints(network);
-      if (reqId !== probeReqRef.current) return;
-      setProbes(results);
-    } finally {
-      if (reqId === probeReqRef.current) {
-        setProbing(false);
-      }
-    }
+  function handleProbe() {
+    void runLiveProbe();
   }
 
   function handleDownloadSolvency() {
@@ -254,7 +274,8 @@ export function StatusView({
               </span>
               <span className="kpi-sub">
                 RTT: <span className="mono">{rpcTelemetry.lastRttMs ?? "—"}ms</span> · Failovers:{" "}
-                <span className="mono">{rpcTelemetry.failoverCount}</span>
+                <span className="mono">{rpcTelemetry.failoverCount}</span> · {ms.rpcRateLimitsLabel}:{" "}
+                <span className="mono">{rpcTelemetry.rateLimitCount ?? 0}</span>
               </span>
             </div>
 
@@ -300,34 +321,44 @@ export function StatusView({
                 </span>
               </div>
               <div className="card-panel-body">
-                <div className="sparkline-wrap" role="img" aria-label="Oracle latency sparkline">
-                  {samples.length === 0 ? (
-                    <span className="text-muted" style={{ fontSize: 11, margin: "auto" }}>
-                      Collecting stream samples...
-                    </span>
-                  ) : (
-                    samples.map((s, idx) => {
-                      const pct = Math.max(8, Math.min(100, (s.ms / maxSampleMs) * 100));
-                      const barColor =
-                        s.ms < 300 ? "var(--long)" : s.ms < 700 ? "var(--warn)" : "var(--short)";
-                      return (
-                        <div
-                          key={`${s.ts}-${idx}`}
-                          className="spark-col"
-                          title={`${s.transport.toUpperCase()} · ${s.ms}ms · age ${s.ageSec}s`}
-                        >
-                          <div className="spark-bar" style={{ height: `${pct}%`, background: barColor }} />
-                        </div>
-                      );
-                    })
-                  )}
+                <div className="spark-chart-shell">
+                  <div className="spark-axis-labels" aria-hidden="true">
+                    <span>{maxSampleMs}ms</span>
+                    <span>{Math.round(maxSampleMs / 2)}ms</span>
+                    <span>0ms</span>
+                  </div>
+                  <div className="sparkline-wrap" role="img" aria-label="Oracle latency sparkline">
+                    {samples.length === 0 ? (
+                      <span className="text-muted" style={{ fontSize: 11, margin: "auto" }}>
+                        Collecting stream samples...
+                      </span>
+                    ) : (
+                      samples.map((s, idx) => {
+                        const pct = Math.max(8, Math.min(100, (s.ms / maxSampleMs) * 100));
+                        const barColor =
+                          s.ms < 300 ? "var(--long)" : s.ms < 700 ? "var(--warn)" : "var(--short)";
+                        return (
+                          <div
+                            key={`${s.ts}-${idx}`}
+                            className="spark-col"
+                            title={`${s.transport.toUpperCase()} · ${s.ms}ms · age ${s.ageSec}s`}
+                          >
+                            <div className="spark-bar" style={{ height: `${pct}%`, background: barColor }} />
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
 
             <div className="card-panel">
               <div className="pane-bar">
-                <strong style={{ fontSize: 12 }}>{ms.runProbe}</strong>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <strong style={{ fontSize: 12 }}>{ms.runProbe}</strong>
+                  <span className="mono text-muted" style={{ fontSize: 10 }}>{ms.autoProbeNote}</span>
+                </div>
                 <button className="btn btn-ghost" disabled={probing} onClick={handleProbe}>
                   <RefreshCw size={11} style={{ marginRight: 4 }} />
                   {probing ? ms.probing : ms.runProbe}
@@ -637,6 +668,38 @@ export function StatusView({
         </>
       ) : (
         <>
+          <div className={`solv-verdict-banner ${(solvency?.backing_ratio_bps ?? 0) >= 10_000 ? "" : "is-watch"}`}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <ShieldCheck size={15} color={(solvency?.backing_ratio_bps ?? 0) >= 10_000 ? "var(--long)" : "var(--warn)"} />
+                <strong style={{ fontSize: 13 }}>
+                  {(solvency?.backing_ratio_bps ?? 0) >= 10_000 ? ms.solvVerdictSolvent : ms.solvVerdictWatch}
+                </strong>
+                {solvency && (
+                  <span className="badge-soft badge-long mono">
+                    {(solvency.backing_ratio_bps / 100).toFixed(2)}%
+                  </span>
+                )}
+              </div>
+              <span className="mono text-secondary" style={{ fontSize: 11.5 }}>
+                {ms.solvFormulaLabel}
+                {solvency
+                  ? ` (${formatUsd8(solvency.total_assets_usd)} >= ${formatUsd8(solvency.pool_equity_usd)})`
+                  : ""}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() =>
+                void copyValue("solv-qeval", `vm/qeval ${network.engineRealm}.ExportSolvencyStatelessJSON("")`)
+              }
+            >
+              {copiedPath === "solv-qeval" ? <Check size={12} /> : <Copy size={12} />}
+              <span>{copiedPath === "solv-qeval" ? ms.copiedJson : ms.copyQevalBtn}</span>
+            </button>
+          </div>
+
           <div className="vault-hero-banner">
             <div className="vault-hero-copy">
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>

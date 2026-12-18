@@ -55,6 +55,7 @@ interface PortfolioTabsProps {
   onConnect?: () => void;
   onOpenOnboarding?: () => void;
   onSharePnl?: (card: PnlCardData) => void;
+  onLaunchOppositeSide?: (marketId: string, side: Side) => void;
   onActionDone: (msg: string) => void;
   onError: (err: string) => void;
 }
@@ -94,6 +95,7 @@ export function PortfolioTabs({
   onConnect: _onConnect,
   onOpenOnboarding,
   onSharePnl,
+  onLaunchOppositeSide,
   onActionDone,
   onError,
 }: PortfolioTabsProps) {
@@ -217,6 +219,65 @@ export function PortfolioTabs({
         memo: `Close ${pct}% ${pos.side} ${pos.market_id}`,
       });
       onActionDone(`Close ${pct}% order submitted (${hash})`);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyKey("");
+    }
+  }
+
+  async function reversePosition(pos: PositionInfo) {
+    const mkt = mktByID.get(pos.market_id);
+    const tk = deriveMarketTick(mkt, ticksByFeed);
+    if (!mkt || !tk || tk.mark_price <= 0) {
+      onError("Missing live oracle tick for reverse.");
+      return;
+    }
+    const oppSide: Side = pos.side === "LONG" ? "SHORT" : "LONG";
+    setBusyKey(`rev-${pos.market_id}-${pos.side}`);
+    try {
+      const mark8 = toSafeBigInt(Math.round(tk.mark_price));
+      const acceptable =
+        pos.side === "LONG"
+          ? (mark8 * 9800n) / 10_000n
+          : (mark8 * 10_200n + 9999n) / 10_000n;
+      const hash = await executeContractMessagesViaAdena({
+        messages: [buildReduceOrderCall(pos, "MARKET", pos.size_usd, 0n, acceptable)],
+        memo: `Reverse ${pos.side} -> ${oppSide} ${pos.market_id}`,
+      });
+      onLaunchOppositeSide?.(pos.market_id, oppSide);
+      onActionDone(`Closing ${pos.side} to reverse -> ${oppSide} ${pos.market_id} (${hash})`);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyKey("");
+    }
+  }
+
+  async function closeAllPositions() {
+    if (!account || positions.length === 0) return;
+    setBusyKey("close-all");
+    try {
+      const msgs: AdenaCallMessage[] = [];
+      for (const pos of positions) {
+        const mkt = mktByID.get(pos.market_id);
+        const tk = deriveMarketTick(mkt, ticksByFeed);
+        if (!mkt || !tk || tk.mark_price <= 0) continue;
+        const mark8 = toSafeBigInt(Math.round(tk.mark_price));
+        const acceptable =
+          pos.side === "LONG"
+            ? (mark8 * 9800n) / 10_000n
+            : (mark8 * 10_200n + 9999n) / 10_000n;
+        msgs.push(buildReduceOrderCall(pos, "MARKET", pos.size_usd, 0n, acceptable));
+      }
+      if (msgs.length === 0) {
+        throw new Error("Missing live oracle ticks for open positions.");
+      }
+      const hash = await executeContractMessagesViaAdena({
+        messages: msgs,
+        memo: `Close All (${msgs.length} positions)`,
+      });
+      onActionDone(`Close All (${msgs.length}) submitted (${hash})`);
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -579,24 +640,37 @@ export function PortfolioTabs({
           </button>
         </div>
 
-        <label
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 6,
-            fontSize: 11,
-            color: "var(--text-secondary)",
-            cursor: "pointer",
-          }}
-        >
-          <input
-            type="checkbox"
-            checked={activeOnly}
-            onChange={(e) => setActiveOnly(e.target.checked)}
-            style={{ accentColor: "var(--accent)", cursor: "pointer" }}
-          />
-          <span>{selectedMarketId} only</span>
-        </label>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+          {account && positions.length >= 2 && (
+            <button
+              type="button"
+              className="btn-ghost"
+              style={{ color: "var(--short)", borderColor: "rgba(239, 68, 68, 0.35)" }}
+              disabled={busyKey !== ""}
+              onClick={closeAllPositions}
+            >
+              {mt.closeAllBtn} ({positions.length})
+            </button>
+          )}
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: 11,
+              color: "var(--text-secondary)",
+              cursor: "pointer",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={activeOnly}
+              onChange={(e) => setActiveOnly(e.target.checked)}
+              style={{ accentColor: "var(--accent)", cursor: "pointer" }}
+            />
+            <span>{selectedMarketId} {mt.onlySuffix}</span>
+          </label>
+        </div>
       </div>
 
       {tab === "positions" && (
@@ -604,15 +678,15 @@ export function PortfolioTabs({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Market</th>
-                <th>Side / Lev</th>
-                <th>Size</th>
-                <th>Collateral</th>
-                <th>Entry</th>
-                <th>Mark</th>
-                <th>Est. Liq</th>
-                <th>Unrealized PnL (ROI)</th>
-                <th style={{ textAlign: "right" }}>Actions</th>
+                <th>{mt.colMarket}</th>
+                <th>{mt.colSideLev}</th>
+                <th>{mt.colSize}</th>
+                <th>{mt.colCollateral}</th>
+                <th>{mt.colEntry}</th>
+                <th>{mt.colMark}</th>
+                <th>{mt.colEstLiq}</th>
+                <th>{mt.colUpnlRoi}</th>
+                <th style={{ textAlign: "right" }}>{mt.colActions}</th>
               </tr>
             </thead>
             <tbody>
@@ -745,6 +819,7 @@ export function PortfolioTabs({
                           {softLiq > 0 && (
                             <div className={`v2-soft-hint ${inSoftZone ? "v2-soft-warn" : ""}`}>
                               Soft {formatMarketPriceNum(softLiq, mkt)}
+                              {inSoftZone && <span className="badge-soft badge-warn" style={{ marginLeft: 4 }}>Soft Liq</span>}
                             </div>
                           )}
                         </div>
@@ -838,6 +913,14 @@ export function PortfolioTabs({
                             onClick={() => closeFraction(p, 50)}
                           >
                             50%
+                          </button>
+                          <button
+                            className="btn-ghost"
+                            disabled={busyKey !== "" || !account}
+                            onClick={() => reversePosition(p)}
+                            title={`Close ${p.side} and prefill opposite side`}
+                          >
+                            {mt.reverseBtn}
                           </button>
                           <button
                             className="btn-ghost"

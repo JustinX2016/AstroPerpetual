@@ -33,6 +33,7 @@ interface VaultViewProps {
   network: NetworkConfig;
   account: string;
   ausdcBalance: number;
+  ugnotBalance?: number;
   markets: MarketInfo[];
   vault?: VaultState;
   engineState?: EngineState;
@@ -51,6 +52,7 @@ export function VaultView({
   network,
   account,
   ausdcBalance,
+  ugnotBalance,
   markets,
   vault,
   engineState,
@@ -73,12 +75,17 @@ export function VaultView({
   const [depositAmt, setDepositAmt] = useState("1000");
   const [withdrawShares, setWithdrawShares] = useState("500");
   const [rebalanceAusdc, setRebalanceAusdc] = useState("10");
+  const [simDepositUsd, setSimDepositUsd] = useState("2500");
+  const [simTranche, setSimTranche] = useState<VaultTranche>("SENIOR");
+  const [simScenario, setSimScenario] = useState<"lose" | "flat" | "win">("lose");
   const [busy, setBusy] = useState(false);
 
   const trancheEnabled = vault?.salp_total_supply !== undefined;
   const isV2Engine = engineState?.total_cow_matched_usd !== undefined;
   const isV3Queue = engineState?.lp_commit_required === true;
   const supportsQueue = engineState?.lp_commit_required !== undefined;
+  const insufficientKeeperGnot =
+    isV3Queue && Boolean(account) && ugnotBalance !== undefined && ugnotBalance < minExecFeeUgnot;
 
   function buildActiveBatch(): string {
     const seen = new Set<string>();
@@ -937,6 +944,12 @@ export function VaultView({
                     Requires at least {minJuniorPct.toFixed(0)}% Junior cushion before adding more Senior liquidity.
                   </div>
                 )}
+                {insufficientKeeperGnot && (
+                  <div className="ft-hint is-warn">
+                    2-phase LP queue requires at least {(minExecFeeUgnot / 1e6).toFixed(2)} GNOT keeper bounty (wallet has{" "}
+                    {formatToken6(ugnotBalance ?? 0)} GNOT).
+                  </div>
+                )}
                 {seniorDisabledV1 && (
                   <div className="ft-hint is-warn">Switch to Mainnet or Onyx v3 to mint sALP</div>
                 )}
@@ -1000,6 +1013,12 @@ export function VaultView({
                 {withdrawCushionBreach && (
                   <div className="ft-hint is-warn">
                     Withdrawal would drop Junior cushion below {minJuniorPct.toFixed(0)}% minimum while Senior is active.
+                  </div>
+                )}
+                {insufficientKeeperGnot && (
+                  <div className="ft-hint is-warn">
+                    2-phase LP queue requires at least {(minExecFeeUgnot / 1e6).toFixed(2)} GNOT keeper bounty (wallet has{" "}
+                    {formatToken6(ugnotBalance ?? 0)} GNOT).
                   </div>
                 )}
                 {seniorDisabledV1 && (
@@ -1097,6 +1116,122 @@ export function VaultView({
           </div>
         </div>
       </div>
+
+      {/* Interactive LP Yield & Stress Simulator */}
+      {(() => {
+        const simAmt = Math.max(0, Number(simDepositUsd) || 0);
+        const senBase = seniorPoolAusdc / 1e6;
+        const junBase = juniorPoolAusdc / 1e6;
+        const newSen = simTranche === "SENIOR" ? senBase + simAmt : senBase;
+        const newJun = simTranche === "JUNIOR" ? junBase + simAmt : junBase;
+        const senShare = newSen * (seniorFeeWeightBps / 10_000) + newJun;
+        const myWeighted = simTranche === "SENIOR" ? simAmt * (seniorFeeWeightBps / 10_000) : simAmt;
+        const feeSharePct = senShare > 0 ? (myWeighted / senShare) * 100 : 0;
+        const totalPoolSim = Math.max(1, newSen + newJun);
+        const traderShockUsd = totalPoolSim * (simScenario === "lose" ? -0.1 : simScenario === "win" ? 0.1 : 0);
+        const baseEstMonthlyFees = totalPoolSim * 0.018;
+        let simNetDeltaUsd = simAmt > 0 && senShare > 0 ? (baseEstMonthlyFees * myWeighted) / senShare : 0;
+
+        if (traderShockUsd < 0) {
+          // Traders lose -> LP wins: Senior gains weighted share, Junior takes remainder
+          const poolGain = -traderShockUsd;
+          const gainDenom = newSen * (seniorGainWeightBps / 10_000) + newJun;
+          const myGainW = simTranche === "SENIOR" ? simAmt * (seniorGainWeightBps / 10_000) : simAmt;
+          if (gainDenom > 0) simNetDeltaUsd += (poolGain * myGainW) / gainDenom;
+        } else if (traderShockUsd > 0) {
+          // Traders win -> LP absorbs loss: Junior first-loss cushion protects Senior
+          const junAbsorb = Math.min(newJun, traderShockUsd);
+          const senSpill = Math.max(0, traderShockUsd - newJun);
+          if (simTranche === "JUNIOR" && newJun > 0) {
+            simNetDeltaUsd -= (junAbsorb * simAmt) / newJun;
+          } else if (simTranche === "SENIOR" && newSen > 0 && senSpill > 0) {
+            simNetDeltaUsd -= (senSpill * simAmt) / newSen;
+          }
+        }
+        const simRoiPct = simAmt > 0 ? (simNetDeltaUsd / simAmt) * 100 : 0;
+
+        return (
+          <div className="card-panel vault-sim-card">
+            <div className="pane-bar">
+              <strong style={{ fontSize: 12 }}>{mv.simTitle}</strong>
+              <span className="v2-pill cow mono">
+                {simTranche} · {simAmt.toLocaleString("en-US")} {stableSym}
+              </span>
+            </div>
+            <div className="card-panel-body vault-sim-grid">
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <div className="ft-chip-row-4">
+                  {["500", "2500", "10000", "25000"].map((v) => (
+                    <button
+                      key={`sim-${v}`}
+                      type="button"
+                      className={`pct-chip ${simDepositUsd === v ? "active" : ""}`}
+                      onClick={() => setSimDepositUsd(v)}
+                    >
+                      ${Number(v).toLocaleString("en-US")}
+                    </button>
+                  ))}
+                </div>
+                <div className="side-split">
+                  <button
+                    type="button"
+                    className={`side-btn ${simTranche === "JUNIOR" ? "is-long" : ""}`}
+                    onClick={() => setSimTranche("JUNIOR")}
+                  >
+                    ALP-Junior (1.0x Fee · First-Loss)
+                  </button>
+                  <button
+                    type="button"
+                    className={`side-btn ${simTranche === "SENIOR" ? "is-long" : ""}`}
+                    onClick={() => setSimTranche("SENIOR")}
+                  >
+                    ALP-Senior ({(seniorFeeWeightBps / 10_000).toFixed(1)}x Fee · Protected)
+                  </button>
+                </div>
+                <div className="chip-group" role="group" aria-label="Trader PnL stress scenario">
+                  {(
+                    [
+                      { id: "lose", label: mv.simScenarioLose },
+                      { id: "flat", label: mv.simScenarioFlat },
+                      { id: "win", label: mv.simScenarioWin },
+                    ] as const
+                  ).map((sc) => (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      className={`chip-btn ${simScenario === sc.id ? "active" : ""}`}
+                      style={{ flex: 1 }}
+                      onClick={() => setSimScenario(sc.id)}
+                    >
+                      {sc.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="vault-sim-results">
+                <div className="kpi-tile">
+                  <span className="stat-label">Fee Weight Share</span>
+                  <span className="kpi-val">{feeSharePct.toFixed(2)}%</span>
+                  <span className="kpi-sub">
+                    {simTranche === "SENIOR" ? `${(seniorFeeWeightBps / 10_000).toFixed(1)}x weight` : "1.0x base weight"}
+                  </span>
+                </div>
+                <div className="kpi-tile">
+                  <span className="stat-label">Projected 30d Delta</span>
+                  <span className={`kpi-val ${simNetDeltaUsd >= 0 ? "pos-long" : "pos-short"}`}>
+                    {simNetDeltaUsd >= 0 ? "+" : "-"}${Math.abs(simNetDeltaUsd).toFixed(2)}
+                  </span>
+                  <span className={`kpi-sub mono ${simRoiPct >= 0 ? "pos-long" : "pos-short"}`}>
+                    {simRoiPct >= 0 ? "+" : ""}
+                    {simRoiPct.toFixed(2)}% (30d est.)
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* P2 2-Phase LP Commit-Reveal Queue Panel */}
       {supportsQueue && (

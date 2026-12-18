@@ -1,7 +1,7 @@
 import { ArrowRight, Check, Gift, Repeat, ShieldCheck, Sparkles, Trophy, Wallet } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useI18n } from "../lib/i18n";
-import { formatCompactUsd8, formatToken6, formatUsd8, isRatioMarket, quoteTokenSymbol } from "../lib/perpMath";
+import { formatCompactUsd8, formatStableLabel, formatToken6, formatUsd8, isRatioMarket, quoteTokenSymbol } from "../lib/perpMath";
 import type { EngineState, MarketInfo, NetworkConfig, PositionInfo, TradeRecordInfo, VaultState } from "../types/perp";
 import { SpotlightCard } from "./animate-ui";
 import type { AppTab } from "./Header";
@@ -38,6 +38,8 @@ export function RewardsView({
   const { m } = useI18n();
   const mr = m.dapp.rewards;
   const stableSym = quoteTokenSymbol(network);
+  const isMainnet = Boolean(network?.id.startsWith("mainnet"));
+  const [feedScope, setFeedScope] = useState<"all" | "mine">("all");
   const mktById = useMemo(() => new Map(markets.map((m) => [m.market_id, m])), [markets]);
 
   const userTrades = useMemo(
@@ -45,15 +47,32 @@ export function RewardsView({
     [recentTrades, account]
   );
 
+  const scopedTrades = feedScope === "mine" && account ? userTrades : recentTrades;
+
   const cowTrades = useMemo(
-    () => recentTrades.filter((t) => (t.cow_matched_usd ?? 0) > 0).slice(0, 12),
-    [recentTrades]
+    () => scopedTrades.filter((t) => (t.cow_matched_usd ?? 0) > 0).slice(0, 12),
+    [scopedTrades]
   );
 
   const rebateTrades = useMemo(
-    () => recentTrades.filter((t) => (t.rebate_usd ?? 0) > 0).slice(0, 12),
-    [recentTrades]
+    () => scopedTrades.filter((t) => (t.rebate_usd ?? 0) > 0).slice(0, 12),
+    [scopedTrades]
   );
+
+  const userTotalSavingsUsd8 = useMemo(() => {
+    let total = 0;
+    for (const t of userTrades) {
+      total += t.rebate_usd ?? 0;
+      const cowMatched = t.cow_matched_usd ?? 0;
+      if (cowMatched > 0) {
+        const mkt = mktById.get(t.market_id);
+        const takerBps = mkt?.taker_fee_bps ?? 6;
+        const cowDiscBps = mkt?.cow_fee_discount_bps ?? 5000;
+        total += Math.floor((cowMatched * takerBps * cowDiscBps) / 100_000_000);
+      }
+    }
+    return total;
+  }, [userTrades, mktById]);
 
   const totalWaiversAndRebatesUsd8 =
     (engineState?.total_skew_fee_waived_usd ?? 0) +
@@ -81,10 +100,23 @@ export function RewardsView({
 
   const quests = mr.quests.map((q) => {
     const st = questStatusMap[q.id] ?? { done: false };
+    let title = q.title;
+    let desc = q.desc;
+    let ctaLabel = st.done ? q.ctaDone : q.ctaPending;
+    if (isMainnet) {
+      if (q.id === "connect") desc = mr.mainnetQuest1Desc;
+      if (q.id === "faucet") {
+        title = mr.mainnetQuest2Title;
+        desc = mr.mainnetQuest2Desc;
+        ctaLabel = mr.mainnetQuest2Cta;
+      }
+    }
     return {
       ...q,
+      title: formatStableLabel(title, stableSym),
+      desc: formatStableLabel(desc, stableSym),
       done: st.done,
-      ctaLabel: st.done ? q.ctaDone : q.ctaPending,
+      ctaLabel: formatStableLabel(ctaLabel, stableSym),
       onAction: st.onAction,
     };
   });
@@ -101,7 +133,7 @@ export function RewardsView({
           </span>
           <h2>{mr.title}</h2>
           <p className="text-secondary" style={{ margin: 0, maxWidth: 660, fontSize: 12.5 }}>
-            {mr.desc}
+            {formatStableLabel(mr.desc, stableSym)}
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => onNavigate("leaderboard")}>
@@ -207,6 +239,31 @@ export function RewardsView({
       </div>
 
       {/* Global Live CoW & Rebate Feeds */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+        <div className="chip-group" role="group" aria-label="Activity feed scope">
+          <button
+            type="button"
+            className={`chip-btn ${feedScope === "all" ? "active" : ""}`}
+            onClick={() => setFeedScope("all")}
+          >
+            {mr.allNetworkTab}
+          </button>
+          <button
+            type="button"
+            className={`chip-btn ${feedScope === "mine" ? "active" : ""}`}
+            disabled={!account}
+            onClick={() => setFeedScope("mine")}
+          >
+            {mr.myActivityTab}
+          </button>
+        </div>
+        {account && (
+          <span className="v2-pill rebate mono">
+            {mr.mySavingsLabel}: {formatUsd8(userTotalSavingsUsd8)}
+          </span>
+        )}
+      </div>
+
       <div className="grid-2">
         <div className="card-panel">
           <div className="pane-bar">
@@ -219,18 +276,17 @@ export function RewardsView({
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Market</th>
-                  <th>Side</th>
-                  <th>CoW Matched</th>
-                  <th style={{ textAlign: "right" }}>Block</th>
+                  <th>{mr.colMarket}</th>
+                  <th>{mr.colSide}</th>
+                  <th>{mr.colCowMatched}</th>
+                  <th style={{ textAlign: "right" }}>{mr.colBlock}</th>
                 </tr>
               </thead>
               <tbody>
                 {cowTrades.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="empty-cell">
-                      No CoW batch fills recorded yet on this cluster ({engineState?.total_cow_batches ?? 0} cumulative
-                      batches). Commit opposing Long/Short orders in the same market window to clear at Oracle Mid with 50% off.
+                      {mr.emptyCow}
                     </td>
                   </tr>
                 ) : (
@@ -265,21 +321,17 @@ export function RewardsView({
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Market</th>
-                  <th>Side</th>
-                  <th>Size</th>
-                  <th style={{ textAlign: "right" }}>Rebate ({stableSym})</th>
+                  <th>{mr.colMarket}</th>
+                  <th>{mr.colSide}</th>
+                  <th>{mr.colSize}</th>
+                  <th style={{ textAlign: "right" }}>{mr.colRebate} ({stableSym})</th>
                 </tr>
               </thead>
               <tbody>
                 {rebateTrades.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="empty-cell">
-                      No counter-skew rebates distributed yet. Pool holds{" "}
-                      <span className="mono">
-                        {vaultState?.loss_rebate_ausdc !== undefined ? `${formatToken6(vaultState.loss_rebate_ausdc)} ${stableSym}` : "—"}
-                      </span>{" "}
-                      ready to pay counter-skew fills (+2 bps maker rebate + up to 20% loss rebate).
+                      {mr.emptyRebates}
                     </td>
                   </tr>
                 ) : (

@@ -27,7 +27,8 @@ interface MarketsViewProps {
   onLaunchTrade: (marketId: string) => void;
 }
 
-type KindFilter = "all" | "usd" | "ratio" | "favorites";
+type KindFilter = "all" | "usd" | "ratio" | "rebate" | "favorites";
+type FundingPeriod = "1h" | "8h" | "apr";
 type SortCol = "market" | "price" | "change" | "oi" | "funding" | "lev";
 
 function calcHourlyFundingPct(mkt: MarketInfo): number {
@@ -51,6 +52,7 @@ export function MarketsView({
   const { m } = useI18n();
   const mk = m.dapp.markets;
   const [filter, setFilter] = useState<KindFilter>("all");
+  const [fundingPeriod, setFundingPeriod] = useState<FundingPeriod>("apr");
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortCol>("oi");
   const [sortDesc, setSortDesc] = useState(true);
@@ -93,6 +95,7 @@ export function MarketsView({
       .filter((m) => {
         if (filter === "usd" && isRatioMarket(m)) return false;
         if (filter === "ratio" && !isRatioMarket(m)) return false;
+        if (filter === "rebate" && m.long_size_usd === m.short_size_usd) return false;
         if (filter === "favorites" && !favSet.has(m.market_id)) return false;
         if (q && !`${m.market_id} ${m.feed_id} ${m.quote_feed_id ?? ""}`.toLowerCase().includes(q)) return false;
         return true;
@@ -156,6 +159,7 @@ export function MarketsView({
     { id: "all", label: `${m.home.stageAll} (${markets.length})` },
     { id: "usd", label: `${m.home.stageUsd} (${stats.usdCount})` },
     { id: "ratio", label: `${m.home.stageRatio} (${stats.ratioCount})` },
+    { id: "rebate", label: `${mk.rebateFilterTab} (${stats.skewedCount})` },
     { id: "favorites", label: `★ ${mk.favoritesTab} (${favorites.length})` },
   ];
 
@@ -256,20 +260,34 @@ export function MarketsView({
             ariaLabel="Filter markets by type"
           />
 
-          <div className="lb-search-wrap">
-            <Search size={13} color="var(--text-muted)" />
-            <input
-              type="search"
-              className="lb-search"
-              placeholder={mk.searchPlaceholder}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label={mk.searchPlaceholder}
-            />
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div className="chip-group" role="group" aria-label="Funding display period">
+              {(["1h", "8h", "apr"] as const).map((fp) => (
+                <button
+                  key={fp}
+                  type="button"
+                  className={`chip-btn ${fundingPeriod === fp ? "active" : ""}`}
+                  onClick={() => setFundingPeriod(fp)}
+                >
+                  {fp === "apr" ? "APR" : fp}
+                </button>
+              ))}
+            </div>
+            <div className="lb-search-wrap">
+              <Search size={13} color="var(--text-muted)" />
+              <input
+                type="search"
+                className="lb-search"
+                placeholder={mk.searchPlaceholder}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label={mk.searchPlaceholder}
+              />
+            </div>
           </div>
         </div>
 
-        <div className="table-wrap">
+        <div className="table-wrap mkt-desktop-table">
           <table className="data-table">
             <thead>
               <tr>
@@ -381,14 +399,24 @@ export function MarketsView({
                           </div>
                         </td>
                         <td className="mono">
-                          <span className={funding1h >= 0 ? "pos-long" : "pos-short"}>
-                            {funding1h >= 0 ? "+" : ""}
-                            {funding1h.toFixed(4)}%
-                          </span>
-                          <div className="text-muted" style={{ fontSize: 10 }}>
-                            {aprPct >= 0 ? "+" : ""}
-                            {aprPct.toFixed(2)}% APR
-                          </div>
+                          {(() => {
+                            const fundDisplay =
+                              fundingPeriod === "1h" ? funding1h : fundingPeriod === "8h" ? funding1h * 8 : aprPct;
+                            const suffix = fundingPeriod === "apr" ? " APR" : ` / ${fundingPeriod}`;
+                            return (
+                              <>
+                                <span className={fundDisplay >= 0 ? "pos-long" : "pos-short"}>
+                                  {fundDisplay >= 0 ? "+" : ""}
+                                  {fundDisplay.toFixed(fundingPeriod === "apr" ? 2 : 4)}%{suffix}
+                                </span>
+                                <div className="text-muted" style={{ fontSize: 10 }}>
+                                  {fundingPeriod === "apr"
+                                    ? `${funding1h >= 0 ? "+" : ""}${funding1h.toFixed(4)}% / 1h`
+                                    : `${aprPct >= 0 ? "+" : ""}${aprPct.toFixed(2)}% APR`}
+                                </div>
+                              </>
+                            );
+                          })()}
                         </td>
                         <td>
                           {favSide ? (
@@ -487,6 +515,87 @@ export function MarketsView({
               )}
             </tbody>
           </table>
+        </div>
+
+        <div className="mkt-mobile-cards" aria-label="Mobile market explorer cards">
+          {rows.length === 0 ? (
+            <div className="empty-cell">No markets match "{query}".</div>
+          ) : (
+            rows.map(({ m, tk, sparkValues, changePct, funding1h, totalOi, lev }) => {
+              const ratio = isRatioMarket(m);
+              const isFav = favSet.has(m.market_id);
+              const longPct = totalOi > 0 ? Math.round((m.long_size_usd / totalOi) * 100) : 50;
+              const aprPct = funding1h * 24 * 365;
+              const fundDisp = fundingPeriod === "1h" ? funding1h : fundingPeriod === "8h" ? funding1h * 8 : aprPct;
+              const favSide =
+                m.long_size_usd === m.short_size_usd ? null : m.long_size_usd > m.short_size_usd ? "SHORT" : "LONG";
+              return (
+                <div key={`mcard-${m.market_id}`} className="mkt-mcard">
+                  <div className="mkt-mcard-top">
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      {onToggleFavorite && (
+                        <button
+                          type="button"
+                          className={`fav-star-btn ${isFav ? "is-fav" : ""}`}
+                          onClick={() => onToggleFavorite(m.market_id)}
+                        >
+                          <Star size={13} fill={isFav ? "currentColor" : "none"} />
+                        </button>
+                      )}
+                      <AssetBadge symbol={m.market_id} size={20} />
+                      <div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 5, fontWeight: 700, fontSize: 13 }}>
+                          <span>{m.market_id}</span>
+                          {ratio && <span className="ratio-pill">RATIO</span>}
+                          <span className="lev-tag">{Math.round(lev)}x</span>
+                        </div>
+                        <div className="mono text-muted" style={{ fontSize: 10 }}>
+                          {ratio ? `${m.feed_id} ÷ ${m.quote_feed_id}` : m.feed_id}
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ textAlign: "right" }}>
+                      <div className="mono" style={{ fontWeight: 700, fontSize: 13.5 }}>
+                        {tk && tk.mark_price > 0 ? formatMarketPrice(tk.mark_price, m, ratio) : "—"}
+                      </div>
+                      <div className={`mono ${changePct >= 0 ? "pos-long" : "pos-short"}`} style={{ fontSize: 11 }}>
+                        {changePct >= 0 ? "+" : ""}
+                        {changePct.toFixed(2)}%
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mkt-mcard-mid">
+                    <MiniSparkline values={sparkValues} positive={changePct >= 0} height={26} />
+                    <div style={{ flex: 1 }}>
+                      <div className="mono text-muted" style={{ fontSize: 10, display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
+                        <span>OI {formatCompactUsd8(totalOi)}</span>
+                        <span>
+                          {fundDisp >= 0 ? "+" : ""}
+                          {fundDisp.toFixed(fundingPeriod === "apr" ? 1 : 3)}% {fundingPeriod.toUpperCase()}
+                        </span>
+                      </div>
+                      <div className="mkt-oi-bar">
+                        <span style={{ width: `${longPct}%` }} />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mkt-mcard-foot">
+                    {favSide ? (
+                      <span className="v2-pill rebate">
+                        {favSide} +{m.counter_skew_maker_rebate_bps ?? 2} bp
+                      </span>
+                    ) : (
+                      <span className="mono text-muted">{mk.balancedText}</span>
+                    )}
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => onLaunchTrade(m.market_id)}>
+                      <span>{mk.tradeBtn}</span>
+                      <ArrowRight size={11} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>

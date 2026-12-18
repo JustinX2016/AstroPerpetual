@@ -81,7 +81,7 @@ export function OnboardingModal({
       <div className="ap-modal" style={{ maxWidth: 560 }}>
         <div className="ap-modal-head">
           <div>
-            <span className="stat-label">{isMainnet ? "Mainnet Wallet Setup" : t.eyebrow}</span>
+            <span className="stat-label">{isMainnet ? t.mainnetEyebrow : t.eyebrow}</span>
             <h3 id="onboard-title" style={{ margin: "2px 0 0", fontSize: 16 }}>
               {t.titlePrefix} {network.label}
             </h3>
@@ -149,7 +149,7 @@ export function OnboardingModal({
           <div className={`onboard-step ${step3Done ? "is-done" : ""}`}>
             <div className="onboard-step-num mono">{step3Done ? <Check size={13} /> : "03"}</div>
             <div className="onboard-step-copy">
-              <strong>{isMainnet ? "Fund Mainnet GNOT for Gas & Keeper Bounty" : t.step3Title}</strong>
+              <strong>{isMainnet ? t.mainnetStep3Title : t.step3Title}</strong>
               <span className="text-secondary">
                 <span className="mono">{formatToken6(ugnotBalance)} GNOT</span> · 1.20 GNOT keeper bounty
               </span>
@@ -166,7 +166,7 @@ export function OnboardingModal({
                 <ExternalLink size={12} />
               </a>
             ) : !hasFaucet ? (
-              <span className="v2-pill">Fund GNOT directly</span>
+              <span className="v2-pill">{t.mainnetStep3Badge}</span>
             ) : (
               <span className="v2-pill">Local gnodev</span>
             )}
@@ -175,14 +175,14 @@ export function OnboardingModal({
           <div className={`onboard-step ${step4Done ? "is-done" : ""}`}>
             <div className="onboard-step-num mono">{step4Done ? <Check size={13} /> : "04"}</div>
             <div className="onboard-step-copy">
-              <strong>{hasFaucet ? t.step4Title : `Mint ${stableSym} Collateral`}</strong>
+              <strong>{hasFaucet ? t.step4Title : `${t.mainnetStep4TitlePrefix} ${stableSym}`}</strong>
               <span className="text-secondary">
                 <span className="mono">{formatToken6(ausdcBalance)} {stableSym}</span> ·{" "}
                 {hasFaucet
                   ? "Zero-KYC Testnet Collateral"
                   : safeMintUrl
-                    ? `CDP-backed Astro aUSD (${stableSym}) on ${network.chainId}`
-                    : "Mainnet collateral (no public faucet)"}
+                    ? `${t.mainnetStep4DescPrefix} (${stableSym}) · ${network.chainId}`
+                    : `${network.chainId}`}
               </span>
             </div>
             {hasFaucet ? (
@@ -216,7 +216,7 @@ export function OnboardingModal({
         <div className="ap-modal-foot">
           <span className="v2-pill" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
             <ShieldAlert size={11} color="var(--warn)" />
-            {isMainnet ? "Gno.land Mainnet (gnoland-1) · Non-custodial" : t.footPill}
+            {isMainnet ? `${t.mainnetFootPill} (${network.chainId})` : t.footPill}
           </span>
           <button
             type="button"

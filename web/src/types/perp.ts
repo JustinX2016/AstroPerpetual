@@ -50,6 +50,8 @@ export interface RpcTelemetry {
   activeUrl: string;
   lastRttMs: number | null;
   failoverCount: number;
+  rateLimitCount?: number;
+  totalRequests?: number;
   lastError: string | null;
 }
 

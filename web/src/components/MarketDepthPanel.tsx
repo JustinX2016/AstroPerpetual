@@ -152,9 +152,9 @@ export function MarketDepthPanel({
       {paneTab === "depth" && (
         <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
           <div className="depth-col-head">
-            <span>Exec Price</span>
-            <span>Notional</span>
-            <span>Skew</span>
+            <span>{mt.depthExecPrice}</span>
+            <span>{mt.depthNotional}</span>
+            <span>{mt.depthSkew}</span>
           </div>
 
           <div className="depth-list">
@@ -227,7 +227,7 @@ export function MarketDepthPanel({
               <div style={{ width: `${longPct}%`, background: "var(--long)" }} />
               <div style={{ width: `${shortPct}%`, background: "var(--short)" }} />
             </div>
-            <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>Click any tier to fill notional</div>
+            <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>{mt.depthClickHint}</div>
           </div>
         </div>
       )}

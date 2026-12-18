@@ -6,6 +6,7 @@ import { I18nProvider } from "./lib/i18n";
 import "./styles/app.css";
 import "./styles/theme-prefs.css";
 import "./styles/trade-v2.css";
+import "./styles/waves-v3.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

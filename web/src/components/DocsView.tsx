@@ -8,14 +8,17 @@ import {
   ExternalLink,
   Layers,
   Percent,
+  Play,
   Repeat,
   Scissors,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Terminal,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { copyToClipboard } from "../lib/clipboard";
+import { qevalJSON } from "../lib/gnoRpc";
 import { useI18n } from "../lib/i18n";
 import { formatCompactUsd8, isRatioMarket, quoteTokenSymbol } from "../lib/perpMath";
 import { safeHttpUrl } from "../lib/url";
@@ -29,21 +32,23 @@ interface DocsViewProps {
   markets: MarketInfo[];
   engineState?: EngineState;
   vaultState?: VaultState;
+  initialSection?: DocSectionId;
+  onSectionChange?: (section: DocSectionId) => void;
   onLaunchTrade: (marketId?: string) => void;
   onOpenOnboarding: () => void;
   onOpenLegal: (tab: LegalTab) => void;
   onNavigate: (tab: AppTab) => void;
 }
 
-type DocSectionId = "overview" | "mechanics" | "specs" | "ratio" | "quickstart" | "api";
+export type DocSectionId = "overview" | "mechanics" | "specs" | "ratio" | "quickstart" | "api";
 
-const DOC_SECTIONS: Array<{ id: DocSectionId; label: string }> = [
-  { id: "overview", label: "Architecture Overview" },
-  { id: "mechanics", label: "Protocol Mechanics" },
-  { id: "specs", label: "Contract & Fee Matrix" },
-  { id: "ratio", label: "Synthetic Ratio Perps" },
-  { id: "quickstart", label: "Adena & gnokey CLI" },
-  { id: "api", label: "Indexer & Oracle API" },
+const DOC_SECTIONS: Array<{ id: DocSectionId; label: string; keywords: string }> = [
+  { id: "overview", label: "Architecture Overview", keywords: "realms overview mainnet ausdb astro oracle commit reveal" },
+  { id: "mechanics", label: "Protocol Mechanics", keywords: "cow batch pnl-share soft partial liq rebate vault tranche" },
+  { id: "specs", label: "Contract & Fee Matrix", keywords: "leverage fee margin bps markets timing" },
+  { id: "ratio", label: "Synthetic Ratio Perps", keywords: "eth-btc gnot-atom btc-gnot floorDiv pair cross" },
+  { id: "quickstart", label: "Adena & gnokey CLI", keywords: "adena gnokey cli approve requestlpdeposit createorder fillrfqquote" },
+  { id: "api", label: "Indexer & Oracle API", keywords: "rest sse bolt ticks qeval curl playground query" },
 ];
 
 export function DocsView({
@@ -52,6 +57,8 @@ export function DocsView({
   markets,
   engineState,
   vaultState,
+  initialSection,
+  onSectionChange,
   onLaunchTrade,
   onOpenOnboarding,
   onOpenLegal,
@@ -59,14 +66,46 @@ export function DocsView({
 }: DocsViewProps) {
   const { m } = useI18n();
   const md = m.dapp.docs;
-  const [section, setSection] = useState<DocSectionId>("overview");
+  const [section, setSection] = useState<DocSectionId>(initialSection ?? "overview");
+  const [docSearch, setDocSearch] = useState("");
   const [copiedId, setCopiedId] = useState("");
+  const [liveQueryLabel, setLiveQueryLabel] = useState("");
+  const [liveQueryBusy, setLiveQueryBusy] = useState(false);
+  const [liveQueryOut, setLiveQueryOut] = useState("");
+  const [liveQueryMs, setLiveQueryMs] = useState<number | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  useEffect(() => {
+    if (initialSection) setSection(initialSection);
+  }, [initialSection]);
+
+  function selectSection(next: DocSectionId) {
+    setSection(next);
+    onSectionChange?.(next);
+  }
+
+  async function runLiveDocQuery(label: string, fn: () => Promise<unknown>) {
+    setLiveQueryLabel(label);
+    setLiveQueryBusy(true);
+    const t0 = performance.now();
+    try {
+      const data = await fn();
+      setLiveQueryMs(Math.round(performance.now() - t0));
+      setLiveQueryOut(JSON.stringify(data, null, 2).slice(0, 4000));
+    } catch (e) {
+      setLiveQueryMs(Math.round(performance.now() - t0));
+      setLiveQueryOut(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLiveQueryBusy(false);
+    }
+  }
+
+  const dq = docSearch.trim().toLowerCase();
   const docSections = DOC_SECTIONS.map((s) => ({
     id: s.id,
     label: md.sections[s.id],
-  }));
+    keywords: s.keywords,
+  })).filter((s) => !dq || `${s.label} ${s.keywords} ${s.id}`.toLowerCase().includes(dq));
 
   useEffect(() => {
     return () => {
@@ -169,13 +208,22 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
             <BookOpen size={14} color="var(--brand-tint)" />
             <strong>{md.tocTitle}</strong>
           </div>
+          <div className="docs-search-box">
+            <Search size={12} color="var(--text-muted)" />
+            <input
+              value={docSearch}
+              onChange={(e) => setDocSearch(e.target.value)}
+              placeholder={md.searchPlaceholder}
+              aria-label={md.searchPlaceholder}
+            />
+          </div>
           <div className="docs-toc-list">
             {docSections.map((s) => (
               <button
                 key={s.id}
                 type="button"
                 className={`docs-toc-btn ${section === s.id ? "is-active" : ""}`}
-                onClick={() => setSection(s.id)}
+                onClick={() => selectSection(s.id)}
               >
                 {s.label}
               </button>
@@ -246,6 +294,52 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
                       {engineState ? `${markets.length} markets · Block #${engineState.block_height}` : `Live on ${network.chainId}`}
                     </span>
                   </div>
+                </div>
+
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Realm Module ({network.chainId})</th>
+                        <th>Path</th>
+                        <th style={{ textAlign: "right" }}>Inspect</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[
+                        { name: "Engine v3", path: network.engineRealm },
+                        { name: "Two-Tranche LP Vault", path: network.vaultRealm },
+                        { name: "Oracle Adapter", path: network.adapterRealm },
+                        { name: `Collateral (${stableSym})`, path: network.ausdcRealm },
+                        { name: "AstroOracle v2", path: network.oracleRealm },
+                        { name: "Proof of Solvency (PoR)", path: network.porRealm },
+                      ].map((rm) => {
+                        const rUrl = safeHttpUrl(`${gnowebBase}${stripDomain(rm.path)}`);
+                        return (
+                          <tr key={rm.name}>
+                            <td style={{ fontWeight: 600 }}>{rm.name}</td>
+                            <td className="mono text-secondary" style={{ fontSize: 11 }}>{rm.path}</td>
+                            <td style={{ textAlign: "right" }}>
+                              <div style={{ display: "inline-flex", gap: 6 }}>
+                                <button
+                                  type="button"
+                                  className="btn-ghost"
+                                  onClick={() => void copyCode(`rm-${rm.name}`, rm.path)}
+                                >
+                                  {copiedId === `rm-${rm.name}` ? <Check size={11} /> : <Copy size={11} />}
+                                </button>
+                                {rUrl && (
+                                  <a className="btn-ghost" href={rUrl} target="_blank" rel="noopener noreferrer">
+                                    <ExternalLink size={11} />
+                                  </a>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
 
                 <div
@@ -590,6 +684,73 @@ gnokey maketx call -pkgpath "${network.engineRealm}" \\
 
           {section === "api" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div className="docs-live-query">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: 12.5 }}>{md.liveQueryTitle}</strong>
+                  {liveQueryMs !== null && (
+                    <span className="mono text-muted" style={{ fontSize: 11 }}>
+                      {liveQueryLabel} · {liveQueryMs}ms
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={liveQueryBusy}
+                    onClick={() =>
+                      void runLiveDocQuery("Engine State qeval", () =>
+                        qevalJSON(network, `${network.engineRealm}.ExportStateJSON()`)
+                      )
+                    }
+                  >
+                    <Play size={11} />
+                    <span>ExportStateJSON()</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={liveQueryBusy}
+                    onClick={() =>
+                      void runLiveDocQuery("Markets qeval", () =>
+                        qevalJSON(network, `${network.engineRealm}.ExportMarketsJSON()`)
+                      )
+                    }
+                  >
+                    <Play size={11} />
+                    <span>ExportMarketsJSON()</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={liveQueryBusy}
+                    onClick={() =>
+                      void runLiveDocQuery("Bolt /v1/ticks", async () => {
+                        const r = await fetch(`${boltBase}/v1/ticks`);
+                        return r.json();
+                      })
+                    }
+                  >
+                    <Play size={11} />
+                    <span>Bolt /v1/ticks</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={liveQueryBusy}
+                    onClick={() =>
+                      void runLiveDocQuery("Solvency qeval", () =>
+                        qevalJSON(network, `${network.engineRealm}.ExportSolvencyStatelessJSON("")`)
+                      )
+                    }
+                  >
+                    <Play size={11} />
+                    <span>ExportSolvencyJSON()</span>
+                  </button>
+                </div>
+                {liveQueryOut && <pre className="docs-query-out">{liveQueryOut}</pre>}
+              </div>
+
               <div className="card-panel">
                 <div className="pane-bar">
                   <strong>Indexer REST &amp; SSE Endpoints ({idxBase})</strong>

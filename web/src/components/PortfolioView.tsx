@@ -32,6 +32,7 @@ import type { PnlCardData } from "./PnlShareModal";
 interface PortfolioViewProps {
   network: NetworkConfig;
   account: string;
+  watchAddress?: string;
   ausdcBalance: number;
   ugnotBalance: number;
   markets: MarketInfo[];
@@ -42,6 +43,7 @@ interface PortfolioViewProps {
   solvency?: SolvencySnapshot;
   ticksByFeed: Record<string, BoltTickFrame>;
   onConnect: () => void;
+  onSetWatchAddress?: (addr: string) => void;
   onOpenOnboarding: () => void;
   onLaunchTrade: (marketId?: string) => void;
   onNavigateVault: () => void;
@@ -62,6 +64,7 @@ function escapeCsvCell(val: unknown): string {
 export function PortfolioView({
   network,
   account,
+  watchAddress = "",
   ausdcBalance,
   ugnotBalance,
   markets,
@@ -72,6 +75,7 @@ export function PortfolioView({
   solvency,
   ticksByFeed,
   onConnect,
+  onSetWatchAddress,
   onOpenOnboarding,
   onLaunchTrade,
   onNavigateVault,
@@ -81,18 +85,41 @@ export function PortfolioView({
   const mp = m.dapp.portfolio;
   const stableSym = quoteTokenSymbol(network);
   const [subTab, setSubTab] = useState<PortSubTab>("positions");
+  const [watchDraft, setWatchDraft] = useState(watchAddress);
+  const [marketFilter, setMarketFilter] = useState("all");
+  const [timeRange, setTimeRange] = useState<"7d" | "30d" | "all">("all");
+  const [hoveredCurveIdx, setHoveredCurveIdx] = useState<number | null>(null);
+
+  const effectiveAddr = account || watchAddress || "";
+  const isWatchOnly = !account && Boolean(watchAddress);
 
   const mktById = useMemo(() => new Map(markets.map((m) => [m.market_id, m])), [markets]);
   const gnotPrice8 = ticksByFeed["GNOT/USD"]?.mark_price ?? 0;
 
   const userOrders = useMemo(
-    () => (account ? pendingOrders.filter((o) => o.trader === account) : []),
-    [pendingOrders, account]
+    () => (effectiveAddr ? pendingOrders.filter((o) => o.trader === effectiveAddr) : []),
+    [pendingOrders, effectiveAddr]
   );
   const userTrades = useMemo(
-    () => (account ? recentTrades.filter((t) => t.trader === account) : []),
-    [recentTrades, account]
+    () => (effectiveAddr ? recentTrades.filter((t) => t.trader === effectiveAddr) : []),
+    [recentTrades, effectiveAddr]
   );
+
+  const distinctTradeMarkets = useMemo(
+    () => Array.from(new Set(userTrades.map((t) => t.market_id))).sort(),
+    [userTrades]
+  );
+
+  const filteredTrades = useMemo(() => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const cutoff =
+      timeRange === "7d" ? nowSec - 7 * 86400 : timeRange === "30d" ? nowSec - 30 * 86400 : 0;
+    return userTrades.filter((t) => {
+      if (marketFilter !== "all" && t.market_id !== marketFilter) return false;
+      if (cutoff > 0 && t.timestamp > 0 && t.timestamp < cutoff) return false;
+      return true;
+    });
+  }, [userTrades, marketFilter, timeRange]);
 
   const walletAusdcUsd8 = ausdcBalance * 100;
   const walletGnotUsd8 = Math.floor((ugnotBalance * gnotPrice8) / 1e6);
@@ -153,21 +180,44 @@ export function PortfolioView({
   }
   const totalSavingsUsd8 = totalRebatesUsd8 + estCowSavedUsd8;
 
+  const analytics = useMemo(() => {
+    let closedCount = 0;
+    let winCount = 0;
+    let closedPnlSum = 0;
+    let feesPaidUsd8 = 0;
+    for (const t of userTrades) {
+      feesPaidUsd8 += t.fee_usd ?? 0;
+      const pnl = Number(t.realized_pnl || "0");
+      if (t.reduce_only || pnl !== 0) {
+        closedCount += 1;
+        closedPnlSum += pnl;
+        if (pnl > 0) winCount += 1;
+      }
+    }
+    const winRatePct = closedCount > 0 ? (winCount / closedCount) * 100 : null;
+    const avgPnlUsd8 = closedCount > 0 ? closedPnlSum / closedCount : 0;
+    return { closedCount, winCount, winRatePct, avgPnlUsd8, feesPaidUsd8 };
+  }, [userTrades]);
+
   // Chronological cumulative realized PnL curve
   const pnlSeries = useMemo(() => {
     const chrono = [...userTrades].sort((a, b) => a.timestamp - b.timestamp || a.order_id - b.order_id);
     let cum = 0;
     return chrono.map((t) => {
-      cum += Number(t.realized_pnl || "0");
+      const tradePnlUsd8 = Number(t.realized_pnl || "0");
+      cum += tradePnlUsd8;
       return {
+        orderId: t.order_id,
+        marketId: t.market_id,
         label: `#${t.order_id} ${t.market_id}`,
+        tradePnlUsd8,
         cumUsd8: cum,
       };
     });
   }, [userTrades]);
 
   function handleExportCsv() {
-    if (!userTrades.length) return;
+    if (!filteredTrades.length) return;
     const header = [
       "order_id",
       "timestamp_utc",
@@ -184,7 +234,7 @@ export function PortfolioView({
       "realized_pnl_usd",
       "block_height",
     ];
-    const rows = userTrades.map((t) => [
+    const rows = filteredTrades.map((t) => [
       t.order_id,
       formatUtcIso(t.timestamp),
       t.market_id,
@@ -205,12 +255,12 @@ export function PortfolioView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `astroperp-trades-${account.slice(0, 10)}.csv`;
+    a.download = `astroperp-trades-${effectiveAddr.slice(0, 10)}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  if (!account) {
+  if (!effectiveAddr) {
     return (
       <div className="page-container">
         <SpotlightCard className="card-panel" glowColor="rgba(59, 130, 246, 0.16)">
@@ -232,25 +282,53 @@ export function PortfolioView({
                 <span>{mp.setupBtn}</span>
               </button>
             </div>
+            {onSetWatchAddress && (
+              <form
+                className="watch-input-row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const clean = watchDraft.trim();
+                  if (/^g1[a-z0-9]{20,60}$/i.test(clean)) {
+                    onSetWatchAddress(clean);
+                  }
+                }}
+              >
+                <div className="input-box">
+                  <input
+                    value={watchDraft}
+                    onChange={(e) => setWatchDraft(e.target.value)}
+                    placeholder={mp.watchPlaceholder}
+                    aria-label={mp.watchPlaceholder}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="btn btn-sm"
+                  disabled={!/^g1[a-z0-9]{20,60}$/i.test(watchDraft.trim())}
+                >
+                  {mp.watchBtn}
+                </button>
+              </form>
+            )}
           </div>
         </SpotlightCard>
 
         <div className="grid-4">
           <div className="kpi-tile">
-            <span className="stat-label">Account Equity Tracking</span>
-            <span className="kpi-sub">Spot {stableSym} + GNOT, isolated perp margin, and ALP/sALP LP positions.</span>
+            <span className="stat-label">{mp.emptyCard1Title}</span>
+            <span className="kpi-sub">{mp.emptyCard1Desc}</span>
           </div>
           <div className="kpi-tile">
-            <span className="stat-label">Perp Margin &amp; Soft Liq</span>
-            <span className="kpi-sub">Real-time health vs 1.5x Soft Partial Trim and Hard Liquidation prices.</span>
+            <span className="stat-label">{mp.emptyCard2Title}</span>
+            <span className="kpi-sub">{mp.emptyCard2Desc}</span>
           </div>
           <div className="kpi-tile">
-            <span className="stat-label">CoW &amp; Skew Savings</span>
-            <span className="kpi-sub">Verify cumulative fee waivers, maker rebates, and loss rebates paid in {stableSym}.</span>
+            <span className="stat-label">{mp.emptyCard3Title}</span>
+            <span className="kpi-sub">{mp.emptyCard3Desc}</span>
           </div>
           <div className="kpi-tile">
-            <span className="stat-label">PnL Cards &amp; CSV Export</span>
-            <span className="kpi-sub">Generate shareable PNG performance cards or export complete settlement logs.</span>
+            <span className="stat-label">{mp.emptyCard4Title}</span>
+            <span className="kpi-sub">{mp.emptyCard4Desc}</span>
           </div>
         </div>
       </div>
@@ -280,17 +358,39 @@ export function PortfolioView({
   const pnlMin = pnlVals.length ? Math.min(0, ...pnlVals) : 0;
   const pnlMax = pnlVals.length ? Math.max(0, ...pnlVals) : 1;
   const pnlSpan = Math.max(1, pnlMax - pnlMin);
-  const polylinePts = pnlSeries
-    .map((pt, i) => {
-      const x = pnlSeries.length === 1 ? svgW / 2 : (i / (pnlSeries.length - 1)) * (svgW - 16) + 8;
-      const y = svgH - 10 - ((pt.cumUsd8 - pnlMin) / pnlSpan) * (svgH - 20);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
+  const curveCoords = pnlSeries.map((pt, i) => {
+    const x = pnlSeries.length === 1 ? svgW / 2 : (i / (pnlSeries.length - 1)) * (svgW - 16) + 8;
+    const y = svgH - 10 - ((pt.cumUsd8 - pnlMin) / pnlSpan) * (svgH - 20);
+    return { ...pt, x, y };
+  });
+  const polylinePts = curveCoords.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
+  const zeroY = svgH - 10 - ((0 - pnlMin) / pnlSpan) * (svgH - 20);
+  const areaPts =
+    curveCoords.length >= 2
+      ? `${curveCoords[0].x.toFixed(1)},${zeroY.toFixed(1)} ${polylinePts} ${curveCoords[curveCoords.length - 1].x.toFixed(1)},${zeroY.toFixed(1)}`
+      : "";
+  const hoveredPt = hoveredCurveIdx !== null ? curveCoords[hoveredCurveIdx] : null;
   const lastPnlUsd8 = pnlSeries.length ? pnlSeries[pnlSeries.length - 1].cumUsd8 : 0;
 
   return (
     <div className="page-container">
+      {isWatchOnly && (
+        <div className="watch-bar">
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span className="v2-pill cow">{mp.watchBanner}</span>
+            <span className="mono">{effectiveAddr}</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button type="button" className="btn btn-sm" onClick={() => onSetWatchAddress?.("")}>
+              {mp.watchClearBtn}
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={onConnect}>
+              {mp.connectBtn}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="grid-4">
         <div className="kpi-tile">
           <span className="stat-label">{mp.totalEquity}</span>
@@ -330,12 +430,45 @@ export function PortfolioView({
         </div>
       </div>
 
+      <div className="port-analytics-strip">
+        <div className="kpi-tile">
+          <span className="stat-label">{mp.winRateLabel}</span>
+          <span className="kpi-val" style={{ fontSize: 16 }}>
+            {analytics.winRatePct !== null ? `${analytics.winRatePct.toFixed(1)}%` : "—"}
+          </span>
+          <span className="kpi-sub">
+            {analytics.winCount}/{analytics.closedCount} closed
+          </span>
+        </div>
+        <div className="kpi-tile">
+          <span className="stat-label">{mp.avgPnlLabel}</span>
+          <span className={`kpi-val ${analytics.avgPnlUsd8 >= 0 ? "pos-long" : "pos-short"}`} style={{ fontSize: 16 }}>
+            {analytics.closedCount > 0
+              ? `${analytics.avgPnlUsd8 >= 0 ? "+" : ""}${formatUsd8(analytics.avgPnlUsd8)}`
+              : "—"}
+          </span>
+          <span className="kpi-sub">{userTrades.length} fills</span>
+        </div>
+        <div className="kpi-tile">
+          <span className="stat-label">{mp.feesVsSavedLabel}</span>
+          <span className="kpi-val" style={{ fontSize: 16 }}>
+            {formatUsd8(analytics.feesPaidUsd8)}
+          </span>
+          <span className="kpi-sub pos-long">+{formatUsd8(totalSavingsUsd8)} saved</span>
+        </div>
+        <div className="kpi-tile">
+          <span className="stat-label">{mp.tabOrders}</span>
+          <span className="kpi-val" style={{ fontSize: 16 }}>{userOrders.length}</span>
+          <span className="kpi-sub">{positions.length} active pos</span>
+        </div>
+      </div>
+
       <div className="grid-2">
         <div className="card-panel">
           <div className="pane-bar">
             <strong style={{ fontSize: 12 }}>{mp.allocTitle}</strong>
             <span className="mono text-muted" style={{ fontSize: 11 }}>
-              {account.slice(0, 8)}...{account.slice(-5)}
+              {effectiveAddr.slice(0, 8)}...{effectiveAddr.slice(-5)}
             </span>
           </div>
           <div className="card-panel-body">
@@ -382,16 +515,59 @@ export function PortfolioView({
                 </span>
               </div>
             ) : (
-              <svg viewBox={`0 0 ${svgW} ${svgH}`} className="pnl-curve-svg" role="img" aria-label="Cumulative realized PnL curve">
-                <polyline
-                  fill="none"
-                  stroke={lastPnlUsd8 >= 0 ? "#10b981" : "#ef4444"}
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  points={polylinePts}
-                />
-              </svg>
+              <div className="pnl-curve-wrap" onMouseLeave={() => setHoveredCurveIdx(null)}>
+                {hoveredPt && (
+                  <div className="pnl-tooltip">
+                    <strong>{hoveredPt.label}</strong>
+                    <span className={hoveredPt.tradePnlUsd8 >= 0 ? "pos-long" : "pos-short"}>
+                      {hoveredPt.tradePnlUsd8 >= 0 ? "+" : ""}
+                      {formatUsd8(hoveredPt.tradePnlUsd8)}
+                    </span>
+                    <span className="text-secondary">
+                      Cum {hoveredPt.cumUsd8 >= 0 ? "+" : ""}
+                      {formatUsd8(hoveredPt.cumUsd8)}
+                    </span>
+                  </div>
+                )}
+                <svg viewBox={`0 0 ${svgW} ${svgH}`} className="pnl-curve-svg" role="img" aria-label="Cumulative realized PnL curve">
+                  <defs>
+                    <linearGradient id="pnlCurveGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor={lastPnlUsd8 >= 0 ? "#10b981" : "#ef4444"} stopOpacity="0.28" />
+                      <stop offset="100%" stopColor={lastPnlUsd8 >= 0 ? "#10b981" : "#ef4444"} stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  <line
+                    x1="8"
+                    x2={svgW - 8}
+                    y1={zeroY}
+                    y2={zeroY}
+                    stroke="rgba(148, 163, 184, 0.25)"
+                    strokeDasharray="3 3"
+                    strokeWidth="1"
+                  />
+                  {areaPts && <polygon fill="url(#pnlCurveGrad)" points={areaPts} />}
+                  <polyline
+                    fill="none"
+                    stroke={lastPnlUsd8 >= 0 ? "#10b981" : "#ef4444"}
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    points={polylinePts}
+                  />
+                  {curveCoords.map((pt, idx) => (
+                    <circle
+                      key={`pt-${pt.orderId}-${idx}`}
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={hoveredCurveIdx === idx ? 4.5 : 2.6}
+                      fill={pt.cumUsd8 >= 0 ? "#34d399" : "#f87171"}
+                      style={{ cursor: "pointer" }}
+                      onMouseEnter={() => setHoveredCurveIdx(idx)}
+                      onFocus={() => setHoveredCurveIdx(idx)}
+                    />
+                  ))}
+                </svg>
+              </div>
             )}
           </div>
         </div>
@@ -408,12 +584,41 @@ export function PortfolioView({
             ariaLabel="Portfolio sections"
           />
 
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             {subTab === "history" && userTrades.length > 0 && (
-              <button type="button" className="btn btn-sm" onClick={handleExportCsv}>
-                <Download size={12} />
-                <span>{mp.exportCsv}</span>
-              </button>
+              <>
+                <div className="chip-group">
+                  {(["7d", "30d", "all"] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      className={`chip-btn ${timeRange === r ? "active" : ""}`}
+                      onClick={() => setTimeRange(r)}
+                    >
+                      {r.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+                {distinctTradeMarkets.length > 1 && (
+                  <select
+                    className="select-compact"
+                    value={marketFilter}
+                    onChange={(e) => setMarketFilter(e.target.value)}
+                    aria-label={mp.allMarketsOpt}
+                  >
+                    <option value="all">{mp.allMarketsOpt}</option>
+                    {distinctTradeMarkets.map((id) => (
+                      <option key={id} value={id}>
+                        {id}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button type="button" className="btn btn-sm" onClick={handleExportCsv} disabled={!filteredTrades.length}>
+                  <Download size={12} />
+                  <span>{mp.exportCsv}</span>
+                </button>
+              </>
             )}
             <button type="button" className="btn btn-primary btn-sm" onClick={() => onLaunchTrade()}>
               <span>{mp.openTerminal}</span>
@@ -427,14 +632,14 @@ export function PortfolioView({
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Market</th>
-                  <th>Side</th>
-                  <th>Size (USD)</th>
-                  <th>Collateral</th>
-                  <th>Entry / Mark</th>
-                  <th>Soft / Hard Liq</th>
-                  <th>Unrealized PnL</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
+                  <th>{mp.colMarket}</th>
+                  <th>{mp.colSide}</th>
+                  <th>{mp.colSize}</th>
+                  <th>{mp.colCollateral}</th>
+                  <th>{mp.colEntryMark}</th>
+                  <th>{mp.colLiq}</th>
+                  <th>{mp.colUpnl}</th>
+                  <th style={{ textAlign: "right" }}>{mp.colActions}</th>
                 </tr>
               </thead>
               <tbody>
@@ -507,8 +712,28 @@ export function PortfolioView({
                           {entryFmt} → {markFmt}
                         </td>
                         <td className="mono text-secondary">
-                          {softLiq > 0 ? `${formatMarketPriceNum(softLiq, mkt, ratio)} / ` : ""}
-                          {liq > 0 ? formatMarketPriceNum(liq, mkt, ratio) : "—"}
+                          <div className="pos-health-wrap">
+                            <span>
+                              {softLiq > 0 ? `${formatMarketPriceNum(softLiq, mkt, ratio)} / ` : ""}
+                              {liq > 0 ? formatMarketPriceNum(liq, mkt, ratio) : "—"}
+                            </span>
+                            {liq > 0 && mark8 > 0 && (() => {
+                              const markUsd = mark8 / 1e8;
+                              const distPct =
+                                p.side === "LONG"
+                                  ? ((markUsd - liq) / markUsd) * 100
+                                  : ((liq - markUsd) / markUsd) * 100;
+                              const fillPct = Math.max(6, Math.min(100, distPct * 4));
+                              const inSoft =
+                                softLiq > 0 && (p.side === "LONG" ? markUsd <= softLiq : markUsd >= softLiq);
+                              const cls = distPct <= 4 ? "is-danger" : inSoft ? "is-warn" : "is-safe";
+                              return (
+                                <div className="pos-health-track" title={`Distance to Liq: ${distPct.toFixed(2)}%`}>
+                                  <div className={`pos-health-fill ${cls}`} style={{ width: `${fillPct}%` }} />
+                                </div>
+                              );
+                            })()}
+                          </div>
                         </td>
                         <td className={`mono ${upnl >= 0 ? "pos-long" : "pos-short"}`}>
                           {upnl >= 0 ? "+" : ""}
@@ -660,14 +885,14 @@ export function PortfolioView({
                 </tr>
               </thead>
               <tbody>
-                {userTrades.length === 0 ? (
+                {filteredTrades.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="empty-cell">
                       {mp.noTrades}
                     </td>
                   </tr>
                 ) : (
-                  userTrades.map((t, idx) => {
+                  filteredTrades.map((t, idx) => {
                     const mkt = mktById.get(t.market_id);
                     const ratio = isRatioMarket(mkt);
                     const pnl = Number(t.realized_pnl || "0");
